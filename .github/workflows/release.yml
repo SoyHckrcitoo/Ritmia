@@ -206,11 +206,11 @@ jobs:
   build-macos:
     name: macOS Apple Silicon (arm64)
     needs: [preparar, test]
-    # Solo Apple Silicon: macos-14 es arm64 y se compila nativo con
+    # Solo Apple Silicon: macos-15 es arm64 y se compila nativo con
     # aarch64-apple-darwin. No hay job ni cross-compile para Mac Intel
     # (excluido por orden del usuario). package.sh verifica la
     # arquitectura con lipo y falla si el binario no es arm64.
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       VERSION: ${{ needs.preparar.outputs.version }}
     steps:
