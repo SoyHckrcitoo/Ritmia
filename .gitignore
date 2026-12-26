@@ -1,0 +1,7 @@
+/target/
+*.png
+*.ico
+*.icns
+.DS_Store
+/dist/
+/packaging/generated/

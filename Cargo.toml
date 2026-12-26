@@ -1,0 +1,26 @@
+[package]
+name = "ritmia"
+version = "1.0.0"
+edition = "2021"
+description = "Ritmia: aprende piano (Keys) y finger drumming (Pads) tocando de verdad con MIDI, teclado o ratón."
+license = "MIT"
+
+[[bin]]
+name = "ritmia"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.29", default-features = false, features = ["glow", "default_fonts"] }
+midir = "0.10"
+cpal = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "5"
+ureq = { version = "2", features = ["json"] }
+sha2 = "0.10"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

@@ -1,0 +1,2511 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ritmia — Aprende piano y finger drumming tocando</title>
+<meta name="description" content="Ritmia es una plataforma original para aprender Keys (piano MIDI) y Pads (finger drumming) tocando de verdad: notas que caen, feedback al instante y 24 lecciones jugables en el navegador.">
+<meta name="theme-color" content="#101214">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23101214'/%3E%3Crect x='10' y='34' width='9' height='20' rx='2' fill='%2335d0a5'/%3E%3Crect x='23' y='22' width='9' height='32' rx='2' fill='%23f2f4f3'/%3E%3Crect x='36' y='28' width='9' height='26' rx='2' fill='%23ff9f43'/%3E%3Crect x='49' y='14' width='9' height='40' rx='2' fill='%23a78bfa'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#101214; --panel:#171a1e; --panel2:#1e2227; --line:#2b3037;
+  --text:#f2f4f3; --muted:#b8bfc7; --faint:#8d96a1;
+  --accent:#35d0a5; --accent-dark:#0d3b2e; --orange:#ff9f43; --purple:#a78bfa;
+  --red:#ff6b6b; --radius:14px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;line-height:1.55;font-size:16px}
+a{color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:4px}
+.skip{position:absolute;left:-9999px;top:0;background:var(--accent);color:#06231a;padding:.6rem 1rem;font-weight:700;z-index:50}
+.skip:focus{left:.5rem;top:.5rem}
+.wrap{max-width:1120px;margin:0 auto;padding:0 1.1rem}
+header{position:sticky;top:0;background:rgba(16,18,20,.96);border-bottom:1px solid var(--line);z-index:20}
+.nav{display:flex;align-items:center;gap:1.1rem;padding:.65rem 0;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:.55rem;font-weight:800;font-size:1.25rem;color:var(--text);text-decoration:none;letter-spacing:.02em}
+.logo svg{display:block}
+.nav nav{display:flex;gap:1rem;flex-wrap:wrap}
+.nav nav a{color:var(--muted);text-decoration:none;font-weight:600}
+.nav nav a:hover{color:var(--text)}
+.xp-pill{margin-left:auto;background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:.3rem .8rem;font-size:.88rem;color:var(--muted);white-space:nowrap}
+.xp-pill strong{color:var(--text)}
+.hero{padding:3.2rem 0 2.2rem;display:grid;grid-template-columns:1.15fr .85fr;gap:2.2rem;align-items:center}
+.hero h1{font-size:clamp(2rem,5vw,3.1rem);line-height:1.12;margin:.2rem 0 .8rem}
+.hero p.lead{font-size:1.13rem;color:var(--muted);margin:0 0 1.3rem;max-width:36rem}
+.kicker{color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:.12em;font-size:.8rem;margin:0}
+.btn{display:inline-block;background:var(--accent);color:#06231a;border:0;border-radius:10px;padding:.75rem 1.35rem;font-weight:800;font-size:1rem;cursor:pointer;text-decoration:none;font-family:inherit}
+.btn:hover{background:#4fe0b8}
+.btn.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+.btn.secondary:hover{border-color:var(--accent)}
+.btn.small{padding:.5rem .95rem;font-size:.92rem}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.hero-actions{display:flex;gap:.7rem;flex-wrap:wrap}
+.hero-note{color:var(--faint);font-size:.9rem;margin-top:.8rem}
+.hero-visual{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:1rem}
+.hero-visual canvas{width:100%;height:auto;display:block;border-radius:8px;background:#0b0d0f}
+.legend{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.8rem;font-size:.9rem;color:var(--muted)}
+.dot{display:inline-block;width:.75rem;height:.75rem;border-radius:3px;margin-right:.35rem;vertical-align:-1px}
+section{padding:2.4rem 0}
+section h2{font-size:clamp(1.5rem,3.4vw,2rem);margin:0 0 .5rem}
+.section-lead{color:var(--muted);max-width:44rem;margin:0 0 1.4rem}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1rem}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:1.2rem}
+.card h3{margin:.1rem 0 .5rem;font-size:1.15rem}
+.card p{color:var(--muted);margin:.3rem 0}
+.card .tag{display:inline-block;font-size:.78rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent-dark);background:#12241e;border-radius:999px;padding:.15rem .6rem;margin-bottom:.6rem}
+.steps{counter-reset:step}
+.steps .card h3::before{counter-increment:step;content:counter(step) ". ";color:var(--accent)}
+/* Juego */
+.game-shell{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:1rem}
+.mode-tabs{display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:1rem}
+.mode-tab{background:var(--panel2);color:var(--muted);border:1px solid var(--line);border-radius:10px;padding:.65rem 1.2rem;font-weight:800;font-size:1rem;cursor:pointer;font-family:inherit}
+.mode-tab[aria-selected="true"]{background:var(--accent);color:#06231a;border-color:var(--accent)}
+.game-grid{display:grid;grid-template-columns:300px 1fr;gap:1rem;align-items:start}
+.lesson-list{display:grid;gap:.5rem;max-height:640px;overflow:auto;padding-right:.2rem}
+.lesson-btn{text-align:left;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:.6rem .75rem;cursor:pointer;font-family:inherit;width:100%}
+.lesson-btn:hover{border-color:var(--accent)}
+.lesson-btn[aria-current="true"]{border-color:var(--accent);background:#152620}
+.lesson-btn .lt{font-weight:700;display:block}
+.lesson-btn .lm{color:var(--faint);font-size:.83rem;display:flex;justify-content:space-between;gap:.5rem}
+.stars{color:#ffd166;letter-spacing:.08em}
+.stars .off{color:#4a515a}
+.lesson-info{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:.85rem 1rem;margin-bottom:.8rem}
+.lesson-info h3{margin:0 0 .25rem;font-size:1.1rem}
+.lesson-info p{margin:.2rem 0;color:var(--muted);font-size:.94rem}
+.pattern-preview{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem;color:var(--faint);word-break:break-word}
+.controls{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-bottom:.8rem}
+.controls label{font-size:.9rem;color:var(--muted);display:flex;align-items:center;gap:.45rem}
+.controls input[type="range"]{accent-color:var(--accent);width:110px}
+.controls input[type="checkbox"]{accent-color:var(--accent);width:1.05rem;height:1.05rem}
+.hud{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem;margin-bottom:.7rem}
+.hud div{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:.45rem .7rem;text-align:center}
+.hud .hv{font-size:1.25rem;font-weight:800;display:block;line-height:1.2}
+.hud .hl{font-size:.75rem;color:var(--faint);text-transform:uppercase;letter-spacing:.08em}
+.progress-track{height:8px;background:var(--panel2);border-radius:99px;overflow:hidden;margin-bottom:.7rem;border:1px solid var(--line)}
+.progress-fill{height:100%;width:0;background:var(--accent);transition:width .15s linear}
+#gameCanvas{width:100%;height:min(66vh,600px);min-height:460px;display:block;background:#0b0d0f;border:1px solid var(--line);border-radius:12px;touch-action:none;cursor:pointer}
+.feedback-line{min-height:1.6rem;font-weight:700;margin:.55rem 0 0}
+.mapping-help{color:var(--muted);font-size:.92rem;margin:.4rem 0}
+kbd{background:#262b31;border:1px solid #3a414a;border-bottom-width:3px;border-radius:5px;padding:.05rem .4rem;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85em;color:var(--text)}
+.chips{display:flex;flex-wrap:wrap;gap:.35rem;margin:.5rem 0}
+.chip{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:.4rem .55rem;cursor:pointer;font-family:inherit;font-size:.85rem;min-width:2.4rem}
+.chip:hover,.chip.active{border-color:var(--accent);background:#152620}
+.chip small{display:block;color:var(--faint);font-size:.68rem}
+.midi-box{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:.85rem 1rem;margin-top:1rem}
+.midi-box h3{margin:0 0 .4rem}
+.midi-box p{color:var(--muted);margin:.3rem 0;font-size:.94rem}
+.midi-status{font-weight:700}
+.learn-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem;max-width:340px;margin:.7rem 0}
+.learn-grid button{background:#262b31;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:.55rem .2rem;cursor:pointer;font-family:inherit;font-size:.8rem}
+.learn-grid button[aria-pressed="true"]{border-color:var(--orange);background:#33241a}
+.results{border:1px solid var(--accent);background:#122019;border-radius:var(--radius);padding:1.2rem;margin-top:1rem}
+.results h3{margin:0 0 .3rem;font-size:1.35rem}
+.results .big-stars{font-size:2rem;color:#ffd166;letter-spacing:.15em;line-height:1.2}
+.results .big-stars .off{color:#4a515a}
+.results-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.6rem;margin:.9rem 0}
+.results-grid div{background:rgba(0,0,0,.25);border-radius:10px;padding:.55rem .7rem;text-align:center}
+.results-grid .hv{font-size:1.2rem;font-weight:800;display:block}
+.results-grid .hl{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+[hidden]{display:none!important}
+/* Descargas */
+.downloads{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:1rem}
+.dl-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:1.25rem;display:flex;flex-direction:column;gap:.5rem}
+.dl-card.recommended{border-color:var(--accent)}
+.dl-card h3{margin:0;font-size:1.2rem}
+.dl-card p{color:var(--muted);margin:0;font-size:.94rem;flex:1}
+.dl-badge{align-self:flex-start;background:var(--accent);color:#06231a;font-weight:800;font-size:.78rem;border-radius:999px;padding:.15rem .65rem}
+.dl-alt{font-size:.9rem}
+.help-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem}
+.help-grid .card ol,.help-grid .card ul{color:var(--muted);padding-left:1.2rem;margin:.4rem 0}
+.help-grid .card li{margin:.3rem 0}
+footer{border-top:1px solid var(--line);padding:1.6rem 0 2.2rem;color:var(--faint);font-size:.9rem}
+footer p{margin:.3rem 0}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+/* Temas desbloqueables (recompensas de progresión) */
+body[data-theme="atardecer"]{--accent:#ff9f43;--accent-dark:#3d2708}
+body[data-theme="oceano"]{--accent:#4cc9f0;--accent-dark:#0a2e3d}
+body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
+.filters{display:grid;gap:.5rem;margin-bottom:.7rem}
+.filters .row{display:flex;gap:.45rem;flex-wrap:wrap}
+.filters select,.practice-panel select,.practice-panel input[type="number"],.goal-row input[type="number"]{
+  background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;
+  padding:.45rem .55rem;font-family:inherit;font-size:.92rem;max-width:100%}
+.filters label{font-size:.85rem;color:var(--muted);display:flex;flex-direction:column;gap:.2rem;flex:1;min-width:110px}
+.view-btn{background:var(--panel2);color:var(--muted);border:1px solid var(--line);border-radius:8px;
+  padding:.45rem .8rem;font-weight:700;cursor:pointer;font-family:inherit}
+.view-btn[aria-pressed="true"]{background:var(--accent);color:#06231a;border-color:var(--accent)}
+.genre-chip{display:inline-block;font-size:.72rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+  color:var(--accent);border:1px solid var(--line);border-radius:999px;padding:.05rem .5rem;margin-left:.4rem;vertical-align:1px}
+.step-row{display:flex;gap:.45rem;flex-wrap:wrap;margin-top:.7rem}
+.step-btn{background:#262b31;border:1px solid var(--line);color:var(--text);border-radius:9px;
+  padding:.45rem .7rem;cursor:pointer;font-family:inherit;font-size:.87rem;text-align:left}
+.step-btn[aria-pressed="true"]{border-color:var(--accent);background:#152620}
+.step-btn small{display:block;color:var(--faint);font-size:.72rem}
+.practice-panel{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:.85rem 1rem;margin-bottom:.8rem}
+.practice-panel .row{display:flex;gap:.9rem;flex-wrap:wrap;align-items:center;margin:.45rem 0}
+.practice-panel label{font-size:.9rem;color:var(--muted);display:flex;align-items:center;gap:.45rem}
+.practice-panel input[type="range"]{accent-color:var(--accent);width:150px}
+.practice-panel input[type="checkbox"]{accent-color:var(--accent);width:1.05rem;height:1.05rem}
+.practice-panel input[type="number"]{width:4.2rem}
+.auto-indicator{font-weight:700;color:var(--orange)}
+.mode-seg{display:flex;gap:.5rem}
+.review{margin-top:1rem;text-align:left}
+.review h4{margin:.4rem 0 .6rem;font-size:1.05rem}
+.advice{background:rgba(0,0,0,.28);border-left:4px solid var(--accent);border-radius:8px;padding:.7rem .9rem;margin:.8rem 0}
+.advice strong{color:var(--accent)}
+.bar-block{border:1px solid var(--line);border-radius:10px;padding:.6rem .8rem;margin:.5rem 0;background:rgba(0,0,0,.2)}
+.bar-block.inconsistent{border-color:var(--orange)}
+.bar-head{display:flex;gap:.7rem;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.bar-head .warn{color:var(--orange);font-weight:800;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em}
+.note-chips{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.5rem}
+.note-chip{font-size:.8rem;border-radius:7px;padding:.25rem .5rem;background:#262b31;border:1px solid var(--line)}
+.note-chip.perfect{border-color:var(--accent);color:#b9f2df}
+.note-chip.early{border-color:var(--orange);color:#ffd9ae}
+.note-chip.late{border-color:var(--purple);color:#ddd0ff}
+.note-chip.miss{border-color:var(--red);color:#ffc4c4}
+/* Cursos */
+.course-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:1rem}
+.course-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:1.2rem;display:flex;flex-direction:column;gap:.5rem}
+.course-card h3{margin:0;font-size:1.18rem}
+.course-card p{color:var(--muted);margin:0;font-size:.94rem}
+.course-meta{font-size:.87rem;color:var(--faint)}
+.course-actions{display:flex;gap:.55rem;flex-wrap:wrap;margin-top:auto;padding-top:.5rem}
+.course-detail{background:var(--panel);border:1px solid var(--accent);border-radius:var(--radius);padding:1.2rem;margin-top:1rem}
+.course-detail ol{margin:.6rem 0;padding-left:1.3rem}
+.course-detail li{margin:.45rem 0;color:var(--muted)}
+.course-detail li.next{background:#152620;border:1px solid var(--accent);border-radius:9px;padding:.45rem .65rem;color:var(--text)}
+.course-detail .done{color:var(--accent);font-weight:700}
+.next-badge{background:var(--accent);color:#06231a;font-weight:800;font-size:.75rem;border-radius:999px;padding:.1rem .55rem;margin-left:.4rem}
+/* Progreso: objetivo, calendario, trofeos, temas */
+.progress-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:1rem}
+.goal-row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+.goal-row input[type="number"]{width:4.5rem}
+.week-dots{display:flex;gap:.4rem;margin:.6rem 0}
+.week-dots span{flex:1;text-align:center;font-size:.75rem;color:var(--faint);border:1px solid var(--line);border-radius:8px;padding:.35rem 0}
+.week-dots span.met{background:#152620;border-color:var(--accent);color:var(--text);font-weight:700}
+.week-dots span.today{outline:2px solid var(--orange)}
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:.3rem;margin-top:.6rem}
+.calendar .dow{text-align:center;font-size:.72rem;color:var(--faint);font-weight:700}
+.calendar .day{border:1px solid var(--line);border-radius:8px;min-height:44px;padding:.25rem .35rem;font-size:.8rem;color:var(--muted)}
+.calendar .day small{display:block;color:var(--faint);font-size:.68rem}
+.calendar .day.met{background:#152620;border-color:var(--accent);color:var(--text)}
+.calendar .day.today{outline:2px solid var(--orange)}
+.calendar .day.empty{border:0}
+.cal-head{display:flex;justify-content:space-between;align-items:center;gap:.6rem}
+.trophy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.7rem}
+.trophy{border:1px solid var(--line);border-radius:10px;padding:.7rem .85rem;background:var(--panel2)}
+.trophy.unlocked{border-color:#ffd166}
+.trophy h4{margin:0 0 .25rem;font-size:.98rem}
+.trophy p{margin:0;color:var(--muted);font-size:.86rem}
+.trophy .state{font-size:.78rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em}
+.trophy.unlocked .state{color:#ffd166}
+.theme-row{display:flex;gap:.55rem;flex-wrap:wrap}
+.theme-btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;
+  padding:.55rem .85rem;cursor:pointer;font-family:inherit;font-weight:700}
+.theme-btn[aria-pressed="true"]{border-color:var(--accent)}
+.theme-btn:disabled{opacity:.5;cursor:not-allowed}
+.theme-btn small{display:block;font-weight:400;color:var(--faint);font-size:.74rem}
+.swatch{display:inline-block;width:.85rem;height:.85rem;border-radius:4px;margin-right:.4rem;vertical-align:-2px}
+@media (max-width:900px){
+  .hero{grid-template-columns:1fr;padding-top:2rem}
+  .game-grid{grid-template-columns:1fr}
+  .lesson-list{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));max-height:none}
+  #gameCanvas{height:540px;min-height:480px}
+  .xp-pill{margin-left:0}
+}
+@media (max-width:560px){
+  .hud{grid-template-columns:repeat(2,1fr)}
+  #gameCanvas{height:500px;min-height:440px}
+  .controls input[type="range"]{width:84px}
+  section{padding:1.7rem 0}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#jugar">Saltar al juego</a>
+<header>
+  <div class="wrap nav">
+    <a class="logo" href="#inicio" aria-label="Ritmia, inicio">
+      <svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="#171a1e"/><rect x="10" y="34" width="9" height="20" rx="2" fill="#35d0a5"/><rect x="23" y="22" width="9" height="32" rx="2" fill="#f2f4f3"/><rect x="36" y="28" width="9" height="26" rx="2" fill="#ff9f43"/><rect x="49" y="14" width="9" height="40" rx="2" fill="#a78bfa"/></svg>
+      Ritmia
+    </a>
+    <nav aria-label="Secciones">
+      <a href="#jugar">Jugar</a>
+      <a href="#cursos">Cursos</a>
+      <a href="#progreso">Progreso</a>
+      <a href="#como-funciona">Cómo funciona</a>
+      <a href="#descargar">Descargar</a>
+      <a href="#ayuda">Ayuda</a>
+    </nav>
+    <span class="xp-pill" id="progressPill" title="Tu progreso se guarda en este navegador">Nivel <strong id="levelText">1</strong> · <strong id="xpText">0</strong> XP · <span class="stars" id="starsText">★ 0</span></span>
+  </div>
+</header>
+
+<main id="inicio">
+  <div class="wrap hero">
+    <div>
+      <p class="kicker">Keys · Pads · Toca de verdad</p>
+      <h1>Aprende piano y finger drumming tocando, no mirando.</h1>
+      <p class="lead">Ritmia te pone notas cayendo hacia un piano o una rejilla de pads. Tú tocas en el momento exacto — con tu teclado MIDI, con el teclado del ordenador o tocando la pantalla — y recibes feedback al instante en cada nota.</p>
+      <div class="hero-actions">
+        <a class="btn" href="#jugar">Jugar ahora en el navegador</a>
+        <a class="btn secondary" href="#descargar">Descargar la app</a>
+      </div>
+      <p class="hero-note">24 lecciones jugables aquí mismo, sin cuenta: cursos por técnica, biblioteca por géneros, modo Práctica con loop, Wait Mode y Auto BPM, revisión nota a nota y objetivo diario. Tu progreso se guarda en este navegador.</p>
+    </div>
+    <div class="hero-visual" aria-hidden="true">
+      <canvas id="heroCanvas" width="520" height="340"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#35d0a5"></span>Verde: a tiempo (±50 ms)</span>
+        <span><span class="dot" style="background:#ff9f43"></span>Naranja: adelantado</span>
+        <span><span class="dot" style="background:#a78bfa"></span>Morado: tarde</span>
+      </div>
+    </div>
+  </div>
+
+  <section id="como-funciona">
+    <div class="wrap">
+      <h2>Dos instrumentos, un mismo ritmo</h2>
+      <p class="section-lead">Elige tu camino. En los dos, las notas caen hacia su sitio y tienes que tocarlas justo cuando llegan. Si fallas, la lección sigue: el combo se corta, pero no te echa.</p>
+      <div class="cards">
+        <article class="card">
+          <span class="tag">Keys</span>
+          <h3>Piano MIDI</h3>
+          <p>Un piano de dos octavas en pantalla. Conecta tu teclado MIDI por USB y toca las notas reales; sin teclado, usa las teclas <kbd>A</kbd>–<kbd>K</kbd> del ordenador o toca las teclas del piano con el ratón o el dedo.</p>
+          <p>12 lecciones: de una nota por pulso a arpegios, acordes y frases completas.</p>
+        </article>
+        <article class="card">
+          <span class="tag">Pads</span>
+          <h3>Finger drumming</h3>
+          <p>Una rejilla de 4×4 pads con kick, caja, hats, clap y toms sintetizados. Toca con tu controlador MIDI de pads, con las teclas <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> / <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd> / <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><kbd>F</kbd> / <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd><kbd>V</kbd>, o directamente sobre los pads.</p>
+          <p>12 lecciones: del kick y la caja básicos a rutinas completas con fills.</p>
+        </article>
+      </div>
+      <div class="cards steps" style="margin-top:1rem">
+        <article class="card"><h3>Mira caer la nota</h3><p>Cada bloque cae hacia su tecla o su pad. La línea de llegada marca el instante exacto, con metrónomo si lo quieres.</p></article>
+        <article class="card"><h3>Toca en el momento</h3><p>Verde si clavas el tiempo (50 ms o menos), naranja si te adelantas, morado si llegas tarde. Sin nota a tiempo: fallo y combo a cero.</p></article>
+        <article class="card"><h3>Sube de nivel</h3><p>Precisión, combo y puntuación al final de cada lección, con revisión nota a nota, estrellas y XP. En Práctica baja el BPM, pon un compás en bucle o usa Wait Mode; el Auto BPM sube +10 solo cuando tocas bien.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="cursos">
+    <div class="wrap">
+      <h2>Cursos: una ruta, no lecciones sueltas</h2>
+      <p class="section-lead">Cinco cursos originales que agrupan las lecciones del catálogo por técnica y objetivo, en orden. El desbloqueo es suave: te recomendamos la siguiente lección del curso, pero la biblioteca por géneros sigue libre para tocar lo que quieras. Completar una lección suelta también hace avanzar su curso.</p>
+      <div class="course-grid" id="courseGrid"></div>
+      <div class="course-detail" id="courseDetail" hidden></div>
+    </div>
+  </section>
+
+  <section id="jugar">
+    <div class="wrap">
+      <h2>Juega aquí mismo</h2>
+      <p class="section-lead">Elige Keys o Pads, filtra la biblioteca por género, modo y dificultad o sigue la ruta por niveles, escoge paso y dale a empezar. En <strong>Tocar</strong> vas a tempo objetivo y cuenta para estrellas; en <strong>Práctica</strong> mandas tú: BPM, loop por compases, Wait Mode y Auto BPM.</p>
+
+      <div class="game-shell">
+        <div class="mode-tabs" role="tablist" aria-label="Instrumento">
+          <button class="mode-tab" id="modeKeysBtn" role="tab" aria-selected="true" type="button">🎹 Keys — Piano</button>
+          <button class="mode-tab" id="modePadsBtn" role="tab" aria-selected="false" type="button">🥁 Pads — Finger drumming</button>
+        </div>
+
+        <div class="game-grid">
+          <div>
+            <div class="filters">
+              <div class="row" role="group" aria-label="Vista de lecciones">
+                <button class="view-btn" id="viewRouteBtn" type="button" aria-pressed="true">Ruta por niveles</button>
+                <button class="view-btn" id="viewLibraryBtn" type="button" aria-pressed="false">Biblioteca</button>
+              </div>
+              <div class="row">
+                <label>Género
+                  <select id="genreFilter" aria-label="Filtrar por género"></select>
+                </label>
+                <label>Modo
+                  <select id="modeFilter" aria-label="Filtrar por modo">
+                    <option value="all">Keys y Pads</option>
+                    <option value="keys">Keys</option>
+                    <option value="pads">Pads</option>
+                  </select>
+                </label>
+                <label>Dificultad
+                  <select id="diffFilter" aria-label="Filtrar por dificultad">
+                    <option value="all">Todas</option>
+                    <option value="1">Nivel 1</option>
+                    <option value="2">Nivel 2</option>
+                    <option value="3">Nivel 3</option>
+                    <option value="4">Nivel 4</option>
+                    <option value="5">Nivel 5</option>
+                  </select>
+                </label>
+              </div>
+              <p class="mapping-help" id="filterCount" style="margin:0"></p>
+            </div>
+            <div class="lesson-list" id="lessonList" aria-label="Lecciones"></div>
+          </div>
+          <div>
+            <div class="lesson-info">
+              <h3 id="lessonTitle">Lección</h3>
+              <p id="lessonMeta"></p>
+              <p id="lessonDesc"></p>
+              <p class="pattern-preview" id="patternPreview" aria-label="Vista previa del patrón"></p>
+              <div class="step-row" id="stepRow" role="group" aria-label="Pasos de la lección"></div>
+            </div>
+
+            <div class="controls">
+              <button class="btn" id="startBtn" type="button">▶ Empezar</button>
+              <button class="btn secondary" id="previewBtn" type="button">Vista previa</button>
+              <button class="btn secondary" id="pauseBtn" type="button" disabled>Pausar</button>
+              <button class="btn secondary" id="restartBtn" type="button">Reiniciar</button>
+              <button class="btn secondary" id="stopPracticeBtn" type="button" hidden>Terminar práctica</button>
+              <label>Volumen <input type="range" id="volumeRange" min="0" max="100" step="5" value="80" aria-label="Volumen"></label>
+            </div>
+
+            <div class="practice-panel" aria-label="Modo de juego y práctica">
+              <div class="row">
+                <div class="mode-seg" role="group" aria-label="Tocar o practicar">
+                  <button class="view-btn" id="playModeTocar" type="button" aria-pressed="true">▶ Tocar (evaluado)</button>
+                  <button class="view-btn" id="playModePractica" type="button" aria-pressed="false">Práctica</button>
+                </div>
+                <label>BPM <input type="range" id="bpmRange" min="30" max="140" step="1" value="60" aria-label="BPM de práctica">
+                  <strong id="bpmValue">60 BPM</strong> <span id="bpmPct"></span></label>
+                <span class="auto-indicator" id="autoBpmIndicator" hidden></span>
+              </div>
+              <div class="row" id="practiceOptions" hidden>
+                <label><input type="checkbox" id="autoBpmToggle"> Auto BPM (+10 si tocas bien)</label>
+                <label><input type="checkbox" id="loopToggle"> Loop por compases</label>
+                <label>desde <input type="number" id="loopStart" min="1" value="1" aria-label="Compás inicial del loop"></label>
+                <label>hasta <input type="number" id="loopEnd" min="1" value="2" aria-label="Compás final del loop"></label>
+                <label><input type="checkbox" id="waitToggle"> Wait Mode (la música te espera)</label>
+              </div>
+              <div class="row">
+                <label>Metrónomo
+                  <select id="metroSound" aria-label="Sonido del metrónomo">
+                    <option value="click">Clic</option>
+                    <option value="wood">Madera</option>
+                    <option value="bell">Campana</option>
+                    <option value="electronic">Electrónico</option>
+                    <option value="off">Apagado</option>
+                  </select>
+                </label>
+                <label>Subdivisión
+                  <select id="metroSubdiv" aria-label="Subdivisión del metrónomo">
+                    <option value="1">Negras</option>
+                    <option value="2">Corcheas</option>
+                    <option value="4">Semicorcheas</option>
+                    <option value="3">Tresillos</option>
+                  </select>
+                </label>
+                <span class="mapping-help" id="playModeHelp" style="margin:0"></span>
+              </div>
+            </div>
+
+            <div class="hud" aria-label="Marcador">
+              <div><span class="hv" id="hudScore">0</span><span class="hl">Puntos</span></div>
+              <div><span class="hv" id="hudCombo">×0</span><span class="hl">Combo</span></div>
+              <div><span class="hv" id="hudAccuracy">—</span><span class="hl">Precisión</span></div>
+              <div><span class="hv" id="hudState">Listo</span><span class="hl">Estado</span></div>
+            </div>
+            <div class="progress-track" aria-hidden="true"><div class="progress-fill" id="progressFill"></div></div>
+
+            <canvas id="gameCanvas" tabindex="0" role="img" aria-label="Zona de juego: notas cayendo hacia el piano o los pads. Toca con tu instrumento MIDI, el teclado del ordenador, el ratón o la pantalla."></canvas>
+            <p class="feedback-line" id="feedbackLine" aria-hidden="true"></p>
+            <p class="sr-only" id="feedbackLive" aria-live="polite"></p>
+
+            <p class="mapping-help" id="mappingHelp"></p>
+            <div class="chips" id="inputChips" aria-label="Teclas y pads tocables"></div>
+
+            <div class="results" id="resultsPanel" hidden tabindex="-1" role="dialog" aria-labelledby="resultsTitle">
+              <h3 id="resultsTitle">Lección terminada</h3>
+              <div class="big-stars" id="resultsStars" aria-label="Estrellas conseguidas"></div>
+              <div class="results-grid">
+                <div><span class="hv" id="resScore">0</span><span class="hl">Puntos</span></div>
+                <div><span class="hv" id="resAccuracy">0 %</span><span class="hl">Precisión</span></div>
+                <div><span class="hv" id="resCombo">×0</span><span class="hl">Combo máx.</span></div>
+                <div><span class="hv" id="resPerfect">0</span><span class="hl">A tiempo</span></div>
+                <div><span class="hv" id="resEarlyLate">0 / 0</span><span class="hl">Adelant. / tarde</span></div>
+                <div><span class="hv" id="resMiss">0</span><span class="hl">Fallos</span></div>
+                <div><span class="hv" id="resXp">+0 XP</span><span class="hl">XP ganado</span></div>
+              </div>
+              <div class="advice" id="adviceBox"><strong>Qué mejorar:</strong> <span id="adviceText"></span></div>
+              <p class="mapping-help" id="unlockText"></p>
+              <div class="review" id="reviewBox"></div>
+              <div class="controls" style="margin:0">
+                <button class="btn" id="nextBtn" type="button">Siguiente lección</button>
+                <button class="btn secondary" id="repeatBtn" type="button">Repetir</button>
+                <button class="btn secondary" id="closeResultsBtn" type="button">Cerrar</button>
+              </div>
+            </div>
+
+            <div class="midi-box">
+              <h3>Tu instrumento MIDI</h3>
+              <p class="midi-status" id="midiStatus">MIDI sin conectar. Puedes jugar ya con el teclado del ordenador, el ratón o la pantalla.</p>
+              <p id="midiDevices"></p>
+              <div class="controls" style="margin:.6rem 0 0">
+                <button class="btn secondary small" id="midiBtn" type="button">Conectar MIDI</button>
+                <button class="btn secondary small" id="learnBtn" type="button" hidden>Aprender pads (mapeo)</button>
+                <button class="btn secondary small" id="resetMapBtn" type="button" hidden>Restablecer mapeo de pads</button>
+              </div>
+              <div id="learnPanel" hidden>
+                <p id="learnStatus">Elige un pad y toca una nota en tu controlador para asignarla. Se guarda en este navegador.</p>
+                <div class="learn-grid" id="learnGrid"></div>
+                <button class="btn secondary small" id="learnDoneBtn" type="button">Terminar mapeo</button>
+              </div>
+              <p>En Keys, tu teclado MIDI toca las notas tal cual. En Pads viene un mapeo de batería estándar (kick, caja, hat…) y puedes cambiarlo con «Aprender pads». Web MIDI funciona en Chrome, Edge y Brave; en Safari y Firefox no está disponible y jugarás con el teclado del ordenador, sin problema.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="progreso">
+    <div class="wrap">
+      <h2>Tu progreso: constancia que se ve</h2>
+      <p class="section-lead">Objetivo diario, calendario, racha, semana, trofeos y rango «Estrella Ritmia» por participación (separado de tu habilidad: aquí cuenta aparecer y tocar). Todo se guarda en este navegador.</p>
+      <div class="progress-grid">
+        <article class="card">
+          <h3>Objetivo diario</h3>
+          <p id="goalTodayText"></p>
+          <div class="progress-track" aria-hidden="true"><div class="progress-fill" id="goalFill"></div></div>
+          <div class="goal-row">
+            <label for="goalInput">Minutos al día</label>
+            <input type="number" id="goalInput" min="1" max="120" step="1" value="5">
+            <button class="btn secondary small" id="goalSaveBtn" type="button">Guardar objetivo</button>
+          </div>
+          <p id="streakText"></p>
+          <h3 style="margin-top:1rem">Semana (objetivo: cumplir 3 días)</h3>
+          <div class="week-dots" id="weekDots"></div>
+          <p id="weekText"></p>
+          <p id="rankText"></p>
+        </article>
+        <article class="card">
+          <div class="cal-head">
+            <h3 id="calTitle" style="margin:0">Calendario</h3>
+            <div>
+              <button class="btn secondary small" id="calPrevBtn" type="button" aria-label="Mes anterior">←</button>
+              <button class="btn secondary small" id="calNextBtn" type="button" aria-label="Mes siguiente">→</button>
+            </div>
+          </div>
+          <div class="calendar" id="calendarGrid" aria-label="Calendario de práctica"></div>
+          <p class="mapping-help">Verde: objetivo cumplido ese día, con los minutos tocados. El tiempo cuenta mientras juegas o practicas en esta web.</p>
+        </article>
+        <article class="card">
+          <h3>Temas desbloqueables</h3>
+          <p>Recompensas de progresión que se aplican a toda la web al instante.</p>
+          <div class="theme-row" id="themeRow"></div>
+          <h3 style="margin-top:1.1rem">Tu nivel</h3>
+          <p id="levelText2"></p>
+        </article>
+      </div>
+      <h3 style="margin:1.6rem 0 .7rem">Trofeos</h3>
+      <div class="trophy-grid" id="trophyGrid"></div>
+    </div>
+  </section>
+
+  <section id="descargar">
+    <div class="wrap">
+      <h2>Descarga la app de Ritmia</h2>
+      <p class="section-lead">La versión web ya trae cursos, biblioteca por géneros, Práctica con loop/Wait Mode/Auto BPM, revisión nota a nota y objetivo diario. La app de escritorio es la experiencia completa y <strong>se actualiza sola desde dentro</strong>: no tendrás que descargar versiones nuevas a mano, y tu progreso se conserva al actualizar.</p>
+      <p class="section-lead" id="osHint">Dos descargas: Windows x64 y Mac con chip Apple Silicon. Ambas están siempre aquí; resaltamos la probable para tu equipo, pero eliges tú. La versión jugable en el navegador funciona en cualquier equipo.</p>
+      <div class="downloads">
+        <article class="dl-card" data-os="windows">
+          <h3>Windows x64</h3>
+          <p>Instalador para Windows de 64 bits. Doble clic y a tocar. Sin firmar: SmartScreen te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
+          <a class="btn" href="https://github.com/SoyHckrcitoo/Ritmia/releases/latest/download/Ritmia-Setup-Windows-x64.exe">Descargar para Windows x64</a>
+        </article>
+        <article class="dl-card" data-os="mac-arm">
+          <h3>Mac — Apple Silicon</h3>
+          <p>Para Mac con chip Apple Silicon (M1/M2/M3/M4). Sin firmar: Gatekeeper te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
+          <a class="btn" href="https://github.com/SoyHckrcitoo/Ritmia/releases/latest/download/Ritmia-Mac-AppleSilicon.dmg">Descargar para Mac Apple Silicon</a>
+        </article>
+      </div>
+      <div class="card" style="margin-top:1rem">
+        <h3>¿Tu Mac es Apple Silicon?</h3>
+        <p>No podemos detectar tu chip desde la web, así que míralo tú en 10 segundos: menú <strong>Apple → Acerca de este Mac</strong>. Si en «Chip» pone Apple M1, M2, M3 o M4, la descarga de Mac es para ti. Si no pone eso, usa la versión jugable en el navegador, que funciona igual.</p>
+        <p>En ambas versiones la app <strong>se actualiza sola desde dentro</strong> y tu progreso se conserva al actualizar.</p>
+        <p>Las descargas salen de la última versión publicada en GitHub. Si GitHub dice que aún no hay ninguna versión, la web de arriba funciona igual mientras tanto.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="ayuda">
+    <div class="wrap">
+      <h2>Antes de abrir la app: lo honesto</h2>
+      <p class="section-lead">Ritmia es un proyecto independiente y la app todavía no está firmada con un certificado de pago. Windows y Mac te avisarán la primera vez. Esto es lo que verás y cómo seguir:</p>
+      <div class="help-grid">
+        <article class="card">
+          <h3>Windows — SmartScreen</h3>
+          <ol>
+            <li>Abre <strong>Ritmia-Setup-Windows-x64.exe</strong>.</li>
+            <li>Si sale «Windows protegió tu PC», pulsa <strong>Más información</strong>.</li>
+            <li>Pulsa <strong>Ejecutar de todas formas</strong> y sigue el instalador.</li>
+          </ol>
+          <p>Solo pasa la primera vez. Descarga siempre desde los botones de esta página para estar seguro de que es el archivo bueno.</p>
+        </article>
+        <article class="card">
+          <h3>Mac — Gatekeeper</h3>
+          <ol>
+            <li>Abre el <strong>.dmg</strong> y arrastra Ritmia a Aplicaciones.</li>
+            <li>La primera vez, haz <strong>clic derecho (o Control + clic) sobre Ritmia → Abrir</strong>.</li>
+            <li>Confirma con <strong>Abrir</strong> en el aviso.</li>
+          </ol>
+          <p>Después se abrirá con doble clic normal, como cualquier app.</p>
+        </article>
+        <article class="card">
+          <h3>Actualizaciones y progreso</h3>
+          <ul>
+            <li>La app comprueba si hay versión nueva y <strong>se actualiza sola desde dentro</strong>, sin descargar instaladores a mano.</li>
+            <li>Tu progreso — XP, nivel, estrellas y ajustes — <strong>se conserva</strong> al actualizar.</li>
+            <li>En la web, el progreso vive en este navegador (localStorage). Si borras los datos del sitio, empiezas de cero aquí.</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>Si algo no suena o no conecta</h3>
+          <ul>
+            <li><strong>Sin sonido:</strong> pulsa cualquier tecla o pad primero (el navegador exige un gesto) y sube el volumen de la página.</li>
+            <li><strong>MIDI no aparece:</strong> conecta el instrumento por USB, pulsa «Conectar MIDI» y acepta el permiso. En Safari y Firefox no hay Web MIDI: usa Chrome, Edge o Brave, o juega con el teclado del ordenador.</li>
+            <li><strong>Pads cambiados:</strong> usa «Aprender pads» para asignar cada pad a tu controlador.</li>
+          </ul>
+        </article>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><strong style="color:var(--muted)">Ritmia v1.0.0</strong> — plataforma original para aprender Keys y Pads tocando: cursos por técnica, géneros, práctica con loop y Wait Mode, revisión nota a nota y objetivo diario. Lecciones, sonidos y diseño propios, generados en tu navegador sin samples.</p>
+    <p>Sin cuentas y sin rastreo en esta página: tu progreso se guarda solo en tu navegador. El MIDI se lee en local y no sale de tu equipo.</p>
+  </div>
+</footer>
+<script src="logic.js"></script>
+<script>
+"use strict";
+const Logic = window.RitmiaLogic;
+/* ============ Ritmia web v1.0.0 — todo en local, sin CDN ni samples ============ */
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/* ---------- Notas y pads ---------- */
+const NOTE_NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const NOTE_ES = {C:"Do","C#":"Do#",D:"Re","D#":"Re#",E:"Mi",F:"Fa","F#":"Fa#",G:"Sol","G#":"Sol#",A:"La","A#":"La#",B:"Si"};
+function nameToMidi(name){
+  const m = /^([A-G]#?)(\d)$/.exec(name);
+  return 12 * (parseInt(m[2],10) + 1) + NOTE_NAMES.indexOf(m[1]);
+}
+function midiName(midi){ return NOTE_NAMES[midi % 12] + (Math.floor(midi/12) - 1); }
+function midiNameEs(midi){ return NOTE_ES[NOTE_NAMES[midi % 12]] + (Math.floor(midi/12) - 1); }
+const KEYS_LOW = 60, KEYS_HIGH = 83; /* Do4..Si5, dos octavas */
+const isBlack = (midi) => [1,3,6,8,10].includes(midi % 12);
+
+/* Pads: índice 0..15 por filas de arriba abajo. Fila de abajo = núcleo. */
+const PADS = [
+  {name:"Shaker",   type:"shaker", key:"1"},
+  {name:"Percusión",type:"perc",   key:"2"},
+  {name:"Tom agudo",type:"tom",    key:"3", freq:220},
+  {name:"Clap",     type:"clap",   key:"4"},
+  {name:"Tom medio",type:"tom",    key:"Q", freq:165},
+  {name:"Tom grave",type:"tom",    key:"W", freq:120},
+  {name:"Hat abierto",type:"openhat",key:"E"},
+  {name:"Percusión 2",type:"perc", key:"R", freq:660},
+  {name:"Kick 2",   type:"kick",   key:"A", freq:110},
+  {name:"Caja 2",   type:"snare",  key:"S", freq:240},
+  {name:"Hat",      type:"hat",    key:"D"},
+  {name:"Clap 2",   type:"clap",   key:"F"},
+  {name:"Kick",     type:"kick",   key:"Z", freq:130},
+  {name:"Caja",     type:"snare",  key:"X", freq:200},
+  {name:"Hat cerrado",type:"hat",  key:"C"},
+  {name:"Clap",     type:"clap",   key:"V"}
+];
+const PAD_ALIAS = {K:12,S:13,H:14,C:15,O:6,k:8,s:9,h:10,c:11,
+  T1:2,T2:4,T3:5,SH:0,PE:1,P2:7};
+
+/* Teclado ordenador -> piano. A-K es la octava principal; se extiende a L y ; */
+const KEYBOARD_PIANO = {a:60,w:61,s:62,e:63,d:64,f:65,t:66,g:67,y:68,h:69,u:70,j:71,k:72,o:73,l:74,p:75,";":76};
+const PIANO_KEY_LABEL = {};
+Object.keys(KEYBOARD_PIANO).forEach(k => { PIANO_KEY_LABEL[KEYBOARD_PIANO[k]] = k.toUpperCase(); });
+
+/* ---------- Construcción de lecciones (patrones originales) ---------- */
+function line(str, step, start){
+  step = step || 1; start = start || 0;
+  const out = [];
+  str.trim().split(/\s+/).forEach((tok, i) => {
+    if (tok === "-" || tok === ".") return;
+    tok.split("+").forEach(n => out.push([start + i * step, nameToMidi(n)]));
+  });
+  return out;
+}
+function groove(str, step, start){
+  step = step || 0.5; start = start || 0;
+  const out = [];
+  str.trim().split(/\s+/).forEach((tok, i) => {
+    if (tok === "-" || tok === ".") return;
+    tok.split("+").forEach(a => out.push([start + i * step, PAD_ALIAS[a]]));
+  });
+  return out;
+}
+const rep = (notes, times, beatsPerRep) => {
+  const out = [];
+  for (let r = 0; r < times; r++) notes.forEach(n => out.push([n[0] + r * beatsPerRep, n[1]]));
+  return out;
+};
+
+const KEYS_LESSONS = [
+  {id:"keys-1", title:"Una nota, un pulso", bpm:60, diff:1,
+   desc:"Notas sueltas en cada pulso. Busca el verde sin prisa: Do, Mi, Sol y vuelta.",
+   notes: line("C4 C4 E4 E4 G4 G4 E4 - F4 F4 E4 E4 D4 D4 C4 -")},
+  {id:"keys-2", title:"Sube y baja la escala", bpm:66, diff:1,
+   desc:"La escala de Do mayor entera, subiendo y bajando. Dedos en orden, sin saltos.",
+   notes: line("C4 D4 E4 F4 G4 A4 B4 C5 B4 A4 G4 F4 E4 D4 C4 -")},
+  {id:"keys-3", title:"Saltos cortos", bpm:72, diff:2,
+   desc:"Saltos de tercera y quinta. Mira la nota que viene, no la que suena.",
+   notes: line("C4 G4 E4 G4 F4 A4 G4 E4 D4 F4 E4 G4 C5 G4 E4 C4")},
+  {id:"keys-4", title:"Negras y corcheas", bpm:76, diff:2,
+   desc:"Primero un pulso por nota y luego dos notas por pulso. El metrónomo manda.",
+   notes: line("E4 G4 A4 G4 E4 D4 E4 -").concat(line("C4 D4 E4 G4 A4 G4 E4 D4 C4 - - -", 0.5, 8))},
+  {id:"keys-5", title:"Primera melodía", bpm:80, diff:2,
+   desc:"Una frase completa con principio y final. Tócala como si la cantaras.",
+   notes: line("E4 G4 A4 G4 E4 D4 E4 - G4 A4 C5 A4 G4 E4 D4 C4")},
+  {id:"keys-6", title:"Acordes de dos notas", bpm:84, diff:3,
+   desc:"Dos notas a la vez: Do+Mi, Fa+La, Sol+Si. Las dos cuentan por separado.",
+   notes: line("C4+E4 - - E4+G4 - - F4+A4 - - G4+B4 - - C4+E4 - - G4+B4 - - C5 - - -", 1)},
+  {id:"keys-7", title:"Ritmo con silencios", bpm:88, diff:3,
+   desc:"Los huecos también se tocan: espera tu entrada y no te adelantes al naranja.",
+   notes: line("C4 - E4 - G4 - - E4 F4 - A4 - G4 - E4 - D4 - F4 - E4 - C4 -")},
+  {id:"keys-8", title:"Escala con giro", bpm:92, diff:3,
+   desc:"Corcheas con cambio de dirección. Mantén el combo sin acelerar.",
+   notes: line("C4 D4 E4 F4 G4 F4 E4 D4 E4 F4 G4 A4 B4 A4 G4 F4 E4 D4 C4 - - - - -", 0.5)},
+  {id:"keys-9", title:"Arpegios", bpm:96, diff:4,
+   desc:"Acordes desplegados nota a nota: Do, Fa y Sol en subida y bajada.",
+   notes: line("C4 E4 G4 C5 G4 E4 C4 E4 F4 A4 C5 A4 F4 A4 G4 B4 D5 B4 G4 B4 C5 G4 E4 C4", 0.5)},
+  {id:"keys-10", title:"Frase completa", bpm:100, diff:4,
+   desc:"Melodía con acordes de apoyo al final de cada compás. Ya suena a canción.",
+   notes: line("G4 A4 C5 A4 G4 E4 D4 E4").concat(line("F4+A4 - G4+B4 - C4+E4 - - -", 1, 8))
+          .concat(line("A4 G4 E4 D4 E4 G4 A4 G4", 1, 16)).concat(line("C4+E4+G4 - - - - - - -", 1, 24))},
+  {id:"keys-11", title:"Corcheas seguidas", bpm:108, diff:5,
+   desc:"Sin respirar: dos notas por pulso durante cuatro compases. Precisión antes que velocidad.",
+   notes: rep(line("C4 E4 G4 E4 A4 G4 E4 D4 F4 A4 G4 E4 D4 E4 C4 D4", 0.5), 2, 8)},
+  {id:"keys-12", title:"Final Ritmia — Keys", bpm:116, diff:5,
+   desc:"Todo junto: arpegios, acordes y frase final hasta el Mi5. A por las tres estrellas.",
+   notes: line("C4 E4 G4 C5 B4 G4 A4 F4 E4 G4 A4 C5 D5 C5 A4 G4", 0.5)
+          .concat(line("F4+A4 - G4+B4 - C4+E4 - E4+G4 -", 1, 8))
+          .concat(line("E5 D5 C5 A4 G4 A4 C5 -", 0.5, 16))
+          .concat(line("C4+E4+G4 - - - - - - -", 1, 20))}
+];
+
+const PADS_LESSONS = [
+  {id:"pads-1", title:"Kick y caja", bpm:60, diff:1,
+   desc:"Lo básico del finger drumming: kick en el 1 y el 3, caja en el 2 y el 4. Pads de abajo, Z y X.",
+   notes: rep(groove("K - S - K - S -", 1), 2, 8)},
+  {id:"pads-2", title:"Añade el hat", bpm:66, diff:1,
+   desc:"El hat cerrado (C) rellena los contratiempos entre kick y caja.",
+   notes: rep(groove("K H S H K H S H", 0.5), 2, 4)},
+  {id:"pads-3", title:"Cuatro por compás", bpm:72, diff:2,
+   desc:"Kick en cada pulso, caja en el 2 y el 4, hat en los contratiempos. El groove de la casa.",
+   notes: rep(groove("K+H H K+S H K+H H K+S H", 0.5), 2, 4)},
+  {id:"pads-4", title:"Contratiempo", bpm:78, diff:2,
+   desc:"El kick se cuela entre pulsos. Escucha el hueco y entra justo ahí.",
+   notes: rep(groove("K - S K - K S -", 0.5), 4, 4)},
+  {id:"pads-5", title:"Clap en el 2 y el 4", bpm:84, diff:3,
+   desc:"El clap (V) sustituye a la caja y luego suenan juntos. Dos dedos, mismo pulso.",
+   notes: groove("K H C H K H C H K H S+C H K H S+C H", 0.5)
+          .concat(groove("K H C H K H C H K H S+C H K+K H S+C H", 0.5, 8))},
+  {id:"pads-6", title:"Hat abierto", bpm:88, diff:3,
+   desc:"El hat abierto (E, fila de arriba) respira al final de cada compás.",
+   notes: rep(groove("K+H H K+S H K+H H K+S O", 0.5), 4, 4)},
+  {id:"pads-7", title:"Fill de toms", bpm:92, diff:3,
+   desc:"Groove normal y al final bajas por los toms: agudo, medio y grave.",
+   notes: groove("K+H H K+S H K+H H K+S H", 0.5)
+          .concat(groove("K+H H K+S H T1 T2 T3 S", 0.5, 4))
+          .concat(groove("K+H H K+S H K+H H K+S H", 0.5, 8))
+          .concat(groove("K+H H K+S H T1 T1 T2 T3", 0.5, 12))},
+  {id:"pads-8", title:"Caja fantasma", bpm:96, diff:4,
+   desc:"Golpes suaves de la segunda caja (S) entre los principales. Sutil pero exacto.",
+   notes: rep(groove("K+H H K+S s K+H s K+S H", 0.5), 4, 4)},
+  {id:"pads-9", title:"Kick doble", bpm:100, diff:4,
+   desc:"Dos kicks seguidos antes de la caja. El segundo es el que cuesta: no lo adelantes.",
+   notes: rep(groove("K H K+S H K K K+S H", 0.5), 4, 4)},
+  {id:"pads-10", title:"Shaker a semicorcheas", bpm:106, diff:4,
+   desc:"El shaker (1) marca las cuatro subdivisiones del pulso sobre el groove.",
+   notes: groove("K+SH SH SH SH S+SH SH SH SH K+SH SH SH SH S+SH SH SH SH", 0.25)
+          .concat(groove("K+SH SH SH SH S+SH SH SH SH K+SH SH K+SH SH S+SH SH SH SH", 0.25, 4))},
+  {id:"pads-11", title:"Groove completo", bpm:112, diff:5,
+   desc:"Kick, caja, hats, clap y percusión a la vez. Todo el kit en juego.",
+   notes: groove("K+H H K+S+C H K+H PE K+S H", 0.5)
+          .concat(groove("K+H H K+S+C H K K K+S O", 0.5, 4))
+          .concat(groove("K+H H K+S+C H K+H PE K+S H", 0.5, 8))
+          .concat(groove("K+H H K+S+C H T1 T2 T3 S+C", 0.5, 12))},
+  {id:"pads-12", title:"Final Ritmia — Pads", bpm:118, diff:5,
+   desc:"Rutina final: groove, contratiempos, fill de toms y cierre con todo. A por las tres estrellas.",
+   notes: groove("K+H H K+S+C H K K K+S O", 0.5)
+          .concat(groove("K+H s K+S H K+H PE K+S+C H", 0.5, 4))
+          .concat(groove("K+H H K+S H T1 T2 T3 S", 0.5, 8))
+          .concat(groove("K+H H K+S+C H K+H H K+S+C+C -", 0.5, 12))}
+];
+KEYS_LESSONS.forEach(l => l.mode = "keys");
+PADS_LESSONS.forEach(l => l.mode = "pads");
+const ALL_LESSONS = KEYS_LESSONS.concat(PADS_LESSONS);
+const GENRES = ["Electrónica","Techno","House","Hip-hop","Drum and bass","Funk","Rock","Pop",
+  "Ambient","Breakbeat","R&B","Afrobeats","Latin"];
+const GENRE_BY_LESSON = {
+  "keys-1":"Pop","keys-2":"Ambient","keys-3":"Rock","keys-4":"Funk","keys-5":"Pop","keys-6":"R&B",
+  "keys-7":"Latin","keys-8":"Electrónica","keys-9":"Ambient","keys-10":"R&B",
+  "keys-11":"Drum and bass","keys-12":"Electrónica",
+  "pads-1":"Hip-hop","pads-2":"House","pads-3":"House","pads-4":"Funk","pads-5":"Hip-hop",
+  "pads-6":"Techno","pads-7":"Rock","pads-8":"Funk","pads-9":"Breakbeat","pads-10":"Afrobeats",
+  "pads-11":"Latin","pads-12":"Drum and bass"
+};
+const GENRE_STYLE = {
+  "keys-1":"Toque pop: frase clara y cantable.","keys-2":"Toque ambient: movimiento suave, sin prisa.",
+  "keys-3":"Toque rock: saltos con energía.","keys-4":"Toque funk: el ritmo manda sobre la melodía.",
+  "keys-5":"Toque pop: gancho melódico directo.","keys-6":"Toque R&B: acordes cálidos y espaciados.",
+  "keys-7":"Toque latin: entradas con aire entre notas.","keys-8":"Toque electrónica: patrón que gira como un secuenciador.",
+  "keys-9":"Toque ambient: arpegios que flotan.","keys-10":"Toque R&B: melodía con colchón de acordes.",
+  "keys-11":"Toque drum and bass: corcheas rápidas y constantes.","keys-12":"Toque electrónica: arreglo completo de cierre.",
+  "pads-1":"Toque hip-hop: kick y caja con espacio.","pads-2":"Toque house: hat marcando el contratiempo.",
+  "pads-3":"Toque house: cuatro kicks por compás.","pads-4":"Toque funk: kick sincopado entre pulsos.",
+  "pads-5":"Toque hip-hop: clap protagonista.","pads-6":"Toque techno: hat abierto al final del compás.",
+  "pads-7":"Toque rock: fill de toms para cerrar la frase.","pads-8":"Toque funk: notas fantasma entre golpes.",
+  "pads-9":"Toque breakbeat: kick doble que rompe el patrón.","pads-10":"Toque afrobeats: shaker a semicorcheas.",
+  "pads-11":"Toque latin: percusión y clap en capas.","pads-12":"Toque drum and bass: rutina rápida con fill."
+};
+ALL_LESSONS.forEach(l => {
+  l.notes.sort((a,b) => a[0]-b[0]);
+  l.totalBeats = Math.ceil((l.notes[l.notes.length-1][0] + 1) / 4) * 4;
+  l.totalBars = l.totalBeats / 4;
+  l.genre = GENRE_BY_LESSON[l.id];
+  if (GENRE_STYLE[l.id]) l.desc += " " + GENRE_STYLE[l.id];
+});
+const LESSON_BY_ID = {};
+ALL_LESSONS.forEach(l => LESSON_BY_ID[l.id] = l);
+const COURSES = [
+  {id:"curso-finger-drumming", title:"Técnica básica de finger drumming", mode:"pads", level:"Principiante",
+   objective:"Dominar kick, caja, hat y clap con las dos manos hasta que el groove salga solo.",
+   lessonIds:["pads-1","pads-2","pads-3","pads-5","pads-6","pads-8"]},
+  {id:"curso-subdivisiones", title:"Subdivisiones rítmicas", mode:"keys+pads", level:"Principiante a intermedio",
+   objective:"Sentir negras, corcheas, semicorcheas y contratiempos en piano y pads sin perder el pulso.",
+   lessonIds:["keys-4","pads-2","keys-7","pads-4","keys-8","pads-10","keys-11"]},
+  {id:"curso-coordinacion", title:"Coordinación de teclado y dos manos", mode:"keys", level:"Principiante a intermedio",
+   objective:"Mover las dos manos por el teclado con saltos, acordes y frases sin mirar cada tecla.",
+   lessonIds:["keys-1","keys-2","keys-3","keys-6","keys-7","keys-10"]},
+  {id:"curso-patrones", title:"Patrones musicales: escalas y acordes", mode:"keys", level:"Intermedio",
+   objective:"Convertir escalas y acordes en patrones musicales: melodías, arpegios y arreglos completos.",
+   lessonIds:["keys-2","keys-5","keys-6","keys-9","keys-10","keys-12"]},
+  {id:"curso-grooves", title:"Grooves de batería complejos por géneros", mode:"pads", level:"Intermedio a avanzado",
+   objective:"Grooves con capas, ghost notes, kick doble y fills en house, funk, breakbeat, latin y drum and bass.",
+   lessonIds:["pads-3","pads-4","pads-8","pads-9","pads-11","pads-12"]}
+];
+
+/* ---------- Progreso en localStorage ---------- */
+const STORE_KEY = "ritmia.v1.progress";
+let progress = {xp:0, lessons:{}, padMap:{}, tempo:100, volume:80, mode:"keys", lessonId:"keys-1",
+  playMode:"tocar", stepByLesson:{}, practiceBpm:{}, autoBpm:false,
+  loop:{enabled:false, start:1, end:2}, waitMode:false,
+  metroSound:"click", metroSubdiv:1,
+  dailyGoalMin:5, days:{}, trophies:{}, theme:"ritmia",
+  stats:{plays:0, perfectNotes:0, maxCombo:0, bestAccuracy:0}};
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
+  if (saved && typeof saved === "object"){
+    progress = Object.assign(progress, saved);
+    if (saved.metronome === false && !saved.metroSound) progress.metroSound = "off";
+  }
+} catch(e) { /* almacenamiento no disponible: se juega igual */ }
+progress.loop = Object.assign({enabled:false, start:1, end:2}, progress.loop || {});
+progress.stats = Object.assign({plays:0, perfectNotes:0, maxCombo:0, bestAccuracy:0}, progress.stats || {});
+progress.days = progress.days || {}; progress.trophies = progress.trophies || {};
+progress.stepByLesson = progress.stepByLesson || {}; progress.practiceBpm = progress.practiceBpm || {};
+function saveProgress(){
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(progress)); } catch(e) {}
+}
+function levelFromXp(xp){ return Math.floor(Math.sqrt(xp / 100)) + 1; }
+function totalStars(){
+  return Object.values(progress.lessons).reduce((s,l) => s + (l.stars || 0), 0);
+}
+function renderProgressPill(){
+  $("levelText").textContent = levelFromXp(progress.xp);
+  $("xpText").textContent = progress.xp;
+  $("starsText").textContent = "★ " + totalStars() + "/" + (ALL_LESSONS.length * 3);
+}
+
+/* ---------- Audio sintetizado (WebAudio, sin samples) ---------- */
+let audioCtx = null, masterGain = null, noiseBuffer = null;
+function ensureAudio(){
+  if (!audioCtx){
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    audioCtx = new AC();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = (progress.volume || 80) / 100 * 0.9;
+    const comp = audioCtx.createDynamicsCompressor();
+    masterGain.connect(comp); comp.connect(audioCtx.destination);
+    noiseBuffer = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  }
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+function playPiano(midi, velocity){
+  const ctx = ensureAudio(); if (!ctx) return;
+  const t = ctx.currentTime;
+  const freq = 440 * Math.pow(2, (midi - 69) / 12);
+  const vel = clamp(velocity || 0.8, 0.1, 1);
+  const filter = ctx.createBiquadFilter();
+  filter.type = "lowpass"; filter.frequency.value = 900 + vel * 2600; filter.Q.value = 0.4;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0, t);
+  gain.gain.linearRampToValueAtTime(0.5 * vel, t + 0.005);
+  gain.gain.exponentialRampToValueAtTime(0.18 * vel, t + 0.25);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+  filter.connect(gain); gain.connect(masterGain);
+  [[1,"triangle",1],[2,"sine",0.45],[3,"sine",0.16],[4.01,"sine",0.06]].forEach(([mult,type,amp]) => {
+    const osc = ctx.createOscillator();
+    osc.type = type; osc.frequency.value = freq * mult;
+    const og = ctx.createGain(); og.gain.value = amp;
+    osc.connect(og); og.connect(filter);
+    osc.start(t); osc.stop(t + 1.7);
+  });
+}
+function noiseHit(t, dur, filterType, freq, peak, q){
+  const src = audioCtx.createBufferSource(); src.buffer = noiseBuffer;
+  src.loop = true;
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = filterType; filter.frequency.value = freq; filter.Q.value = q || 0.8;
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(peak, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(filter); filter.connect(gain); gain.connect(masterGain);
+  src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.05);
+}
+function toneDrop(t, from, to, dur, peak, type){
+  const osc = audioCtx.createOscillator();
+  osc.type = type || "sine";
+  osc.frequency.setValueAtTime(from, t);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(20,to), t + dur * 0.7);
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(peak, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(gain); gain.connect(masterGain);
+  osc.start(t); osc.stop(t + dur + 0.05);
+}
+function playPad(padIndex, velocity){
+  const ctx = ensureAudio(); if (!ctx) return;
+  const pad = PADS[padIndex]; if (!pad) return;
+  const t = ctx.currentTime;
+  const vel = clamp(velocity || 0.9, 0.1, 1);
+  switch(pad.type){
+    case "kick": toneDrop(t, pad.freq || 130, 42, 0.32, 0.95 * vel); noiseHit(t, 0.03, "highpass", 1200, 0.12 * vel); break;
+    case "snare": noiseHit(t, 0.16, "bandpass", 1800, 0.55 * vel, 0.7); toneDrop(t, pad.freq || 200, 120, 0.11, 0.4 * vel, "triangle"); break;
+    case "hat": noiseHit(t, 0.055, "highpass", 7500, 0.32 * vel); break;
+    case "openhat": noiseHit(t, 0.42, "highpass", 7000, 0.3 * vel); break;
+    case "clap":
+      [0,0.012,0.024].forEach(off => noiseHit(t + off, 0.05, "bandpass", 1100, 0.4 * vel, 1.6));
+      noiseHit(t + 0.03, 0.22, "bandpass", 1100, 0.45 * vel, 1.6); break;
+    case "tom": toneDrop(t, pad.freq || 160, (pad.freq || 160) * 0.55, 0.34, 0.65 * vel, "sine"); noiseHit(t, 0.02, "highpass", 2000, 0.08 * vel); break;
+    case "shaker": noiseHit(t, 0.09, "highpass", 6000, 0.22 * vel); break;
+    case "perc": toneDrop(t, pad.freq || 520, (pad.freq || 520) * 0.8, 0.12, 0.3 * vel, "square"); noiseHit(t, 0.04, "bandpass", 3200, 0.15 * vel, 2); break;
+  }
+}
+function playClick(level, when, sound){
+  /* level: 2 = inicio de compás, 1 = pulso, 0 = subdivisión */
+  const ctx = ensureAudio(); if (!ctx || sound === "off") return;
+  const t = when || ctx.currentTime;
+  const peak = level === 2 ? 0.24 : level === 1 ? 0.15 : 0.07;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  let dur = 0.055;
+  if (sound === "wood"){
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(level === 2 ? 880 : 660, t);
+    osc.frequency.exponentialRampToValueAtTime(320, t + 0.05);
+    dur = 0.07;
+  } else if (sound === "bell"){
+    osc.type = "sine";
+    osc.frequency.value = level === 2 ? 2093 : level === 1 ? 1568 : 1175;
+    dur = 0.28;
+  } else if (sound === "electronic"){
+    osc.type = "square";
+    osc.frequency.value = level === 2 ? 1320 : level === 1 ? 990 : 740;
+    dur = 0.04;
+  } else {
+    osc.type = "sine";
+    osc.frequency.value = level === 2 ? 1560 : level === 1 ? 1040 : 780;
+  }
+  gain.gain.setValueAtTime(sound === "electronic" ? peak * 0.55 : peak, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(gain); gain.connect(masterGain);
+  osc.start(t); osc.stop(t + dur + 0.03);
+  if (sound === "bell"){
+    const harm = ctx.createOscillator(), hg = ctx.createGain();
+    harm.type = "sine"; harm.frequency.value = osc.frequency.value * 2.76;
+    hg.gain.setValueAtTime(peak * 0.3, t);
+    hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    harm.connect(hg); hg.connect(masterGain);
+    harm.start(t); harm.stop(t + 0.2);
+  }
+}
+</script>
+<script>
+"use strict";
+/* ---------- Estado del juego ---------- */
+const HIT_WINDOW = 0.20;      /* ±200 ms para que la nota cuente */
+const PERFECT_WINDOW = 0.05;  /* verde: ±50 ms */
+const game = {
+  mode: progress.mode === "pads" ? "pads" : "keys",
+  lesson: null,
+  state: "idle", /* idle | countdown | playing | preview | paused | finished */
+  pausedFrom: null,
+  playMode: progress.playMode === "practica" ? "practica" : "tocar",
+  step: 4, runBpm: 60, totalBeatsRun: 16, isPreview: false,
+  notes: [],          /* {beat,originalBeat,time,value,judged,result,deltaMs} */
+  startAt: 0, pausedAt: 0, pausedTotal: 0,
+  countdownBeats: 4, nextSubdiv: -4,
+  score: 0, combo: 0, maxCombo: 0, earned: 0,
+  counts: {perfect:0, early:0, late:0, miss:0, wrong:0},
+  wrongPresses: [],
+  waitTracker: null, waiting: false, waitPos: 0, waitStartedAt: 0,
+  loopInfo: null, loopPass: 1,
+  loopStats: {passes:0, earned:0, notes:0, bestAccuracy:0},
+  lastReview: null,
+  feedback: "", feedbackColor: "#f2f4f3", feedbackAt: 0,
+  active: new Map(),  /* value -> {until,color} destello de tecla/pad */
+  floaters: []        /* textos flotantes en el canvas */
+};
+function practiceBpmFor(lesson){
+  const saved = progress.practiceBpm[lesson.id];
+  return clamp(saved || Math.max(30, lesson.bpm - 10),
+    Math.round(lesson.bpm * 0.5), Math.round(lesson.bpm * 1.2));
+}
+function loopActive(){
+  return game.playMode === "practica" && progress.loop.enabled && !game.isPreview;
+}
+function waitActive(){
+  return game.playMode === "practica" && progress.waitMode && !game.isPreview;
+}
+function stepSourceNotes(){
+  return Logic.stepNotes(game.lesson.notes, game.step);
+}
+function stepTotalBars(){
+  const notes = stepSourceNotes();
+  return Math.max(1, Math.ceil((notes[notes.length - 1][0] + 1) / 4));
+}
+function valueLabel(value){
+  return game.mode === "keys" ? midiNameEs(value) : PADS[value].name;
+}
+function currentBpm(){ return game.runBpm || (game.lesson ? game.lesson.bpm : 60); }
+function secPerBeat(){ return 60 / currentBpm(); }
+function songPos(){
+  if (game.state === "paused") return (game.pausedAt - game.startAt - game.pausedTotal) / 1000;
+  if (game.waiting) return game.waitPos;
+  return (performance.now() - game.startAt - game.pausedTotal) / 1000;
+}
+function leadSeconds(){ return clamp(4 * secPerBeat(), 1.5, 3.4); }
+
+function setFeedback(text, color){
+  game.feedback = text; game.feedbackColor = color; game.feedbackAt = performance.now();
+  const line = $("feedbackLine");
+  line.textContent = text; line.style.color = color;
+  $("feedbackLive").textContent = text;
+}
+function updateHud(){
+  $("hudScore").textContent = game.score;
+  $("hudCombo").textContent = "×" + game.combo;
+  const judged = game.counts.perfect + game.counts.early + game.counts.late + game.counts.miss;
+  $("hudAccuracy").textContent = judged ? Math.round(game.earned / (judged * 300) * 100) + " %" : "—";
+  const labels = {idle:"Listo", countdown:"Cuenta atrás", playing:"Tocando", preview:"Vista previa", paused:"Pausa", finished:"Terminado"};
+  let stateLabel = labels[game.state] || game.state;
+  if (game.waiting && game.state === "playing") stateLabel = "Wait Mode: te espera";
+  else if (game.state === "playing" && loopActive()) stateLabel = "Loop · vuelta " + game.loopPass;
+  else if (game.state === "playing" && game.playMode === "practica") stateLabel = "Práctica";
+  $("hudState").textContent = stateLabel;
+  $("stopPracticeBtn").hidden = !(game.playMode === "practica" &&
+    ["playing","countdown","paused"].includes(game.state));
+  $("pauseBtn").disabled = !(game.state === "playing" || game.state === "preview" || game.state === "paused" || game.state === "countdown");
+  $("pauseBtn").textContent = game.state === "paused" ? "Seguir" : "Pausar";
+  $("startBtn").textContent = (game.state === "playing" || game.state === "countdown") ? "▶ Empezar de nuevo" : "▶ Empezar";
+}
+function resetRun(){
+  game.runBpm = game.playMode === "practica" ? practiceBpmFor(game.lesson) : game.lesson.bpm;
+  const spb = secPerBeat();
+  const source = stepSourceNotes();
+  if (loopActive()){
+    const built = Logic.loopNotes(source, progress.loop.start, progress.loop.end, stepTotalBars());
+    game.loopInfo = built.loop;
+    game.totalBeatsRun = built.loop.beats;
+    game.notes = built.notes.map(n => ({
+      beat: n.beat, originalBeat: n.originalBeat, time: n.beat * spb, value: n.value,
+      judged:false, result:null, deltaMs:null, previewPlayed:false
+    }));
+  } else {
+    game.loopInfo = null;
+    game.totalBeatsRun = stepTotalBars() * 4;
+    game.notes = source.map(([beat, value]) => ({
+      beat, originalBeat: beat, time: beat * spb, value,
+      judged:false, result:null, deltaMs:null, previewPlayed:false
+    }));
+  }
+  game.waitTracker = waitActive() ? Logic.createWaitMode(game.notes) : null;
+  game.waiting = false;
+  game.score = 0; game.combo = 0; game.maxCombo = 0; game.earned = 0;
+  game.counts = {perfect:0, early:0, late:0, miss:0, wrong:0};
+  game.wrongPresses = [];
+  game.floaters = []; game.pausedTotal = 0; game.pausedFrom = null;
+  game.nextSubdiv = -game.countdownBeats * (progress.metroSubdiv || 1);
+  $("progressFill").style.width = "0%";
+  updateHud();
+}
+function startRun(preview){
+  ensureAudio();
+  $("resultsPanel").hidden = true;
+  game.isPreview = !!preview;
+  if (!preview){
+    game.loopPass = 1;
+    game.loopStats = {passes:0, earned:0, notes:0, bestAccuracy:0};
+    game.lastLoopReview = null;
+  }
+  resetRun();
+  game.state = "countdown";
+  game.previewAfterCountdown = !!preview;
+  game.startAt = performance.now() + game.countdownBeats * secPerBeat() * 1000;
+  const modeText = game.playMode === "practica"
+    ? "Práctica a " + game.runBpm + " BPM" + (loopActive() ? ", loop compases " +
+        game.loopInfo.startBar + "–" + game.loopInfo.endBar : "") +
+        (waitActive() ? ", Wait Mode" : "") + ". "
+    : "Tocar a tempo objetivo (" + game.lesson.bpm + " BPM), paso " + game.step + ". ";
+  setFeedback(preview ? "Vista previa: escucha y mira dónde cae cada nota." : modeText + "Prepárate…", "#b8bfc7");
+  updateHud();
+}
+function pauseRun(){
+  if (game.state === "paused"){
+    const pausedMs = performance.now() - game.pausedAt;
+    game.pausedTotal += pausedMs;
+    if (game.waiting) game.waitStartedAt += pausedMs;
+    game.state = game.pausedFrom || "playing";
+    game.pausedFrom = null;
+    setFeedback("Seguimos.", "#b8bfc7");
+  } else if (["playing","preview","countdown"].includes(game.state)){
+    game.pausedFrom = game.state;
+    game.state = "paused";
+    game.pausedAt = performance.now();
+    setFeedback("Pausa. Pulsa Seguir cuando quieras.", "#b8bfc7");
+  }
+  updateHud();
+}
+function stopToIdle(message){
+  game.state = "idle"; game.pausedFrom = null; game.waiting = false; game.isPreview = false;
+  resetRun();
+  if (message) setFeedback(message, "#b8bfc7");
+  updateHud();
+}
+function renderReview(review){
+  const labels = {perfect:"a tiempo", early:"temprano", late:"tarde", miss:"fallo"};
+  let html = "<h4>Revisión nota a nota</h4>";
+  if (!review.bars.length) html += "<p class=\"mapping-help\">Sin notas juzgadas todavía.</p>";
+  review.bars.forEach(bar => {
+    html += "<div class=\"bar-block" + (bar.inconsistent ? " inconsistent" : "") + "\">" +
+      "<div class=\"bar-head\"><strong>Compás " + bar.bar + "</strong>" +
+      "<span>" + Math.round(bar.accuracy) + " % · " + bar.counts.perfect + " a tiempo · " +
+      bar.counts.early + " temprano · " + bar.counts.late + " tarde · " + bar.counts.miss + " fallos</span>" +
+      (bar.inconsistent ? "<span class=\"warn\">Inconsistente</span>" : "") +
+      "<button class=\"btn secondary small\" type=\"button\" data-practice-bar=\"" + bar.bar +
+      "\">Practicar esta sección</button></div><div class=\"note-chips\">";
+    bar.notes.forEach(n => {
+      const ms = n.deltaMs === null ? "" : " (" + (n.deltaMs > 0 ? "+" : "") + n.deltaMs + " ms)";
+      html += "<span class=\"note-chip " + n.result + "\">" + valueLabel(n.value) + " · " +
+        labels[n.result] + ms + "</span>";
+    });
+    html += "</div></div>";
+  });
+  $("reviewBox").innerHTML = html;
+  $("reviewBox").querySelectorAll("[data-practice-bar]").forEach(btn => {
+    btn.addEventListener("click", () => practiceSection(Number(btn.dataset.practiceBar)));
+  });
+}
+function practiceSection(bar){
+  game.playMode = "practica";
+  progress.playMode = "practica";
+  progress.loop = {enabled:true, start:bar, end:bar};
+  saveProgress();
+  updatePlayModeUI();
+  $("gameCanvas").scrollIntoView({block:"center"});
+  startRun(false);
+  setFeedback("Práctica en bucle del compás " + bar + ". Cuando salga bien, Terminar práctica.", "#ff9f43");
+}
+function finishRun(manual){
+  const judgedNotes = game.notes.filter(n => n.judged);
+  if (manual && !judgedNotes.length && !game.loopStats.passes){
+    stopToIdle("Práctica terminada sin notas juzgadas.");
+    return;
+  }
+  game.state = "finished";
+  game.waiting = false;
+  const reviewNotes = (manual ? judgedNotes : game.notes).map(n => ({
+    beat: n.originalBeat, value: n.value,
+    result: n.judged ? n.result : "miss", deltaMs: n.deltaMs
+  }));
+  let review = Logic.buildReview(reviewNotes);
+  if (manual && !review.total && game.lastLoopReview) review = game.lastLoopReview;
+  game.lastReview = review;
+  let accuracy = review.accuracy;
+  if (manual && game.loopStats.passes > 0 && game.loopStats.notes > 0){
+    accuracy = game.loopStats.earned / (game.loopStats.notes * 300) * 100;
+  }
+  const stars = accuracy >= 90 ? 3 : accuracy >= 70 ? 2 : accuracy >= 45 ? 1 : 0;
+  const prev = progress.lessons[game.lesson.id] || {stars:0, best:0, xp:0, plays:0, steps:{}};
+  prev.steps = prev.steps || {};
+  const prevStep = prev.steps[game.step] || {stars:0, best:0, plays:0, practiced:0};
+  let xpGained, autoNote = "";
+  if (game.playMode === "practica"){
+    xpGained = 5 + Math.min(15, game.loopStats.passes * 2);
+    prevStep.practiced = (prevStep.practiced || 0) + 1;
+    if (progress.autoBpm){
+      const before = practiceBpmFor(game.lesson);
+      const after = Logic.nextAutoBpm(before, game.lesson.bpm, accuracy, true);
+      if (after !== before){
+        progress.practiceBpm[game.lesson.id] = after;
+        autoNote = "Auto BPM: subes de " + before + " a " + after + " BPM (objetivo " + game.lesson.bpm + ").";
+      } else if (before < game.lesson.bpm){
+        autoNote = "Auto BPM: te quedas en " + before + " BPM hasta superar el 80 % de precisión.";
+      } else {
+        autoNote = "Auto BPM: ya estás en el objetivo (" + game.lesson.bpm + " BPM).";
+      }
+    }
+  } else {
+    const potentialXp = Math.round((Math.round(accuracy) + stars * 25) * (0.4 + 0.6 * game.step / 4));
+    xpGained = Math.max(5, potentialXp - (prevStep.xp || 0));
+    prevStep.xp = Math.max(prevStep.xp || 0, potentialXp);
+    prevStep.stars = Math.max(prevStep.stars || 0, stars);
+    prevStep.best = Math.max(prevStep.best || 0, game.score);
+    prev.stars = Math.max(prev.stars || 0, stars);
+    prev.best = Math.max(prev.best || 0, game.score);
+    prev.xp = Math.max(prev.xp || 0, potentialXp);
+  }
+  prevStep.plays = (prevStep.plays || 0) + 1;
+  prev.steps[game.step] = prevStep;
+  prev.plays = (prev.plays || 0) + 1;
+  progress.lessons[game.lesson.id] = prev;
+  progress.xp += xpGained;
+  progress.stats.plays++;
+  progress.stats.perfectNotes += game.counts.perfect;
+  progress.stats.maxCombo = Math.max(progress.stats.maxCombo, game.maxCombo);
+  progress.stats.bestAccuracy = Math.max(progress.stats.bestAccuracy, Math.round(accuracy));
+  const newly = (typeof checkUnlocks === "function") ? checkUnlocks() : [];
+  saveProgress(); renderProgressPill(); renderLessonList(); renderSteps(); updatePlayModeUI();
+  if (typeof renderCourses === "function") renderCourses();
+  if (typeof renderProgressSection === "function") renderProgressSection();
+  $("resultsTitle").textContent = game.playMode === "practica"
+    ? "Práctica terminada" + (game.loopStats.passes
+        ? " · " + game.loopStats.passes + (game.loopStats.passes === 1 ? " vuelta" : " vueltas") + " de loop" : "") +
+      " (no cuenta para estrellas)"
+    : stars === 3 ? "¡Tres estrellas! Paso " + game.step + " dominado"
+    : stars > 0 ? "Lección terminada · paso " + game.step + " de 4"
+    : "Lección terminada — practica la sección floja y reintenta";
+  $("resultsStars").innerHTML = [1,2,3].map(i =>
+    '<span class="' + (i <= stars ? "" : "off") + '">★</span>').join("");
+  $("resultsStars").setAttribute("aria-label", stars + " de 3 estrellas");
+  $("resScore").textContent = game.score;
+  $("resAccuracy").textContent = Math.round(accuracy) + " %";
+  $("resCombo").textContent = "×" + game.maxCombo;
+  $("resPerfect").textContent = game.counts.perfect;
+  $("resEarlyLate").textContent = game.counts.early + " / " + game.counts.late;
+  $("resMiss").textContent = game.counts.miss + game.counts.wrong;
+  $("resXp").textContent = "+" + xpGained + " XP";
+  $("adviceText").textContent = Logic.adviceFor(review);
+  $("unlockText").textContent = [autoNote,
+    newly.length ? "Nuevo trofeo: " + newly.join(", ") + "." : ""].filter(Boolean).join(" ");
+  renderReview(review);
+  const list = game.mode === "keys" ? KEYS_LESSONS : PADS_LESSONS;
+  const idx = list.indexOf(game.lesson);
+  if (game.step < 4){
+    $("nextBtn").disabled = false;
+    $("nextBtn").textContent = "Siguiente paso (" + (game.step + 1) + " de 4)";
+  } else {
+    $("nextBtn").disabled = idx >= list.length - 1;
+    $("nextBtn").textContent = idx >= list.length - 1 ? "Última lección" : "Siguiente lección";
+  }
+  $("resultsPanel").hidden = false;
+  setFeedback("Precisión " + Math.round(accuracy) + " % · +" + xpGained + " XP · Nivel " + levelFromXp(progress.xp), "#35d0a5");
+  updateHud();
+}
+
+/* ---------- Entrada del jugador (MIDI, teclado, ratón, táctil) ---------- */
+function flashActive(value, color, ms){
+  game.active.set(value, {until: performance.now() + (ms || 220), color});
+  document.querySelectorAll(".chip").forEach(chip => {
+    if (Number(chip.dataset.value) === value){
+      chip.classList.add("active");
+      setTimeout(() => chip.classList.remove("active"), ms || 220);
+    }
+  });
+}
+function awardHit(note, deltaMs, label, color){
+  const result = Logic.classifyTiming(deltaMs);
+  note.judged = true; note.result = result; note.deltaMs = Math.round(deltaMs);
+  game.counts[result]++;
+  const points = Logic.pointsFor(deltaMs);
+  game.combo++; game.maxCombo = Math.max(game.maxCombo, game.combo);
+  game.earned += points; game.score += points;
+  flashActive(note.value, color, 320);
+  game.floaters.push({value: note.value,
+    text: result === "perfect" ? "¡A tiempo!" : label, color, at: performance.now()});
+  setFeedback(label + (game.combo >= 8 ? " · Combo ×" + game.combo : ""), color);
+  updateHud();
+}
+function pressValue(value, velocity, source){
+  /* Suena siempre, también en libre, para probar el instrumento. */
+  if (game.mode === "keys") playPiano(value, velocity); else playPad(value, velocity);
+  flashActive(value, "#35d0a5");
+  if (game.state !== "playing") return;
+  /* Wait Mode: la música está congelada esperando esta nota. */
+  if (game.waiting && game.waitTracker){
+    const res = game.waitTracker.press(value);
+    if (!res.accepted){
+      game.counts.wrong++;
+      game.wrongPresses.push({value, at: game.waitPos});
+      const wanted = game.waitTracker.waitingFor.map(valueLabel).join(" + ");
+      setFeedback("Wait Mode: toca " + wanted + ". Sin prisa, la música te espera.", "#ff9f43");
+      flashActive(value, "#ff6b6b");
+      updateHud();
+      return;
+    }
+    const note = game.notes.find(n => !n.judged && n.value === value &&
+      Math.abs(n.time - game.waitPos) < 0.01);
+    if (note) awardHit(note, 0, "¡Correcto! Wait Mode", "#35d0a5");
+    if (res.groupDone){
+      game.pausedTotal += performance.now() - game.waitStartedAt;
+      game.waiting = false;
+      const subdiv = progress.metroSubdiv || 1;
+      game.nextSubdiv = Math.floor(songPos() / secPerBeat() * subdiv) + 1;
+      if (!res.done) setFeedback("Bien. La música sigue…", "#35d0a5");
+      updateHud();
+    } else {
+      const wanted = game.waitTracker.waitingFor.map(valueLabel).join(" + ");
+      setFeedback("Falta " + wanted + " para seguir.", "#ff9f43");
+    }
+    return;
+  }
+  const pos = songPos();
+  let best = null, bestDelta = Infinity;
+  for (const note of game.notes){
+    if (note.judged || note.value !== value) continue;
+    const delta = pos - note.time;
+    if (Math.abs(delta) <= HIT_WINDOW && Math.abs(delta) < Math.abs(bestDelta)){
+      best = note; bestDelta = delta;
+    }
+  }
+  if (!best){
+    game.counts.wrong++;
+    game.wrongPresses.push({value, at: pos});
+    game.combo = 0;
+    game.score = Math.max(0, game.score - 25);
+    setFeedback(game.mode === "keys" ? "Esa nota no tocaba ahora." : "Ese pad no tocaba ahora.", "#ff6b6b");
+    flashActive(value, "#ff6b6b");
+    updateHud();
+    return;
+  }
+  const deltaMs = bestDelta * 1000;
+  const ms = Math.round(Math.abs(deltaMs));
+  const kind = Logic.classifyTiming(deltaMs);
+  if (kind === "perfect") awardHit(best, deltaMs, "¡A tiempo! " + ms + " ms", "#35d0a5");
+  else if (kind === "early") awardHit(best, deltaMs, "Adelantado " + ms + " ms", "#ff9f43");
+  else awardHit(best, deltaMs, "Tarde " + ms + " ms", "#a78bfa");
+}
+function releaseValue(value){
+  const a = game.active.get(value);
+  if (a) a.until = Math.min(a.until, performance.now() + 60);
+}
+function nextLoopPass(){
+  const passAccuracy = game.notes.length ? game.earned / (game.notes.length * 300) * 100 : 0;
+  game.lastLoopReview = Logic.buildReview(game.notes.map(n => ({
+    beat: n.originalBeat, value: n.value,
+    result: n.judged ? n.result : "miss", deltaMs: n.deltaMs
+  })));
+  game.loopStats.passes++;
+  game.loopStats.earned += game.earned;
+  game.loopStats.notes += game.notes.length;
+  game.loopStats.bestAccuracy = Math.max(game.loopStats.bestAccuracy, passAccuracy);
+  let bpmNote = "";
+  if (progress.autoBpm){
+    const before = practiceBpmFor(game.lesson);
+    const after = Logic.nextAutoBpm(before, game.lesson.bpm, passAccuracy, true);
+    if (after !== before){
+      progress.practiceBpm[game.lesson.id] = after;
+      bpmNote = " Auto BPM: " + before + " → " + after + " BPM.";
+      saveProgress();
+    } else if (before < game.lesson.bpm){
+      bpmNote = " Auto BPM: sigues en " + before + " BPM (necesitas 80 %; has hecho " +
+        Math.round(passAccuracy) + " %).";
+    }
+  }
+  game.loopPass++;
+  const pass = game.loopPass;
+  resetRun();
+  game.state = "playing";
+  game.startAt = performance.now() + secPerBeat() * 1000; /* un pulso de aire entre vueltas */
+  game.nextSubdiv = -(progress.metroSubdiv || 1);
+  updatePlayModeUI();
+  setFeedback("Vuelta " + pass + " del loop · pasada anterior " + Math.round(passAccuracy) +
+    " %." + bpmNote, "#ff9f43");
+  updateHud();
+}
+
+/* ---------- Bucle: metrónomo, fallos, fin, dibujo ---------- */
+function tickEngine(){
+  if (!["countdown","playing","preview"].includes(game.state)) return;
+  if (game.waiting) return; /* Wait Mode: todo congelado hasta tocar */
+  const pos = songPos();
+  if (game.state === "countdown" && pos >= 0){
+    game.state = game.previewAfterCountdown ? "preview" : "playing";
+    setFeedback(game.state === "preview" ? "Vista previa en marcha." :
+      waitActive() ? "¡Ya! Wait Mode: la música se parará en cada nota hasta que la toques." :
+      "¡Ya! Toca cuando la nota llegue a su sitio.", "#35d0a5");
+    updateHud();
+  }
+  /* Wait Mode: al llegar a la nota requerida, congelar la línea de tiempo. */
+  if (game.state === "playing" && game.waitTracker && game.waitTracker.update(pos)){
+    game.waiting = true;
+    game.waitPos = game.waitTracker.nextTime();
+    game.waitStartedAt = performance.now();
+    const wanted = game.waitTracker.waitingFor.map(valueLabel).join(" + ");
+    setFeedback("Wait Mode: toca " + wanted + " para seguir.", "#ff9f43");
+    updateHud();
+    return;
+  }
+  /* Metrónomo configurable con subdivisiones. */
+  const subdiv = progress.metroSubdiv || 1;
+  if (progress.metroSound !== "off" && audioCtx){
+    const spb = secPerBeat();
+    while ((game.nextSubdiv / subdiv) * spb <= pos + 0.12 &&
+           game.nextSubdiv <= game.totalBeatsRun * subdiv){
+      const beatTime = (game.nextSubdiv / subdiv) * spb;
+      const when = audioCtx.currentTime + Math.max(0, beatTime - pos);
+      const inBar = ((game.nextSubdiv % (4 * subdiv)) + 4 * subdiv) % (4 * subdiv);
+      const level = inBar === 0 ? 2 : (game.nextSubdiv % subdiv === 0 ? 1 : 0);
+      playClick(level, when, progress.metroSound);
+      game.nextSubdiv++;
+    }
+  } else {
+    game.nextSubdiv = Math.floor(pos / secPerBeat() * subdiv) + 1;
+  }
+  if (game.state === "preview"){
+    for (const note of game.notes){
+      if (!note.previewPlayed && pos >= note.time){
+        note.previewPlayed = true; note.judged = true; note.result = "preview";
+        if (game.mode === "keys") playPiano(note.value, 0.85); else playPad(note.value, 0.95);
+        flashActive(note.value, "#35d0a5", 300);
+      }
+    }
+  }
+  if (game.state === "playing" && !game.waitTracker){
+    for (const note of game.notes){
+      if (!note.judged && pos - note.time > HIT_WINDOW){
+        note.judged = true; note.result = "miss"; note.deltaMs = null;
+        game.counts.miss++; game.combo = 0;
+        flashActive(note.value, "#ff6b6b", 300);
+        game.floaters.push({value: note.value, text: "Fallo", color: "#ff6b6b", at: performance.now()});
+        setFeedback("Fallo: esa nota pasó de largo.", "#ff6b6b");
+        updateHud();
+      }
+    }
+  }
+  const totalSec = game.totalBeatsRun * secPerBeat();
+  $("progressFill").style.width = clamp(pos / totalSec * 100, 0, 100) + "%";
+  if (game.state === "playing" && loopActive() && pos >= totalSec){
+    nextLoopPass();
+    return;
+  }
+  const lastTime = game.notes.length ? game.notes[game.notes.length - 1].time : 0;
+  if (pos > lastTime + 0.45 && pos > 0){
+    if (game.state === "preview"){
+      stopToIdle("Vista previa terminada. Cuando quieras, dale a Empezar.");
+    } else if (game.state === "playing" && !loopActive()){
+      finishRun(false);
+    }
+  }
+}
+</script>
+<script>
+"use strict";
+/* ---------- Dibujo en canvas ---------- */
+const canvas = $("gameCanvas"), ctx2d = canvas.getContext("2d");
+let viewW = 800, viewH = 540;
+function resizeCanvas(){
+  const rect = canvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  viewW = Math.max(300, rect.width); viewH = Math.max(300, rect.height);
+  canvas.width = Math.round(viewW * dpr);
+  canvas.height = Math.round(viewH * dpr);
+  ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+new ResizeObserver(resizeCanvas).observe(canvas);
+window.addEventListener("resize", resizeCanvas);
+
+const WHITE_MIDIS = [];
+for (let m = KEYS_LOW; m <= KEYS_HIGH; m++) if (!isBlack(m)) WHITE_MIDIS.push(m);
+function keysLayout(){
+  const pianoH = clamp(viewH * 0.22, 96, 132);
+  return {pianoH, hitY: viewH - pianoH, whiteW: viewW / WHITE_MIDIS.length};
+}
+function keyCenterX(midi){
+  const {whiteW} = keysLayout();
+  if (!isBlack(midi)) return (WHITE_MIDIS.indexOf(midi) + 0.5) * whiteW;
+  const belowWhite = WHITE_MIDIS.filter(w => w < midi).length;
+  return belowWhite * whiteW;
+}
+function padsLayout(){
+  const gridH = clamp(viewH * 0.44, 216, 292);
+  return {gridH, gridTop: viewH - gridH, cellW: viewW / 4, cellH: gridH / 4};
+}
+function padCenter(i){
+  const {gridTop, cellW, cellH} = padsLayout();
+  return {x: (i % 4 + 0.5) * cellW, y: gridTop + (Math.floor(i / 4) + 0.5) * cellH};
+}
+function targetFor(value){
+  if (game.mode === "keys"){
+    const {hitY, whiteW} = keysLayout();
+    return {x: keyCenterX(value), y: hitY, w: isBlack(value) ? whiteW * 0.62 : whiteW * 0.86};
+  }
+  const {cellW} = padsLayout();
+  const c = padCenter(value);
+  return {x: c.x, y: c.y, w: Math.min(cellW * 0.72, 120)};
+}
+const PAD_COLORS = {kick:"#e8ecea", snare:"#ffd166", hat:"#35d0a5", openhat:"#7be3c3",
+  clap:"#ff9f43", tom:"#a78bfa", shaker:"#8d96a1", perc:"#f28bb4"};
+function roundRect(c, x, y, w, h, r){
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+function drawGame(){
+  const c = ctx2d, W = viewW, H = viewH;
+  const now = performance.now();
+  const pos = ["countdown","playing","preview","paused"].includes(game.state) ? songPos() : -999;
+  const lead = leadSeconds();
+  c.fillStyle = "#0b0d0f"; c.fillRect(0, 0, W, H);
+
+  const hitY = game.mode === "keys" ? keysLayout().hitY : padsLayout().gridTop;
+
+  /* Carriles */
+  c.strokeStyle = "rgba(255,255,255,0.055)"; c.lineWidth = 1;
+  if (game.mode === "keys"){
+    const {whiteW} = keysLayout();
+    WHITE_MIDIS.forEach((m, i) => {
+      if (i % 2 === 0){ c.fillStyle = "rgba(255,255,255,0.022)"; c.fillRect(i * whiteW, 0, whiteW, hitY); }
+      c.beginPath(); c.moveTo(i * whiteW, 0); c.lineTo(i * whiteW, hitY); c.stroke();
+    });
+    /* Do marcado */
+    [60, 72].forEach(m => {
+      c.fillStyle = "rgba(53,208,165,0.5)";
+      c.font = "700 11px system-ui"; c.textAlign = "center";
+      c.fillText(midiNameEs(m), keyCenterX(m), 16);
+    });
+  } else {
+    const {cellW} = padsLayout();
+    for (let i = 0; i <= 4; i++){
+      c.beginPath(); c.moveTo(i * cellW, 0); c.lineTo(i * cellW, hitY); c.stroke();
+    }
+  }
+
+  /* Líneas de pulso que bajan con la música */
+  if (pos > -900 && game.lesson){
+    const spb = secPerBeat();
+    const firstBeat = Math.floor(pos / spb) - 1;
+    for (let b = firstBeat; b < firstBeat + 10; b++){
+      const dt = b * spb - pos;
+      if (dt < 0 || dt > lead) continue;
+      const y = hitY - (dt / lead) * hitY;
+      const isBar = ((b % 4) + 4) % 4 === 0;
+      c.strokeStyle = isBar ? "rgba(53,208,165,0.28)" : "rgba(255,255,255,0.07)";
+      c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke();
+    }
+  }
+
+  /* Línea de llegada (color del tema desbloqueado) */
+  c.fillStyle = window.__themeAccent || "#35d0a5"; c.fillRect(0, hitY - 1.5, W, 3);
+
+  /* Instrumento: piano o rejilla de pads */
+  if (game.mode === "keys") drawPiano(c); else drawPads(c);
+
+  /* Notas cayendo */
+  if (game.lesson && pos > -900){
+    for (const note of game.notes){
+      const dt = note.time - pos;
+      if (dt > lead || dt < -0.35) continue;
+      if (note.judged && note.result !== "miss" && dt < 0) continue;
+      const target = targetFor(note.value);
+      const p = 1 - dt / lead;
+      const y = -26 + p * (target.y + 26);
+      const w = target.w, h = 26;
+      let fill;
+      if (note.result === "miss") fill = "#ff6b6b";
+      else if (game.mode === "keys") fill = isBlack(note.value) ? "#35d0a5" : "#e8ecea";
+      else fill = PAD_COLORS[PADS[note.value].type] || "#e8ecea";
+      c.save();
+      if (note.result === "miss") c.globalAlpha = clamp(1 + dt / 0.35, 0, 1);
+      c.shadowColor = "rgba(0,0,0,0.55)"; c.shadowBlur = 8; c.shadowOffsetY = 3;
+      c.fillStyle = fill;
+      const noteX = clamp(target.x, w/2 + 2, W - w/2 - 2);
+      roundRect(c, noteX - w/2, y - h/2, w, h, 7); c.fill();
+      c.shadowBlur = 0; c.shadowOffsetY = 0;
+      c.fillStyle = "#101214";
+      c.font = "800 " + (w < 44 ? 10 : 12) + "px system-ui";
+      c.textAlign = "center"; c.textBaseline = "middle";
+      const label = game.mode === "keys" ? midiNameEs(note.value) : PADS[note.value].key;
+      c.fillText(label, noteX, y + 0.5);
+      c.restore();
+      /* Anillo de aviso en el destino cuando la nota está cerca */
+      if (!note.judged && dt > 0 && dt < 0.3){
+        c.strokeStyle = "rgba(53,208,165," + (0.9 - dt * 2) + ")";
+        c.lineWidth = 2.5;
+        c.beginPath();
+        c.arc(target.x, target.y, 14 + dt * 46, 0, Math.PI * 2);
+        c.stroke();
+      }
+    }
+  }
+
+  /* Textos flotantes de feedback */
+  game.floaters = game.floaters.filter(f => now - f.at < 750);
+  for (const f of game.floaters){
+    const age = (now - f.at) / 750;
+    const target = targetFor(f.value);
+    c.save();
+    c.globalAlpha = 1 - age;
+    c.fillStyle = f.color;
+    c.font = "800 17px system-ui"; c.textAlign = "center";
+    c.fillText(f.text, clamp(target.x, 60, W - 60), Math.max(30, hitY - 26 - age * 44));
+    c.restore();
+  }
+
+  /* Combo grande */
+  if (game.combo >= 8 && game.state === "playing"){
+    c.fillStyle = "#ffd166"; c.font = "800 26px system-ui"; c.textAlign = "right";
+    c.fillText("×" + game.combo, W - 16, 36);
+  }
+
+  /* Capas de estado */
+  c.textAlign = "center";
+  if (game.state === "countdown"){
+    const n = Math.ceil(-pos / secPerBeat());
+    c.fillStyle = "rgba(0,0,0,0.45)"; c.fillRect(0, 0, W, hitY);
+    c.fillStyle = "#f2f4f3"; c.font = "800 84px system-ui";
+    c.fillText(String(clamp(n, 1, 4)), W/2, hitY/2 + 30);
+    c.font = "600 17px system-ui"; c.fillStyle = "#b8bfc7";
+    c.fillText(game.previewAfterCountdown ? "Vista previa…" : "Prepárate…", W/2, hitY/2 + 66);
+  } else if (game.state === "paused"){
+    c.fillStyle = "rgba(0,0,0,0.55)"; c.fillRect(0, 0, W, H);
+    c.fillStyle = "#f2f4f3"; c.font = "800 40px system-ui";
+    c.fillText("Pausa", W/2, H/2);
+  } else if (game.state === "idle"){
+    c.fillStyle = "rgba(0,0,0,0.35)"; c.fillRect(0, 0, W, hitY);
+    c.fillStyle = "#f2f4f3"; c.font = "700 20px system-ui";
+    c.fillText(game.mode === "keys" ? "Toca el piano libremente o pulsa Empezar" : "Golpea los pads libremente o pulsa Empezar", W/2, hitY/2 - 6);
+    c.font = "500 15px system-ui"; c.fillStyle = "#b8bfc7";
+    c.fillText("Las notas caerán hacia su tecla o pad. Verde = a tiempo.", W/2, hitY/2 + 24);
+  } else if (game.waiting && game.state === "playing"){
+    c.fillStyle = "rgba(0,0,0,0.35)"; c.fillRect(0, 0, W, 64);
+    c.fillStyle = "#ff9f43"; c.font = "800 19px system-ui"; c.textAlign = "center";
+    const wanted = game.waitTracker ? game.waitTracker.waitingFor.map(valueLabel).join(" + ") : "";
+    c.fillText("Wait Mode: toca " + wanted, W/2, 40);
+  } else if (game.state === "preview"){
+    c.fillStyle = "#ff9f43"; c.font = "800 14px system-ui"; c.textAlign = "left";
+    c.fillText("VISTA PREVIA", 14, 24);
+  }
+}
+function activeColor(value){
+  const a = game.active.get(value);
+  if (a && performance.now() < a.until) return a.color;
+  if (a) game.active.delete(value);
+  return null;
+}
+function drawPiano(c){
+  const {pianoH, hitY, whiteW} = keysLayout();
+  WHITE_MIDIS.forEach((midi, i) => {
+    const x = i * whiteW;
+    const active = activeColor(midi);
+    c.fillStyle = active || "#eef1ef";
+    c.fillRect(x + 1, hitY, whiteW - 2, pianoH);
+    c.fillStyle = active ? "#101214" : "#5a636d";
+    c.font = "700 11px system-ui"; c.textAlign = "center";
+    if (PIANO_KEY_LABEL[midi]) c.fillText(PIANO_KEY_LABEL[midi], x + whiteW/2, viewH - 22);
+    c.font = "500 9px system-ui";
+    c.fillText(midiNameEs(midi), x + whiteW/2, viewH - 8);
+  });
+  for (let midi = KEYS_LOW; midi <= KEYS_HIGH; midi++){
+    if (!isBlack(midi)) continue;
+    const x = keyCenterX(midi), w = whiteW * 0.62, h = pianoH * 0.62;
+    const active = activeColor(midi);
+    c.fillStyle = active || "#171a1e";
+    roundRect(c, x - w/2, hitY, w, h, 4); c.fill();
+    c.strokeStyle = "rgba(255,255,255,0.14)"; c.stroke();
+    if (PIANO_KEY_LABEL[midi] && w > 20){
+      c.fillStyle = active ? "#101214" : "#b8bfc7";
+      c.font = "700 10px system-ui"; c.textAlign = "center";
+      c.fillText(PIANO_KEY_LABEL[midi], x, hitY + h - 8);
+    }
+  }
+}
+function drawPads(c){
+  const {gridTop, cellW, cellH} = padsLayout();
+  PADS.forEach((pad, i) => {
+    const x = (i % 4) * cellW, y = gridTop + Math.floor(i / 4) * cellH;
+    const active = activeColor(i);
+    c.fillStyle = active || "#1e2227";
+    roundRect(c, x + 5, y + 5, cellW - 10, cellH - 10, 12); c.fill();
+    c.strokeStyle = active ? active : "#333a42"; c.lineWidth = active ? 2.5 : 1.2; c.stroke();
+    c.fillStyle = active ? "#101214" : PAD_COLORS[pad.type];
+    c.beginPath(); c.arc(x + cellW/2, y + cellH/2 - 12, 7, 0, Math.PI * 2); c.fill();
+    c.fillStyle = active ? "#101214" : "#f2f4f3";
+    c.font = "700 " + (cellW < 110 ? 11 : 13) + "px system-ui"; c.textAlign = "center";
+    c.fillText(pad.name, x + cellW/2, y + cellH/2 + 12);
+    c.fillStyle = active ? "#101214" : "#8d96a1";
+    c.font = "600 11px system-ui";
+    c.fillText("Tecla " + pad.key, x + cellW/2, y + cellH/2 + 29);
+  });
+}
+function frame(){
+  tickEngine();
+  drawGame();
+  requestAnimationFrame(frame);
+}
+
+/* Ilustración de portada: mismo lenguaje visual que el juego */
+function drawHero(){
+  const hc = $("heroCanvas"); if (!hc) return;
+  const c = hc.getContext("2d"), W = hc.width, H = hc.height;
+  c.fillStyle = "#0b0d0f"; c.fillRect(0, 0, W, H);
+  const lanes = 8, laneW = W / lanes, hitY = H - 74;
+  c.strokeStyle = "rgba(255,255,255,0.06)";
+  for (let i = 0; i <= lanes; i++){ c.beginPath(); c.moveTo(i*laneW, 0); c.lineTo(i*laneW, hitY); c.stroke(); }
+  const blocks = [[1,0.18,"#e8ecea","Mi"],[3,0.42,"#35d0a5","Sol#"],[4,0.66,"#e8ecea","La"],
+                  [2,0.85,"#ff9f43","Fa"],[6,0.3,"#a78bfa","Do"],[5,0.55,"#e8ecea","Si"],[0,0.72,"#35d0a5","Do#"]];
+  blocks.forEach(([lane, p, color, label]) => {
+    const x = lane * laneW + 6, y = p * hitY;
+    c.fillStyle = color; roundRect(c, x, y, laneW - 12, 30, 8); c.fill();
+    c.fillStyle = "#101214"; c.font = "800 13px system-ui"; c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillText(label, lane * laneW + laneW/2, y + 16);
+  });
+  c.fillStyle = "#35d0a5"; c.fillRect(0, hitY - 1.5, W, 3);
+  for (let i = 0; i < lanes; i++){
+    c.fillStyle = i === 2 ? "#35d0a5" : "#eef1ef";
+    c.fillRect(i * laneW + 1, hitY, laneW - 2, 74);
+  }
+  [0,1,3,4,5].forEach(i => {
+    c.fillStyle = "#171a1e";
+    roundRect(c, (i+1) * laneW - 13, hitY, 26, 46, 4); c.fill();
+  });
+}
+drawHero();
+</script>
+<script>
+"use strict";
+/* ---------- Interfaz: lecciones, modo, controles ---------- */
+function starHtml(stars){
+  return [1,2,3].map(i => '<span class="' + (i <= stars ? "" : "off") + '">★</span>').join("");
+}
+const filterState = {view:"route", genre:"all", mode:game.mode, difficulty:"all"};
+function renderLessonList(){
+  const list = Logic.filterLessons(ALL_LESSONS, filterState);
+  const box = $("lessonList");
+  box.innerHTML = "";
+  $("filterCount").textContent = list.length + (list.length === 1 ? " lección" : " lecciones") +
+    (filterState.view === "route" ? " en la ruta " + (game.mode === "keys" ? "Keys" : "Pads") + " por niveles."
+                                  : " en la biblioteca.");
+  if (!list.length){
+    box.innerHTML = "<p class=\"mapping-help\">Ninguna lección con esos filtros. Prueba otro género o dificultad.</p>";
+    return;
+  }
+  list.forEach((lesson) => {
+    const saved = progress.lessons[lesson.id] || {};
+    const modeList = lesson.mode === "keys" ? KEYS_LESSONS : PADS_LESSONS;
+    const num = modeList.indexOf(lesson) + 1;
+    const stepsDone = [1,2,3,4].filter(s =>
+      saved.steps && saved.steps[s] && (saved.steps[s].stars || 0) >= 1).length;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "lesson-btn";
+    btn.setAttribute("aria-current", game.lesson && lesson.id === game.lesson.id ? "true" : "false");
+    btn.innerHTML = '<span class="lt">' + (lesson.mode === "keys" ? "Keys" : "Pads") + " " + num + ". " +
+      lesson.title + '<span class="genre-chip">' + lesson.genre + "</span></span>" +
+      '<span class="lm"><span>' + lesson.bpm + ' BPM · Nivel ' + lesson.diff +
+      " · pasos " + stepsDone + '/4</span>' +
+      '<span class="stars">' + starHtml(saved.stars || 0) + "</span></span>";
+    btn.addEventListener("click", () => selectLesson(lesson.id, true));
+    box.appendChild(btn);
+  });
+}
+function renderSteps(){
+  const row = $("stepRow");
+  row.innerHTML = "";
+  const saved = progress.lessons[game.lesson.id] || {};
+  for (let step = 1; step <= 4; step++){
+    const notes = Logic.stepNotes(game.lesson.notes, step);
+    const st = (saved.steps && saved.steps[step]) || {};
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "step-btn";
+    btn.setAttribute("aria-pressed", game.step === step ? "true" : "false");
+    btn.innerHTML = "Paso " + step + ": " + Logic.STEP_NAMES[step] +
+      '<small>' + notes.length + " notas" +
+      (st.stars ? " · " + "★".repeat(st.stars) : st.practiced ? " · practicado" : "") + "</small>";
+    btn.addEventListener("click", () => selectStep(step));
+    row.appendChild(btn);
+  }
+}
+function selectStep(step){
+  game.step = step;
+  progress.stepByLesson[game.lesson.id] = step;
+  saveProgress();
+  $("resultsPanel").hidden = true;
+  stopToIdle("Paso " + step + " de 4: " + Logic.STEP_NAMES[step] + ".");
+  renderSteps(); renderLessonInfo(); updatePlayModeUI();
+}
+function firstIncompleteStep(lessonId){
+  const saved = progress.lessons[lessonId] || {};
+  for (let step = 1; step <= 4; step++){
+    if (!(saved.steps && saved.steps[step] && (saved.steps[step].stars || 0) >= 1)) return step;
+  }
+  return 4;
+}
+function renderLessonInfo(){
+  const l = game.lesson;
+  const idx = (l.mode === "keys" ? KEYS_LESSONS : PADS_LESSONS).indexOf(l);
+  $("lessonTitle").innerHTML = (l.mode === "keys" ? "Keys" : "Pads") + " " + (idx + 1) + " — " + l.title +
+    '<span class="genre-chip">' + l.genre + "</span>";
+  const notes = stepSourceNotes();
+  const bpm = game.playMode === "practica" ? practiceBpmFor(l) : l.bpm;
+  const secs = Math.round(stepTotalBars() * 4 * 60 / bpm);
+  $("lessonMeta").textContent = "Objetivo " + l.bpm + " BPM" +
+    (game.playMode === "practica" ? " · práctica a " + bpm + " BPM" : " · modo Tocar") +
+    " · Dificultad " + "●".repeat(l.diff) + "○".repeat(5 - l.diff) +
+    " · Paso " + game.step + " (" + Logic.STEP_NAMES[game.step] + "): " + notes.length +
+    " notas · unos " + secs + " s · " + stepTotalBars() + " compases";
+  $("lessonDesc").textContent = l.desc;
+  const names = notes.slice(0, 24).map(n =>
+    l.mode === "keys" ? midiNameEs(n[1]) : PADS[n[1]].name);
+  $("patternPreview").textContent = "Patrón del paso: " + names.join(" · ") +
+    (notes.length > 24 ? " · … (" + notes.length + " notas en total)" : "");
+}
+function updatePlayModeUI(){
+  if (!game.lesson) return;
+  const practica = game.playMode === "practica";
+  $("playModeTocar").setAttribute("aria-pressed", practica ? "false" : "true");
+  $("playModePractica").setAttribute("aria-pressed", practica ? "true" : "false");
+  $("practiceOptions").hidden = !practica;
+  const slider = $("bpmRange");
+  slider.min = Math.round(game.lesson.bpm * 0.5);
+  slider.max = Math.round(game.lesson.bpm * 1.2);
+  const bpm = practica ? practiceBpmFor(game.lesson) : game.lesson.bpm;
+  slider.value = bpm;
+  slider.disabled = !practica;
+  $("bpmValue").textContent = bpm + " BPM";
+  $("bpmPct").textContent = "(" + Math.round(bpm / game.lesson.bpm * 100) + " % del objetivo)";
+  $("autoBpmToggle").checked = !!progress.autoBpm;
+  $("loopToggle").checked = !!progress.loop.enabled;
+  $("loopStart").value = progress.loop.start;
+  $("loopEnd").value = progress.loop.end;
+  $("loopStart").max = stepTotalBars();
+  $("loopEnd").max = stepTotalBars();
+  $("waitToggle").checked = !!progress.waitMode;
+  $("metroSound").value = progress.metroSound;
+  $("metroSubdiv").value = String(progress.metroSubdiv || 1);
+  const indicator = $("autoBpmIndicator");
+  if (practica && progress.autoBpm){
+    indicator.hidden = false;
+    indicator.textContent = bpm >= game.lesson.bpm
+      ? "Auto BPM: objetivo alcanzado (" + game.lesson.bpm + " BPM)"
+      : "Auto BPM: " + bpm + " → " + Math.min(game.lesson.bpm, bpm + 10) +
+        " BPM si superas el 80 % (objetivo " + game.lesson.bpm + ")";
+  } else {
+    indicator.hidden = true;
+  }
+  $("playModeHelp").textContent = practica
+    ? "Práctica no da estrellas: sirve para dominar. XP de participación y tiempo para tu objetivo diario."
+    : "Tocar va a tempo objetivo y cuenta para estrellas, XP y cursos.";
+  renderLessonInfo();
+}
+function setPlayMode(mode){
+  game.playMode = mode;
+  progress.playMode = mode;
+  saveProgress();
+  stopToIdle(mode === "practica"
+    ? "Modo Práctica: ajusta BPM, loop, Wait Mode o Auto BPM y pulsa Empezar."
+    : "Modo Tocar: a tempo objetivo, evaluado.");
+  updatePlayModeUI();
+}
+function renderChipsAndHelp(){
+  const chips = $("inputChips");
+  chips.innerHTML = "";
+  if (game.mode === "keys"){
+    $("mappingHelp").innerHTML = "Teclado del ordenador: <kbd>A</kbd> = Do4, <kbd>W</kbd> = Do#4, <kbd>S</kbd> = Re4, " +
+      "<kbd>E</kbd> = Re#4, <kbd>D</kbd> = Mi4, <kbd>F</kbd> = Fa4, <kbd>T</kbd> = Fa#4, <kbd>G</kbd> = Sol4, " +
+      "<kbd>Y</kbd> = Sol#4, <kbd>H</kbd> = La4, <kbd>U</kbd> = La#4, <kbd>J</kbd> = Si4, <kbd>K</kbd> = Do5 " +
+      "(y sigue con <kbd>O</kbd> <kbd>L</kbd> <kbd>P</kbd> <kbd>;</kbd>). También vale tu teclado MIDI, el ratón o el dedo sobre el piano. " +
+      "<kbd>Espacio</kbd> = pausa.";
+    Object.keys(KEYBOARD_PIANO).forEach(k => {
+      const midi = KEYBOARD_PIANO[k];
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.dataset.value = midi;
+      b.innerHTML = k.toUpperCase() + "<small>" + midiNameEs(midi) + "</small>";
+      b.setAttribute("aria-label", "Tocar " + midiNameEs(midi) + " con la tecla " + k.toUpperCase());
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); pressValue(midi, 0.85, "chip"); });
+      chips.appendChild(b);
+    });
+  } else {
+    $("mappingHelp").innerHTML = "Teclado del ordenador, fila a fila como los pads: " +
+      "<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> / <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd> / " +
+      "<kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><kbd>F</kbd> / <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd><kbd>V</kbd>. " +
+      "Abajo está el núcleo: <kbd>Z</kbd> kick, <kbd>X</kbd> caja, <kbd>C</kbd> hat, <kbd>V</kbd> clap. " +
+      "También vale tu controlador MIDI, el ratón o el dedo sobre los pads. <kbd>Espacio</kbd> = pausa.";
+    PADS.forEach((pad, i) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.dataset.value = i;
+      b.innerHTML = pad.key + "<small>" + pad.name + "</small>";
+      b.setAttribute("aria-label", "Tocar pad " + pad.name + " con la tecla " + pad.key);
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); pressValue(i, 0.95, "chip"); });
+      chips.appendChild(b);
+    });
+  }
+}
+function selectLesson(id, announce){
+  const lesson = ALL_LESSONS.find(l => l.id === id);
+  if (!lesson) return;
+  game.lesson = lesson;
+  game.mode = lesson.mode;
+  game.step = progress.stepByLesson[id] || firstIncompleteStep(id);
+  progress.mode = game.mode; progress.lessonId = id; saveProgress();
+  $("modeKeysBtn").setAttribute("aria-selected", game.mode === "keys" ? "true" : "false");
+  $("modePadsBtn").setAttribute("aria-selected", game.mode === "pads" ? "true" : "false");
+  $("resultsPanel").hidden = true;
+  stopToIdle(announce ? "Lección lista: " + lesson.title + " (" + lesson.genre + "), paso " +
+    game.step + " de 4. Vista previa o Empezar, tú mandas." : null);
+  renderLessonList(); renderSteps(); renderChipsAndHelp(); updatePlayModeUI();
+}
+function setMode(mode){
+  filterState.mode = mode;
+  $("modeFilter").value = mode;
+  if (game.mode === mode && game.lesson){ renderLessonList(); return; }
+  const saved = ALL_LESSONS.find(l => l.id === progress.lessonId && l.mode === mode);
+  const first = mode === "keys" ? KEYS_LESSONS[0] : PADS_LESSONS[0];
+  selectLesson((saved || first).id, true);
+}
+$("modeKeysBtn").addEventListener("click", () => setMode("keys"));
+$("modePadsBtn").addEventListener("click", () => setMode("pads"));
+$("startBtn").addEventListener("click", () => startRun(false));
+$("previewBtn").addEventListener("click", () => startRun(true));
+$("pauseBtn").addEventListener("click", pauseRun);
+$("restartBtn").addEventListener("click", () => startRun(false));
+$("repeatBtn").addEventListener("click", () => startRun(false));
+$("closeResultsBtn").addEventListener("click", () => { $("resultsPanel").hidden = true; stopToIdle("Elige otra lección o repite esta."); });
+$("nextBtn").addEventListener("click", () => {
+  if (game.step < 4){
+    selectStep(game.step + 1);
+    startRun(false);
+    return;
+  }
+  const list = game.mode === "keys" ? KEYS_LESSONS : PADS_LESSONS;
+  const next = list[list.indexOf(game.lesson) + 1];
+  if (next){ selectLesson(next.id, true); startRun(false); }
+});
+$("stopPracticeBtn").addEventListener("click", () => finishRun(true));
+$("playModeTocar").addEventListener("click", () => setPlayMode("tocar"));
+$("playModePractica").addEventListener("click", () => setPlayMode("practica"));
+$("bpmRange").addEventListener("input", (e) => {
+  if (game.playMode !== "practica") return;
+  progress.practiceBpm[game.lesson.id] = Number(e.target.value);
+  saveProgress(); updatePlayModeUI();
+  if (["playing","preview","countdown"].includes(game.state))
+    setFeedback("BPM " + e.target.value + ": se aplicará en la siguiente vuelta o al reiniciar.", "#b8bfc7");
+});
+$("autoBpmToggle").addEventListener("change", (e) => {
+  progress.autoBpm = e.target.checked; saveProgress(); updatePlayModeUI();
+});
+$("loopToggle").addEventListener("change", (e) => {
+  progress.loop.enabled = e.target.checked; saveProgress(); updatePlayModeUI();
+});
+$("loopStart").addEventListener("change", (e) => {
+  progress.loop.start = clamp(Number(e.target.value) || 1, 1, stepTotalBars());
+  if (progress.loop.end < progress.loop.start) progress.loop.end = progress.loop.start;
+  saveProgress(); updatePlayModeUI();
+});
+$("loopEnd").addEventListener("change", (e) => {
+  progress.loop.end = clamp(Number(e.target.value) || 1, progress.loop.start, stepTotalBars());
+  saveProgress(); updatePlayModeUI();
+});
+$("waitToggle").addEventListener("change", (e) => {
+  progress.waitMode = e.target.checked; saveProgress(); updatePlayModeUI();
+  if (e.target.checked)
+    setFeedback("Wait Mode activado: la música se parará en cada nota hasta que la toques.", "#ff9f43");
+});
+$("metroSound").addEventListener("change", (e) => {
+  progress.metroSound = e.target.value; saveProgress();
+  ensureAudio(); playClick(2, null, progress.metroSound);
+});
+$("metroSubdiv").addEventListener("change", (e) => {
+  progress.metroSubdiv = Number(e.target.value); saveProgress();
+  game.nextSubdiv = Math.floor(songPos() / secPerBeat() * progress.metroSubdiv) + 1;
+});
+/* Filtros de biblioteca / ruta */
+(function initFilters(){
+  const genreSelect = $("genreFilter");
+  genreSelect.innerHTML = "<option value=\"all\">Todos los géneros</option>" +
+    GENRES.map(g => "<option value=\"" + g + "\">" + g + "</option>").join("");
+  genreSelect.addEventListener("change", () => {
+    filterState.genre = genreSelect.value; renderLessonList();
+  });
+  $("modeFilter").addEventListener("change", (e) => {
+    filterState.mode = e.target.value; renderLessonList();
+  });
+  $("diffFilter").addEventListener("change", (e) => {
+    filterState.difficulty = e.target.value; renderLessonList();
+  });
+  $("viewRouteBtn").addEventListener("click", () => {
+    filterState.view = "route"; filterState.genre = "all"; filterState.difficulty = "all";
+    filterState.mode = game.mode;
+    genreSelect.value = "all"; $("diffFilter").value = "all"; $("modeFilter").value = game.mode;
+    $("viewRouteBtn").setAttribute("aria-pressed", "true");
+    $("viewLibraryBtn").setAttribute("aria-pressed", "false");
+    renderLessonList();
+  });
+  $("viewLibraryBtn").addEventListener("click", () => {
+    filterState.view = "library"; filterState.mode = "all";
+    $("modeFilter").value = "all";
+    $("viewRouteBtn").setAttribute("aria-pressed", "false");
+    $("viewLibraryBtn").setAttribute("aria-pressed", "true");
+    renderLessonList();
+  });
+})();
+$("volumeRange").addEventListener("input", (e) => {
+  progress.volume = Number(e.target.value); saveProgress();
+  if (masterGain) masterGain.gain.value = progress.volume / 100 * 0.9;
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && ["playing","preview","countdown"].includes(game.state)) pauseRun();
+});
+
+/* ---------- Teclado del ordenador ---------- */
+document.addEventListener("keydown", (e) => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  const tag = (e.target && e.target.tagName) || "";
+  if (["INPUT","SELECT","TEXTAREA"].includes(tag)) return;
+  if (e.code === "Space" && tag !== "BUTTON"){
+    e.preventDefault();
+    if (["playing","preview","countdown","paused"].includes(game.state)) pauseRun();
+    else startRun(false);
+    return;
+  }
+  if (e.key === "Escape" && ["playing","preview","countdown"].includes(game.state)){ pauseRun(); return; }
+  const key = e.key.toLowerCase();
+  if (game.mode === "keys"){
+    if (key in KEYBOARD_PIANO) pressValue(KEYBOARD_PIANO[key], 0.85, "keyboard");
+  } else {
+    const idx = PADS.findIndex(p => p.key.toLowerCase() === key);
+    if (idx >= 0) pressValue(idx, 0.95, "keyboard");
+  }
+});
+document.addEventListener("keyup", (e) => {
+  const key = e.key.toLowerCase();
+  if (game.mode === "keys" && key in KEYBOARD_PIANO) releaseValue(KEYBOARD_PIANO[key]);
+});
+
+/* ---------- Ratón y táctil sobre el canvas ---------- */
+function canvasPos(e){
+  const rect = canvas.getBoundingClientRect();
+  return {x: (e.clientX - rect.left) * viewW / rect.width,
+          y: (e.clientY - rect.top) * viewH / rect.height};
+}
+canvas.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  canvas.focus();
+  const {x, y} = canvasPos(e);
+  if (game.mode === "keys"){
+    const {hitY, pianoH, whiteW} = keysLayout();
+    let value = null;
+    if (y >= hitY){
+      for (let midi = KEYS_LOW; midi <= KEYS_HIGH; midi++){
+        if (!isBlack(midi)) continue;
+        if (Math.abs(x - keyCenterX(midi)) <= whiteW * 0.31 && y <= hitY + pianoH * 0.62) value = midi;
+      }
+      if (value === null){
+        const wi = clamp(Math.floor(x / whiteW), 0, WHITE_MIDIS.length - 1);
+        value = WHITE_MIDIS[wi];
+      }
+    } else {
+      let bestDist = Infinity;
+      for (let midi = KEYS_LOW; midi <= KEYS_HIGH; midi++){
+        const d = Math.abs(x - keyCenterX(midi));
+        if (d < bestDist){ bestDist = d; value = midi; }
+      }
+    }
+    if (value !== null) pressValue(value, 0.85, "pointer");
+  } else {
+    const {gridTop, cellW, cellH} = padsLayout();
+    if (y >= gridTop){
+      const col = clamp(Math.floor(x / cellW), 0, 3);
+      const row = clamp(Math.floor((y - gridTop) / cellH), 0, 3);
+      pressValue(row * 4 + col, 0.95, "pointer");
+    } else if (game.state === "playing"){
+      /* Tocar el bloque que cae también cuenta si está en su momento. */
+      const pos = songPos();
+      const note = game.notes.find(n => !n.judged && Math.abs(pos - n.time) <= HIT_WINDOW &&
+        Math.abs(x - targetFor(n.value).x) <= cellW / 2);
+      if (note) pressValue(note.value, 0.95, "pointer");
+    }
+  }
+});
+
+/* ---------- Web MIDI real ---------- */
+const DEFAULT_PAD_MAP = {35:8,36:12,37:13,38:13,39:15,40:9,41:5,42:14,43:5,44:10,
+  45:4,46:6,47:4,48:2,49:3,50:2,51:0,52:7,53:0,54:1,55:7,56:1,57:3,59:6};
+function padForMidi(note){
+  if (progress.padMap && progress.padMap[note] !== undefined) return progress.padMap[note];
+  if (DEFAULT_PAD_MAP[note] !== undefined) return DEFAULT_PAD_MAP[note];
+  if (note >= 36 && note <= 51){
+    const rel = note - 36;
+    return (3 - Math.floor(rel / 4)) * 4 + (rel % 4);
+  }
+  return null;
+}
+let midiAccess = null, learnMode = false, learnPad = 12;
+function renderMidiDevices(){
+  if (!midiAccess){ $("midiDevices").textContent = ""; return; }
+  const names = [];
+  midiAccess.inputs.forEach(input => names.push(input.name || "Dispositivo MIDI"));
+  $("midiDevices").textContent = names.length
+    ? "Dispositivos: " + names.join(" · ")
+    : "Sin dispositivos MIDI detectados. Conecta tu instrumento por USB y pulsa Conectar MIDI otra vez.";
+  $("learnBtn").hidden = false;
+  $("resetMapBtn").hidden = false;
+}
+function onMidiMessage(event){
+  const [status, note, velocity] = event.data;
+  const command = status & 0xf0;
+  if (command === 0x90 && velocity > 0){
+    if (learnMode){
+      Object.keys(progress.padMap).forEach(k => {
+        if (progress.padMap[k] === learnPad) delete progress.padMap[k];
+      });
+      progress.padMap[note] = learnPad;
+      saveProgress(); renderLearnGrid();
+      $("learnStatus").textContent = "Pad «" + PADS[learnPad].name + "» asignado a la nota MIDI " +
+        note + " (" + midiName(note) + "). Toca otro pad o termina el mapeo.";
+      learnPad = (learnPad + 1) % 16;
+      renderLearnGrid();
+      playPad((learnPad + 15) % 16, velocity / 127);
+      return;
+    }
+    if (game.mode === "keys"){
+      pressValue(note, velocity / 127, "midi");
+    } else {
+      const pad = padForMidi(note);
+      if (pad !== null) pressValue(pad, velocity / 127, "midi");
+      else setFeedback("Nota MIDI " + note + " sin pad asignado. Usa «Aprender pads».", "#ff9f43");
+    }
+  } else if (command === 0x80 || (command === 0x90 && velocity === 0)){
+    if (game.mode === "keys") releaseValue(note);
+  }
+}
+function attachMidiInputs(){
+  if (!midiAccess) return;
+  midiAccess.inputs.forEach(input => { input.onmidimessage = onMidiMessage; });
+  renderMidiDevices();
+}
+$("midiBtn").addEventListener("click", async () => {
+  if (!navigator.requestMIDIAccess){
+    $("midiStatus").textContent = "Este navegador no tiene Web MIDI (pasa en Safari y Firefox). " +
+      "Puedes jugar igual con el teclado del ordenador, el ratón o la pantalla; para tu instrumento MIDI usa Chrome, Edge o Brave.";
+    return;
+  }
+  try {
+    $("midiStatus").textContent = "Pidiendo permiso MIDI… acepta el aviso del navegador.";
+    midiAccess = await navigator.requestMIDIAccess({sysex: false});
+    midiAccess.onstatechange = attachMidiInputs;
+    attachMidiInputs();
+    const count = midiAccess.inputs.size;
+    $("midiStatus").textContent = count
+      ? "MIDI conectado: " + count + (count === 1 ? " dispositivo" : " dispositivos") + ". Toca tu instrumento."
+      : "Permiso MIDI concedido, pero no se ve ningún dispositivo. Conéctalo por USB y vuelve a pulsar.";
+  } catch(err) {
+    $("midiStatus").textContent = "No se pudo conectar el MIDI (" + (err && err.name ? err.name : "error") +
+      "). Revisa el permiso del navegador; mientras tanto puedes jugar con el teclado del ordenador.";
+  }
+});
+if (!navigator.requestMIDIAccess){
+  $("midiStatus").textContent = "Este navegador no tiene Web MIDI (pasa en Safari y Firefox). " +
+    "Juega con el teclado del ordenador, el ratón o la pantalla; para tu instrumento MIDI usa Chrome, Edge o Brave.";
+}
+
+/* Mapeo learn de pads */
+function renderLearnGrid(){
+  const grid = $("learnGrid");
+  grid.innerHTML = "";
+  PADS.forEach((pad, i) => {
+    const assigned = Object.keys(progress.padMap).find(k => progress.padMap[k] === i);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-pressed", learnPad === i ? "true" : "false");
+    b.textContent = pad.name + (assigned ? " · MIDI " + assigned : "");
+    b.addEventListener("click", () => {
+      learnPad = i; renderLearnGrid();
+      $("learnStatus").textContent = "Pad «" + pad.name + "» elegido. Toca una nota en tu controlador para asignarla.";
+      playPad(i, 0.9);
+    });
+    grid.appendChild(b);
+  });
+}
+$("learnBtn").addEventListener("click", () => {
+  if (game.mode !== "pads") setMode("pads");
+  learnMode = true;
+  $("learnPanel").hidden = false;
+  renderLearnGrid();
+  $("learnStatus").textContent = "Elige un pad y toca una nota en tu controlador para asignarla. Se guarda en este navegador.";
+});
+$("learnDoneBtn").addEventListener("click", () => {
+  learnMode = false;
+  $("learnPanel").hidden = true;
+  setFeedback("Mapeo de pads guardado.", "#35d0a5");
+});
+$("resetMapBtn").addEventListener("click", () => {
+  progress.padMap = {}; saveProgress(); renderLearnGrid();
+  setFeedback("Mapeo de pads restablecido al de batería estándar.", "#b8bfc7");
+});
+
+/* ---------- Detección orientativa del sistema para descargas ---------- */
+(function detectOs(){
+  const ua = navigator.userAgent || "";
+  const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+  let os = "other";
+  if (/iPhone|iPad|iPod/i.test(ua)) os = "ios";
+  else if (/Windows/i.test(ua) || /Win/i.test(platform)) os = "windows";
+  else if (/Macintosh|Mac OS X/i.test(ua) || /Mac/i.test(platform)) os = "mac";
+  else if (/Android/i.test(ua)) os = "android";
+  else if (/Linux/i.test(ua)) os = "linux";
+  const hint = $("osHint");
+  function badge(card, text){
+    card.classList.add("recommended");
+    const b = document.createElement("span");
+    b.className = "dl-badge"; b.textContent = text;
+    card.insertBefore(b, card.firstChild);
+  }
+  if (os === "windows"){
+    badge(document.querySelector('[data-os="windows"]'), "Probable para tu equipo");
+    hint.textContent = "Parece que estás en Windows: tu descarga es Windows x64. La de Mac Apple Silicon sigue aquí por si la necesitas para otro equipo.";
+  } else if (os === "mac"){
+    badge(document.querySelector('[data-os="mac-arm"]'), "Probable para tu equipo");
+    hint.textContent = "Parece que estás en un Mac: si tu chip es M1, M2, M3 o M4 (míralo en Apple → Acerca de este Mac), tu descarga es Mac Apple Silicon. La de Windows x64 sigue aquí.";
+  } else if (os === "ios" || os === "android"){
+    hint.textContent = "Estás en el móvil: la web se juega aquí mismo con el dedo. Para la app de escritorio, abre esta página en tu Windows o en tu Mac con chip M y elige tu descarga.";
+  } else {
+    hint.textContent = "Dos descargas: Windows x64 y Mac con chip Apple Silicon (M1/M2/M3/M4). Ambas están siempre aquí; la web jugable funciona en cualquier equipo.";
+  }
+})();
+
+/* ---------- Arranque ---------- */
+$("volumeRange").value = progress.volume;
+filterState.mode = game.mode;
+$("modeFilter").value = game.mode;
+renderProgressPill();
+const initialLesson = ALL_LESSONS.find(l => l.id === progress.lessonId) ||
+  (game.mode === "pads" ? PADS_LESSONS[0] : KEYS_LESSONS[0]);
+selectLesson(initialLesson.id, false);
+setFeedback("Elige lección y pulsa Empezar. También puedes tocar libremente para probar el sonido.", "#b8bfc7");
+resizeCanvas();
+requestAnimationFrame(frame);
+
+/* Gancho de comprobación automática (no afecta al juego) */
+window.__ritmia = {game, lessons: ALL_LESSONS, courses: COURSES, genres: GENRES,
+  pressValue, startRun, selectLesson, selectStep, setPlayMode, practiceSection,
+  setMode, songPos, progress: () => progress, padForMidi, Logic};
+</script>
+
+<script>
+"use strict";
+/* ---------- Cursos, objetivo diario, trofeos y temas ---------- */
+let selectedCourseId = COURSES[0].id;
+function courseStateText(lessonId, nextId){
+  const saved = progress.lessons[lessonId] || {};
+  if ((saved.stars || 0) >= 1) return '<span class="done">Completada</span>';
+  if (lessonId === nextId) return "Siguiente recomendada";
+  if ((saved.plays || 0) > 0) return "En curso";
+  return "Pendiente";
+}
+function renderCourses(){
+  const grid = $("courseGrid");
+  grid.innerHTML = "";
+  COURSES.forEach(course => {
+    const cp = Logic.courseProgress(course, progress.lessons);
+    const nextId = Logic.nextRecommendedLesson(course, progress.lessons);
+    const card = document.createElement("article");
+    card.className = "course-card";
+    card.innerHTML =
+      "<h3>" + course.title + "</h3>" +
+      "<p>" + course.objective + "</p>" +
+      "<p class=\"course-meta\">Nivel: " + course.level + " · " + course.lessonIds.length +
+      " lecciones · ≈" + Logic.estimatedCourseMinutes(course, LESSON_BY_ID) +
+      " min (3 pasadas por lección)</p>" +
+      "<div class=\"progress-track\" aria-hidden=\"true\"><div class=\"progress-fill\" style=\"width:" +
+      cp.pct + "%\"></div></div>" +
+      "<p class=\"course-meta\"><strong style=\"color:var(--text)\">" + cp.pct + " %</strong> · " +
+      cp.done + "/" + cp.total + " lecciones · <span class=\"stars\">★ " + cp.stars + "/" + cp.maxStars + "</span>" +
+      (cp.complete ? " · Curso completado" : "") + "</p>" +
+      "<div class=\"course-actions\">" +
+      "<button class=\"btn small\" type=\"button\" data-continue=\"" + course.id + "\">" +
+      (cp.complete ? "Repasar curso" : cp.done ? "Continuar curso" : "Empezar curso") + "</button>" +
+      "<button class=\"btn secondary small\" type=\"button\" data-detail=\"" + course.id + "\">Ver secuencia</button>" +
+      "</div>";
+    grid.appendChild(card);
+  });
+  grid.querySelectorAll("[data-continue]").forEach(btn => {
+    btn.addEventListener("click", () => continueCourse(btn.dataset.continue));
+  });
+  grid.querySelectorAll("[data-detail]").forEach(btn => {
+    btn.addEventListener("click", () => showCourseDetail(btn.dataset.detail));
+  });
+  if (!$("courseDetail").hidden) showCourseDetail(selectedCourseId, true);
+}
+function continueCourse(courseId){
+  const course = COURSES.find(c => c.id === courseId);
+  if (!course) return;
+  selectedCourseId = courseId;
+  const nextId = Logic.nextRecommendedLesson(course, progress.lessons) || course.lessonIds[0];
+  selectLesson(nextId, true);
+  showCourseDetail(courseId, true);
+  $("jugar").scrollIntoView();
+  setFeedback("Curso «" + course.title + "»: tu siguiente lección es " +
+    LESSON_BY_ID[nextId].title + ". Pulsa Empezar cuando quieras.", "#35d0a5");
+}
+function showCourseDetail(courseId, keepScroll){
+  const course = COURSES.find(c => c.id === courseId);
+  if (!course) return;
+  selectedCourseId = courseId;
+  const cp = Logic.courseProgress(course, progress.lessons);
+  const nextId = Logic.nextRecommendedLesson(course, progress.lessons);
+  let html = "<h3 style=\"margin:0 0 .3rem\">" + course.title + "</h3>" +
+    "<p style=\"color:var(--muted);margin:.2rem 0\">" + course.objective + "</p>" +
+    "<p class=\"course-meta\">Nivel " + course.level + " · " + course.lessonIds.length +
+    " lecciones · ≈" + Logic.estimatedCourseMinutes(course, LESSON_BY_ID) + " min · progreso " +
+    cp.pct + " % · ★ " + cp.stars + "/" + cp.maxStars + "</p>" +
+    "<p class=\"mapping-help\">Desbloqueo suave: la secuencia es una recomendación. " +
+    "Puedes hacer cualquier lección desde la biblioteca por géneros y también contará para el curso.</p><ol>";
+  course.lessonIds.forEach(id => {
+    const lesson = LESSON_BY_ID[id];
+    const saved = progress.lessons[id] || {};
+    const isNext = id === nextId;
+    html += "<li" + (isNext ? " class=\"next\"" : "") + "><strong style=\"color:var(--text)\">" +
+      (lesson.mode === "keys" ? "Keys" : "Pads") + " · " + lesson.title + "</strong>" +
+      '<span class="genre-chip">' + lesson.genre + "</span>" +
+      (isNext ? '<span class="next-badge">Siguiente recomendada</span>' : "") +
+      "<br>" + lesson.bpm + " BPM · Nivel " + lesson.diff + " · " + courseStateText(id, nextId) +
+      ' · <span class="stars">' + starHtml(saved.stars || 0) + "</span> " +
+      "<button class=\"btn secondary small\" type=\"button\" data-goto-lesson=\"" + id + "\">Ir a la lección</button></li>";
+  });
+  html += "</ol><button class=\"btn\" type=\"button\" data-continue-course=\"" + course.id + "\">" +
+    (cp.complete ? "Repasar desde el principio" : "Continuar donde ibas") + "</button>";
+  const detail = $("courseDetail");
+  detail.innerHTML = html;
+  detail.hidden = false;
+  detail.querySelectorAll("[data-goto-lesson]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      selectLesson(btn.dataset.gotoLesson, true);
+      $("jugar").scrollIntoView();
+    });
+  });
+  detail.querySelector("[data-continue-course]").addEventListener("click", () => continueCourse(course.id));
+  if (!keepScroll) detail.scrollIntoView({block:"nearest"});
+}
+
+/* Trofeos y temas: condiciones visibles y comprobables */
+function derivedStats(){
+  const completed = ALL_LESSONS.filter(l => (progress.lessons[l.id] || {}).stars >= 1);
+  const todayKey = Logic.dateKey(new Date());
+  const totalMinutes = Object.values(progress.days).reduce((s, v) => s + v, 0) / 60;
+  return {
+    completed: completed.length,
+    keysDone: completed.some(l => l.mode === "keys"),
+    padsDone: completed.some(l => l.mode === "pads"),
+    stars: totalStars(), xp: progress.xp,
+    streak: Logic.streak(progress.days, progress.dailyGoalMin, todayKey),
+    weekAchieved: Logic.weekStatus(progress.days, progress.dailyGoalMin, todayKey).achieved,
+    totalMinutes: Math.round(totalMinutes),
+    maxCombo: progress.stats.maxCombo || 0,
+    bestAccuracy: progress.stats.bestAccuracy || 0,
+    courseComplete: COURSES.some(c => Logic.courseProgress(c, progress.lessons).complete)
+  };
+}
+const TROPHIES = [
+  {id:"primera", name:"Primera nota", condition:"Completa tu primera lección con al menos 1 estrella.",
+   test:s => s.completed >= 1},
+  {id:"tres-estrellas", name:"Tres estrellas", condition:"Consigue 3 estrellas en una lección.",
+   test:() => ALL_LESSONS.some(l => (progress.lessons[l.id] || {}).stars >= 3)},
+  {id:"ambos", name:"Keys y Pads", condition:"Completa una lección de Keys y una de Pads.",
+   test:s => s.keysDone && s.padsDone},
+  {id:"combo20", name:"Combo ×20", condition:"Encadena un combo de 20 notas.",
+   test:s => s.maxCombo >= 20},
+  {id:"precision95", name:"Casi perfecto", condition:"Termina una lección con 95 % de precisión o más.",
+   test:s => s.bestAccuracy >= 95},
+  {id:"curso", name:"Curso completo", condition:"Completa todas las lecciones de un curso.",
+   test:s => s.courseComplete},
+  {id:"racha3", name:"Racha de 3 días", condition:"Cumple tu objetivo diario 3 días seguidos.",
+   test:s => s.streak >= 3},
+  {id:"semana", name:"Semana Ritmia", condition:"Cumple el objetivo diario al menos 3 días en una semana.",
+   test:s => s.weekAchieved},
+  {id:"hora", name:"Una hora tocando", condition:"Acumula 60 minutos de práctica en la web.",
+   test:s => s.totalMinutes >= 60},
+  {id:"xp1000", name:"1000 XP", condition:"Alcanza 1000 XP.",
+   test:s => s.xp >= 1000}
+];
+function checkUnlocks(){
+  const stats = derivedStats();
+  const newly = [];
+  TROPHIES.forEach(trophy => {
+    if (!progress.trophies[trophy.id] && trophy.test(stats)){
+      progress.trophies[trophy.id] = Logic.dateKey(new Date());
+      newly.push(trophy.name);
+    }
+  });
+  return newly;
+}
+const THEMES = [
+  {id:"ritmia", name:"Ritmia", color:"#35d0a5", condition:"Tema inicial", unlocked:() => true},
+  {id:"atardecer", name:"Atardecer", color:"#ff9f43", condition:"100 XP", unlocked:s => s.xp >= 100},
+  {id:"oceano", name:"Océano", color:"#4cc9f0", condition:"10 estrellas", unlocked:s => s.stars >= 10},
+  {id:"neon", name:"Neón rosa", color:"#f28bb4", condition:"600 XP o racha de 3 días",
+   unlocked:s => s.xp >= 600 || s.streak >= 3}
+];
+function applyTheme(themeId){
+  const theme = THEMES.find(t => t.id === themeId) || THEMES[0];
+  document.body.dataset.theme = theme.id;
+  window.__themeAccent = theme.color;
+  progress.theme = theme.id;
+  saveProgress();
+}
+function renderThemes(){
+  const stats = derivedStats();
+  const row = $("themeRow");
+  row.innerHTML = "";
+  THEMES.forEach(theme => {
+    const unlocked = theme.unlocked(stats);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "theme-btn";
+    btn.disabled = !unlocked;
+    btn.setAttribute("aria-pressed", progress.theme === theme.id ? "true" : "false");
+    btn.innerHTML = '<span class="swatch" style="background:' + theme.color + '"></span>' + theme.name +
+      "<small>" + (unlocked ? (progress.theme === theme.id ? "Aplicado" : "Desbloqueado") :
+        "Bloqueado: " + theme.condition) + "</small>";
+    btn.addEventListener("click", () => {
+      applyTheme(theme.id);
+      renderThemes();
+      setFeedback("Tema " + theme.name + " aplicado a toda la web.", theme.color);
+    });
+    row.appendChild(btn);
+  });
+}
+function renderTrophies(){
+  const grid = $("trophyGrid");
+  grid.innerHTML = "";
+  TROPHIES.forEach(trophy => {
+    const date = progress.trophies[trophy.id];
+    const card = document.createElement("article");
+    card.className = "trophy" + (date ? " unlocked" : "");
+    card.innerHTML = "<h4>" + (date ? "🏆 " : "") + trophy.name + "</h4><p>" + trophy.condition + "</p>" +
+      '<p class="state">' + (date ? "Conseguido · " + date : "Bloqueado") + "</p>";
+    grid.appendChild(card);
+  });
+}
+
+/* Objetivo diario, semana, calendario y rango */
+let calendarCursor = new Date();
+calendarCursor.setDate(1);
+const MONTH_NAMES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto",
+  "septiembre","octubre","noviembre","diciembre"];
+const DAY_NAMES = ["L","M","X","J","V","S","D"];
+function renderProgressSection(){
+  const today = new Date();
+  const todayKey = Logic.dateKey(today);
+  const goal = progress.dailyGoalMin || 5;
+  const todayMin = (progress.days[todayKey] || 0) / 60;
+  $("goalInput").value = goal;
+  $("goalTodayText").innerHTML = "Hoy llevas <strong style=\"color:var(--text)\">" +
+    (Math.round(todayMin * 10) / 10) + " de " + goal + " min</strong>" +
+    (todayMin >= goal ? " · objetivo cumplido." : ".");
+  $("goalFill").style.width = clamp(todayMin / goal * 100, 0, 100) + "%";
+  const streak = Logic.streak(progress.days, goal, todayKey);
+  $("streakText").textContent = "Racha actual: " + streak + (streak === 1 ? " día" : " días") +
+    " cumpliendo el objetivo.";
+  const week = Logic.weekStatus(progress.days, goal, todayKey);
+  $("weekDots").innerHTML = week.days.map((d, i) =>
+    '<span class="' + (d.met ? "met" : "") + (d.isToday ? " today" : "") + '">' +
+    DAY_NAMES[i] + "<br>" + (d.met ? "✓" : d.minutes ? d.minutes + "m" : "·") + "</span>").join("");
+  $("weekText").textContent = week.achieved
+    ? "Semana cumplida: " + week.metDays + " días con objetivo (hacían falta 3)."
+    : "Llevas " + week.metDays + " de 3 días para cumplir la semana.";
+  const rank = Logic.consistencyRank(progress.days);
+  $("rankText").innerHTML = "Rango de constancia: <strong style=\"color:var(--text)\">" + rank.name +
+    "</strong> · " + rank.activeDays + " días activos · " + rank.minutes + " min en total" +
+    (rank.next ? ". Siguiente: " + rank.next.name + " (" + rank.next.days + " días y " +
+      rank.next.minutes + " min)." : ". Rango máximo.");
+  $("levelText2").textContent = "Nivel " + levelFromXp(progress.xp) + " · " + progress.xp +
+    " XP · ★ " + totalStars() + "/" + (ALL_LESSONS.length * 3) +
+    " · " + derivedStats().completed + " lecciones completadas.";
+  /* Calendario */
+  $("calTitle").textContent = "Calendario · " + MONTH_NAMES[calendarCursor.getMonth()] + " " +
+    calendarCursor.getFullYear();
+  const cells = Logic.calendarMonth(calendarCursor.getFullYear(), calendarCursor.getMonth(),
+    progress.days, goal, todayKey);
+  let html = DAY_NAMES.map(d => '<span class="dow">' + d + "</span>").join("");
+  cells.forEach(cell => {
+    if (!cell){ html += '<span class="day empty"></span>'; return; }
+    html += '<span class="day' + (cell.met ? " met" : "") + (cell.isToday ? " today" : "") + '">' +
+      cell.day + "<small>" + (cell.minutes ? cell.minutes + " min" + (cell.met ? " ✓" : "") : "") +
+      "</small></span>";
+  });
+  $("calendarGrid").innerHTML = html;
+  renderThemes();
+  renderTrophies();
+}
+$("goalSaveBtn").addEventListener("click", () => {
+  progress.dailyGoalMin = clamp(Number($("goalInput").value) || 5, 1, 120);
+  saveProgress();
+  renderProgressSection();
+  setFeedback("Objetivo diario: " + progress.dailyGoalMin + " minutos.", "#35d0a5");
+});
+$("calPrevBtn").addEventListener("click", () => {
+  calendarCursor.setMonth(calendarCursor.getMonth() - 1);
+  renderProgressSection();
+});
+$("calNextBtn").addEventListener("click", () => {
+  calendarCursor.setMonth(calendarCursor.getMonth() + 1);
+  renderProgressSection();
+});
+/* Tiempo de práctica real: suma segundos mientras se juega o se practica. */
+let practiceTickCount = 0;
+setInterval(() => {
+  if (!["playing","preview"].includes(game.state)) return;
+  progress.days = Logic.addPracticeTime(progress.days, new Date(), 1);
+  practiceTickCount++;
+  if (practiceTickCount % 5 === 0){
+    const newly = checkUnlocks();
+    saveProgress();
+    renderProgressSection();
+    if (newly.length) setFeedback("Nuevo trofeo: " + newly.join(", ") + ".", "#ffd166");
+  }
+}, 1000);
+
+/* Arranque de cursos/progreso y gancho de pruebas */
+applyTheme(progress.theme || "ritmia");
+checkUnlocks();
+renderCourses();
+renderProgressSection();
+Object.assign(window.__ritmia, {renderCourses, renderProgressSection, continueCourse,
+  showCourseDetail, derivedStats, checkUnlocks, applyTheme, trophies: TROPHIES, themes: THEMES});
+</script>
+</body>
+</html>
