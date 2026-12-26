@@ -1,0 +1,42 @@
+# Despliega la web estatica de web/ a GitHub Pages.
+# Requisito unico manual (una vez, en el repo): Settings > Pages >
+# Build and deployment > Source = "GitHub Actions". Sin eso, el job de
+# despliegue falla aunque el workflow este bien.
+# La web deberia enlazar las descargas a la ultima release, p. ej.:
+#   https://github.com/SoyHckrcitoo/Ritmia/releases/latest/download/Ritmia-Setup-Windows-x64.exe
+name: GitHub Pages
+
+"on":
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Desplegar web/ en Pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4

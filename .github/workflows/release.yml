@@ -1,0 +1,353 @@
+# Release de Ritmia v1: tests + Windows x64 (setup Inno + portable) +
+# macOS Apple Silicon arm64 + release de GitHub con checksums.txt.
+# Mac Intel NO se compila ni se publica (orden del usuario: solo
+# Windows y Silicon, mas la web en pages.yml).
+# La auto-actualizacion de la app lee releases/latest, descarga el
+# asset de su plataforma y verifica el SHA-256, asi que los nombres
+# de asset son contrato y NO se cambian a la ligera:
+#   Ritmia-Setup-Windows-x64.exe
+#   Ritmia-Windows-x64-portable.zip
+#   Ritmia-Mac-AppleSilicon.dmg
+#   checksums.txt
+#
+# Publicar: subir la version en Cargo.toml, commitear y pushear el tag:
+#   git tag v1.0.0 && git push origin v1.0.0
+# O lanzar este workflow a mano (workflow_dispatch) con la version; en ese
+# caso el tag se crea al crear la release, apuntando al commit lanzado.
+name: Release
+
+"on":
+  push:
+    tags:
+      - "v*"
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version sin la v (ej. 1.0.0); debe coincidir con Cargo.toml"
+        required: true
+        default: "1.0.0"
+        type: string
+      prerelease:
+        description: "Marcar como pre-release (la auto-actualizacion usa releases/latest y la ignoraria)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  preparar:
+    name: Preparar version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            raw="${GITHUB_REF_NAME}"
+          elif [ -n "${INPUT_VERSION:-}" ]; then
+            raw="${INPUT_VERSION}"
+          else
+            # Push a main que toca Cargo.toml: la version sale de ahi.
+            raw="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
+          fi
+          version="${raw#v}"
+          # Solo x.y.z: Inno Setup exige VersionInfoVersion numerica y la
+          # app compara versiones para auto-actualizarse.
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Version no valida: '$raw' (esperado vX.Y.Z o X.Y.Z)"
+            exit 1
+          fi
+          # La version del tag debe ser la que la app lleva dentro
+          # (Cargo.toml); si no, la auto-actualizacion entraria en bucle
+          # ofreciendo siempre la misma version "nueva".
+          python3 - "$version" <<'PY'
+          import sys, tomllib
+          want = sys.argv[1]
+          with open("Cargo.toml", "rb") as fh:
+              cargo = tomllib.load(fh)
+          pkg = cargo.get("package", {})
+          got = pkg.get("version")
+          if isinstance(got, dict):  # version.workspace = true
+              got = cargo.get("workspace", {}).get("package", {}).get("version")
+          if got is not None and got != want:
+              sys.exit(f"::error::Cargo.toml dice version {got} pero la release es {want}. "
+                       "Sube la version en Cargo.toml antes de etiquetar.")
+          print(f"Version OK: {want} (Cargo.toml: {got})")
+          PY
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "Publicando Ritmia $version (tag v$version)"
+
+  test:
+    name: Tests (Linux)
+    needs: preparar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias de sistema (audio/MIDI/ventana)
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config \
+            libasound2-dev libudev-dev \
+            libxkbcommon-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: test-linux
+      - name: cargo test
+        shell: bash
+        run: cargo test
+
+  build-windows:
+    name: Windows x64 (setup + portable)
+    needs: [preparar, test]
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.preparar.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-x64
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generar iconos (stdlib, sin binarios en el repo)
+        shell: bash
+        run: python scripts/generar-iconos.py --out-dir packaging/generated
+      - name: Compilar
+        shell: bash
+        run: cargo build --release --target x86_64-pc-windows-msvc
+      - name: Preparar Ritmia.exe y portable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = 'target\x86_64-pc-windows-msvc\release\ritmia.exe'
+          if (-not (Test-Path $src)) { $src = 'target\x86_64-pc-windows-msvc\release\Ritmia.exe' }
+          if (-not (Test-Path $src)) { throw "No se encontro el binario compilado en target\x86_64-pc-windows-msvc\release\" }
+          New-Item -ItemType Directory -Force staging, dist | Out-Null
+          Copy-Item $src staging\Ritmia.exe
+          Compress-Archive -Force -Path staging\Ritmia.exe -DestinationPath dist\Ritmia-Windows-x64-portable.zip
+          Get-ChildItem staging, dist
+      - name: Verificar arquitectura del .exe
+        shell: bash
+        run: |
+          set -euo pipefail
+          file staging/Ritmia.exe
+          file staging/Ritmia.exe | grep -Eiq 'x86-64|PE32\+' || {
+            echo "::error::staging/Ritmia.exe no parece un PE x86-64"
+            exit 1
+          }
+      - name: Instalar Inno Setup si falta
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidates = @(
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            Write-Host 'Inno Setup no viene en el runner: instalando con Chocolatey...'
+            choco install innosetup -y --no-progress
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw 'ISCC.exe no encontrado tras instalar Inno Setup' }
+          Write-Host "ISCC: $iscc"
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Compilar instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Get-Location).Path
+          & $env:ISCC `
+            "/DMyAppVersion=$env:VERSION" `
+            "/DMyBinaryPath=$root\staging\Ritmia.exe" `
+            "/DMyIconPath=$root\packaging\generated\icon.ico" `
+            "/DMyOutputDir=$root\dist" `
+            "$root\packaging\windows\ritmia.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC fallo con codigo $LASTEXITCODE" }
+          Get-ChildItem dist
+          if (-not (Test-Path 'dist\Ritmia-Setup-Windows-x64.exe')) { throw 'Falta dist\Ritmia-Setup-Windows-x64.exe' }
+          if (-not (Test-Path 'dist\Ritmia-Windows-x64-portable.zip')) { throw 'Falta dist\Ritmia-Windows-x64-portable.zip' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ritmia-windows
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  build-macos:
+    name: macOS Apple Silicon (arm64)
+    needs: [preparar, test]
+    # Solo Apple Silicon: macos-14 es arm64 y se compila nativo con
+    # aarch64-apple-darwin. No hay job ni cross-compile para Mac Intel
+    # (excluido por orden del usuario). package.sh verifica la
+    # arquitectura con lipo y falla si el binario no es arm64.
+    runs-on: macos-14
+    env:
+      VERSION: ${{ needs.preparar.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-arm64
+      - name: Generar iconos (stdlib, sin binarios en el repo)
+        shell: bash
+        run: python3 scripts/generar-iconos.py --out-dir packaging/generated
+      - name: Compilar
+        shell: bash
+        run: cargo build --release --target aarch64-apple-darwin
+      - name: Verificar arquitectura y crear .dmg
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="target/aarch64-apple-darwin/release/ritmia"
+          [ -f "$bin" ] || bin="target/aarch64-apple-darwin/release/Ritmia"
+          if [ ! -f "$bin" ]; then
+            echo "::error::No se encontro el binario en target/aarch64-apple-darwin/release/"
+            ls -la "target/aarch64-apple-darwin/release/" || true
+            exit 1
+          fi
+          echo "file: $(file "$bin")"
+          echo "lipo: $(lipo -archs "$bin")"
+          lipo -archs "$bin" | tr ' ' '\n' | grep -qx "arm64" || {
+            echo "::error::El binario no es arm64"
+            exit 1
+          }
+          bash packaging/macos/package.sh arm64 "$bin" "$VERSION" dist
+          ls -lh dist/
+          test -f "dist/Ritmia-Mac-AppleSilicon.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ritmia-macos-arm64
+          path: dist/Ritmia-Mac-AppleSilicon.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publicar release
+    needs: [preparar, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.preparar.outputs.version }}
+      TAG: ${{ needs.preparar.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      PRERELEASE: ${{ inputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ritmia-*
+          path: dist
+          merge-multiple: true
+      - name: Generar checksums.txt y verificar assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh dist/
+          cd dist
+          # Orden fijo y formato «<sha256>  <nombre>»: es el que parsea
+          # la auto-actualizacion de la app.
+          sha256sum \
+            Ritmia-Setup-Windows-x64.exe \
+            Ritmia-Windows-x64-portable.zip \
+            Ritmia-Mac-AppleSilicon.dmg \
+            > checksums.txt
+          cat checksums.txt
+          cd ..
+          bash scripts/verificar-assets.sh dist
+      - name: Crear o actualizar la release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notas-release.md <<EOF
+          ## Ritmia $VERSION
+
+          Aprende Keys (teclado/piano MIDI) y Pads (finger drumming) tocando de verdad: notas cayendo, deteccion MIDI y feedback por timing.
+
+          ### Descargas
+
+          | Sistema | Archivo |
+          |---|---|
+          | Windows (instalador, recomendado) | \`Ritmia-Setup-Windows-x64.exe\` |
+          | Windows (portable, sin instalar) | \`Ritmia-Windows-x64-portable.zip\` |
+          | Mac Apple Silicon (M1/M2/M3/M4) | \`Ritmia-Mac-AppleSilicon.dmg\` |
+
+          En Mac, abre el .dmg y arrastra Ritmia a Aplicaciones.
+
+          ### Primera vez: avisos del sistema
+
+          Ritmia todavia no esta firmada con certificado de pago, asi que el sistema puede avisar la primera vez:
+
+          - **Windows (SmartScreen):** pulsa *Mas informacion* y luego *Ejecutar de todas formas*. El instalador no pide administrador: instala solo para tu usuario.
+          - **Mac (Gatekeeper):** haz clic derecho sobre Ritmia en Aplicaciones y pulsa *Abrir*, confirma con *Abrir* otra vez. Solo hace falta la primera vez.
+
+          ### Actualizaciones
+
+          Ritmia se actualiza sola: comprueba si hay version nueva, la descarga verificando su SHA-256 contra \`checksums.txt\` y la instala sin que tengas que descargar nada a mano.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "La release $TAG ya existe: subiendo assets (clobber) y notas."
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" \
+              --title "Ritmia $VERSION" \
+              --notes-file notas-release.md
+          else
+            echo "Creando release $TAG en $GITHUB_SHA"
+            extra=()
+            if [ "$PRERELEASE" = "true" ]; then
+              extra+=(--prerelease)
+            fi
+            gh release create "$TAG" dist/* \
+              --title "Ritmia $VERSION" \
+              --notes-file notas-release.md \
+              --target "$GITHUB_SHA" \
+              "${extra[@]}"
+          fi
+      - name: Comprobar los 4 assets publicados
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json assets --jq '.assets[].name' | sort > publicados.txt
+          cat > esperados.txt <<'EOF'
+          Ritmia-Mac-AppleSilicon.dmg
+          Ritmia-Setup-Windows-x64.exe
+          Ritmia-Windows-x64-portable.zip
+          checksums.txt
+          EOF
+          sort esperados.txt -o esperados.txt
+          echo "--- publicados ---"; cat publicados.txt
+          diff -u esperados.txt publicados.txt
+          echo "Release $TAG OK con los 4 assets del contrato."
