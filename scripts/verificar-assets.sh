@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Verifica una carpeta de assets de release de Ritmia:
-# presencia de los 4 archivos del contrato (Windows x64 setup +
-# portable, Mac Apple Silicon arm64 y checksums.txt; Mac Intel no se
-# compila ni se publica en v1), tipo/arquitectura (file, y lipo en
+# presencia de los 3 archivos del contrato v2 (zip portable Windows
+# x64, dmg Mac Apple Silicon arm64 y checksums.txt; sin setup Windows
+# y sin Mac Intel), tipo/arquitectura (file, y lipo en
 # macOS) y SHA-256 contra checksums.txt si existe.
 #
 # Uso (siempre con bash, el repo no conserva el bit ejecutable):
@@ -13,7 +13,6 @@ set -uo pipefail
 
 DIR="${1:-dist}"
 ASSETS=(
-  "Ritmia-Setup-Windows-x64.exe"
   "Ritmia-Windows-x64-portable.zip"
   "Ritmia-Mac-AppleSilicon.dmg"
 )
@@ -88,4 +87,4 @@ if [ "$fail" -ne 0 ]; then
   echo "VERIFICACION FALLIDA" >&2
   exit 1
 fi
-echo "VERIFICACION OK: los 4 assets estan y los hashes coinciden"
+echo "VERIFICACION OK: los 3 assets estan y los hashes coinciden"

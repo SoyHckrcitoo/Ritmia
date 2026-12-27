@@ -326,52 +326,9 @@ pub const STEP_NAMES: [&str; 4] = ["Paso 1 · Base", "Paso 2 · Añade", "Paso 3
 
 // ---------- Cursos ----------
 
-#[derive(Clone, Debug)]
-pub struct Course {
-    pub id: &'static str,
-    pub title: &'static str,
-    pub goal: &'static str,
-    pub level: &'static str,
-    pub lesson_ids: &'static [&'static str],
-}
-
-pub const COURSES: &[Course] = &[
-    Course {
-        id: "curso-finger-drumming",
-        title: "Técnica básica de finger drumming",
-        goal: "Domina kick, snare, hat y clap con las dos manos sin mirar la rejilla.",
-        level: "Principiante",
-        lesson_ids: &["pads-01", "pads-02", "pads-03", "pads-05", "pads-07"],
-    },
-    Course {
-        id: "curso-subdivisiones",
-        title: "Subdivisiones rítmicas",
-        goal: "Negras, corcheas y semicorcheas con precisión en pads y teclado.",
-        level: "Principiante–Intermedio",
-        lesson_ids: &["pads-03", "keys-04", "pads-08", "keys-09", "pads-12"],
-    },
-    Course {
-        id: "curso-dos-manos",
-        title: "Coordinación de teclado y dos manos",
-        goal: "Bajo con la izquierda y melodía con la derecha, a la vez y a tiempo.",
-        level: "Intermedio",
-        lesson_ids: &["keys-07", "keys-08", "keys-05", "keys-11", "keys-12"],
-    },
-    Course {
-        id: "curso-patrones",
-        title: "Patrones musicales: escalas y acordes",
-        goal: "Escalas, intervalos, arpegios y acordes que usarás en cualquier género.",
-        level: "Principiante–Intermedio",
-        lesson_ids: &["keys-01", "keys-02", "keys-03", "keys-05", "keys-09", "keys-10"],
-    },
-    Course {
-        id: "curso-grooves",
-        title: "Grooves de batería complejos por géneros",
-        goal: "Síncopa, fills y patrones densos de breakbeat, drum and bass y más.",
-        level: "Avanzado",
-        lesson_ids: &["pads-06", "pads-09", "pads-10", "pads-11", "pads-12"],
-    },
-];
+// El catálogo de cursos vive en lessons.rs (8 cursos en v2); se
+// re-exporta para que app.rs siga usando logic::COURSES / logic::Course.
+pub use crate::lessons::{Course, COURSES};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CourseProgress {

@@ -187,4 +187,71 @@ test("filtros por género, modo y dificultad", () => {
   assert.equal(L.filterLessons(lessons, { genre: "all", mode: "all", difficulty: "all" }).length, 3);
 });
 
+
+/* v2: nota S/A/B/C */
+test("nota S/A/B/C por precisión", () => {
+  assert.equal(L.gradeFor(100).grade, "S");
+  assert.equal(L.gradeFor(95).grade, "S");
+  assert.equal(L.gradeFor(94.9).grade, "A");
+  assert.equal(L.gradeFor(85).grade, "A");
+  assert.equal(L.gradeFor(70).grade, "B");
+  assert.equal(L.gradeFor(69).grade, "C");
+  assert.equal(L.gradeFor(0).grade, "C");
+  assert.equal(L.gradeFor(NaN).grade, "C");
+});
+
+/* v2: buscador sin acentos + filtro combinado */
+test("buscador encuentra por título, género y modo sin acentos", () => {
+  const all = L.ALL_LESSONS;
+  assert.ok(L.searchLessons(all, "electronica").length >= 3);
+  assert.ok(L.searchLessons(all, "clave").some(l => l.id === "pads-16"));
+  assert.ok(L.searchLessons(all, "house pads").every(l => l.mode === "pads"));
+  assert.equal(L.searchLessons(all, "").length, all.length);
+  assert.equal(L.searchLessons(all, "zzz-inexistente").length, 0);
+  const filtered = L.filterLessons(all, { genre: "House", mode: "pads", query: "cuatro" });
+  assert.ok(filtered.length >= 1 && filtered.every(l => l.genre === "House"));
+});
+
+/* v2: catálogo 24 Keys + 24 Pads, 8 cursos, todo jugable */
+test("catálogo v2: 24+24 lecciones válidas y 8 cursos con referencias reales", () => {
+  assert.equal(L.KEYS_LESSONS.length, 24);
+  assert.equal(L.PADS_LESSONS.length, 24);
+  assert.equal(L.COURSES.length, 8);
+  const ids = new Set(L.ALL_LESSONS.map(l => l.id));
+  assert.equal(ids.size, 48, "ids únicos (compatibles con el progreso v1)");
+  for (let i = 1; i <= 24; i++) {
+    assert.ok(ids.has("keys-" + i), "keys-" + i);
+    assert.ok(ids.has("pads-" + i), "pads-" + i);
+  }
+  for (const lesson of L.ALL_LESSONS) {
+    assert.ok(L.GENRES.includes(lesson.genre), lesson.id + " género conocido");
+    assert.ok(L.GENRE_ART[lesson.genre], lesson.id + " género con arte");
+    assert.ok(lesson.bpm >= 50 && lesson.bpm <= 140, lesson.id + " BPM jugable");
+    assert.ok(lesson.diff >= 1 && lesson.diff <= 5, lesson.id + " dificultad 1-5");
+    assert.ok(lesson.notes.length >= 8, lesson.id + " con notas suficientes");
+    assert.ok(lesson.totalBars >= 3, lesson.id + " al menos 3 compases");
+    let prev = -Infinity;
+    for (const [beat, value] of lesson.notes) {
+      assert.ok(beat >= prev, lesson.id + " notas ordenadas");
+      prev = beat;
+      if (lesson.mode === "keys") assert.ok(value >= 60 && value <= 83, lesson.id + " nota en el piano");
+      else assert.ok(value >= 0 && value <= 15, lesson.id + " pad 0-15");
+    }
+    const steps = [1, 2, 3, 4].map(s => L.stepNotes(lesson.notes, s).length);
+    assert.ok(steps[0] >= 3, lesson.id + " paso 1 jugable");
+    assert.ok(steps[0] <= steps[1] && steps[1] <= steps[3], lesson.id + " pasos progresivos");
+    assert.equal(steps[3], lesson.notes.length, lesson.id + " paso 4 completo");
+  }
+  const courseIds = new Set(L.COURSES.map(c => c.id));
+  assert.equal(courseIds.size, 8);
+  for (const course of L.COURSES) {
+    assert.ok(course.lessonIds.length >= 5, course.id + " con secuencia");
+    for (const id of course.lessonIds) assert.ok(L.LESSON_BY_ID[id], course.id + " -> " + id + " existe");
+    assert.ok(L.estimatedCourseMinutes(course, L.LESSON_BY_ID) >= 1);
+  }
+  for (const genre of L.GENRES) {
+    assert.ok(L.ALL_LESSONS.some(l => l.genre === genre), "género con lecciones: " + genre);
+  }
+});
+
 console.log("\n" + passed + " tests OK");

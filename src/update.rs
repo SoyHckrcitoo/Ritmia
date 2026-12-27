@@ -30,20 +30,68 @@ pub enum UpdateMsg {
     Error(String),
 }
 
+/// Nombres de asset de la release: son contrato con la auto-actualización
+/// (la v1 de Mac ya instalada busca el dmg exacto) y no se cambian.
+pub const ASSET_WINDOWS_ZIP: &str = "Ritmia-Windows-x64-portable.zip";
+pub const ASSET_MAC_DMG: &str = "Ritmia-Mac-AppleSilicon.dmg";
+
+/// Asset según sistema/arquitectura. Windows x64: zip portable (desde la
+/// v2 no hay setup; la v1 de Windows buscaba el setup y esa ruta ya no
+/// existe en releases nuevas). Mac Apple Silicon: dmg. Mac Intel: sin
+/// asset, excluido por decisión del usuario.
+pub fn asset_name_for(os: &str, arch: &str) -> Option<&'static str> {
+    match (os, arch) {
+        ("windows", "x86_64") => Some(ASSET_WINDOWS_ZIP),
+        ("macos", "aarch64") => Some(ASSET_MAC_DMG),
+        _ => None,
+    }
+}
+
 pub fn asset_name_for_platform() -> Option<&'static str> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    {
-        Some("Ritmia-Setup-Windows-x64.exe")
-    }
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    {
-        Some("Ritmia-Mac-AppleSilicon.dmg")
-    }
-    // Mac Intel queda fuera de la v1 por decisión del usuario: sin asset.
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        None
-    }
+    asset_name_for(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// Escapa una ruta para meterla entre comillas simples de PowerShell.
+#[cfg(any(windows, test))]
+fn ps_quote(path: &std::path::Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', "''"))
+}
+
+/// Script PowerShell que espera a que Ritmia se cierre, sustituye el
+/// ejecutable por el nuevo (con copia .old de respaldo) y lo relanza.
+/// Si la copia falla, restaura el anterior y lo abre.
+#[cfg(any(windows, test))]
+fn windows_replace_script(pid: u32, new_exe: &std::path::Path, current_exe: &std::path::Path) -> String {
+    let mut out = String::new();
+    out.push_str("$ErrorActionPreference = 'Stop'
+");
+    out.push_str(&format!("try {{ Wait-Process -Id {pid} -Timeout 60 }} catch {{}}
+"));
+    out.push_str("Start-Sleep -Milliseconds 400
+");
+    out.push_str(&format!("$new = {}
+", ps_quote(new_exe)));
+    out.push_str(&format!("$dest = {}
+", ps_quote(current_exe)));
+    out.push_str("$backup = $dest + '.old'
+");
+    out.push_str("try {
+");
+    out.push_str("  Copy-Item -LiteralPath $dest -Destination $backup -Force
+");
+    out.push_str("  Copy-Item -LiteralPath $new -Destination $dest -Force
+");
+    out.push_str("  Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+");
+    out.push_str("} catch {
+");
+    out.push_str("  if (Test-Path -LiteralPath $backup) { Copy-Item -LiteralPath $backup -Destination $dest -Force -ErrorAction SilentlyContinue }
+");
+    out.push_str("}
+");
+    out.push_str("Start-Process -FilePath $dest
+");
+    out
 }
 
 /// Compara versiones tipo "v1.2.3" / "1.2.3". Devuelve true si `latest` > `current`.
@@ -188,7 +236,7 @@ pub fn spawn_install(release: Release) -> Receiver<UpdateMsg> {
     std::thread::spawn(move || {
         let run = |tx: &Sender<UpdateMsg>| -> Result<(), String> {
             if release.asset_url.is_empty() {
-                return Err("no hay instalador automático para esta plataforma: la v1 es Windows x64 y Mac Apple Silicon. Tu instalación queda intacta.".into());
+                return Err("no hay actualización automática para esta plataforma: Ritmia es Windows x64 (zip portable) y Mac Apple Silicon (dmg). Tu instalación queda intacta.".into());
             }
             let checksums_url = release
                 .checksums_url
@@ -221,12 +269,49 @@ pub fn spawn_install(release: Release) -> Receiver<UpdateMsg> {
     rx
 }
 
+/// Windows: el asset es el zip portable. Se extrae con Expand-Archive
+/// (viene con Windows 10/11), se comprueba que trae Ritmia.exe y un
+/// script auxiliar sustituye el ejecutable actual cuando la app se
+/// cierre, con copia de respaldo y relanzamiento. Si la extracción
+/// falla, no se toca nada y se avisa para hacerlo a mano.
 #[cfg(windows)]
-fn install(path: &PathBuf, _tx: &Sender<UpdateMsg>) -> Result<(), String> {
-    std::process::Command::new(path)
-        .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
+fn install(path: &PathBuf, tx: &Sender<UpdateMsg>) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let dir = path.parent().ok_or("ruta de actualización no válida")?.to_path_buf();
+    let extracted = dir.join("extraido");
+    let _ = std::fs::remove_dir_all(&extracted);
+    std::fs::create_dir_all(&extracted).map_err(|e| e.to_string())?;
+    let _ = tx.send(UpdateMsg::Progress("Extrayendo el zip portable…".into()));
+    let cmd = format!(
+        "Expand-Archive -LiteralPath {} -DestinationPath {} -Force",
+        ps_quote(path),
+        ps_quote(&extracted)
+    );
+    let st = Command::new("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &cmd])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map_err(|e| format!("no se pudo extraer el zip: {e}"))?;
+    let new_exe = extracted.join("Ritmia.exe");
+    if !st.success() || !new_exe.exists() {
+        return Err(format!(
+            "no se pudo extraer Ritmia.exe del zip. Descarga {} desde la web y sustituye tu Ritmia.exe a mano; tu instalación queda intacta.",
+            ASSET_WINDOWS_ZIP
+        ));
+    }
+    let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let script_path = dir.join("actualizar-ritmia.ps1");
+    let script = windows_replace_script(std::process::id(), &new_exe, &current_exe);
+    std::fs::write(&script_path, script).map_err(|e| e.to_string())?;
+    let _ = tx.send(UpdateMsg::Progress("Sustituyendo Ritmia.exe y reiniciando…".into()));
+    Command::new("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script_path)
+        .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .map_err(|e| format!("no se pudo ejecutar el instalador: {e}"))?;
+        .map_err(|e| format!("no se pudo lanzar el actualizador: {e}"))?;
     Ok(())
 }
 
@@ -303,14 +388,57 @@ mod tests {
         // SHA-256 de "ritmia" calculado como fixture fijo.
         let data = b"ritmia";
         let hash = sha256_hex(data);
-        let checksums = format!("{hash}  Ritmia-Setup-Windows-x64.exe\n0000  otro.txt\n");
-        assert!(verify_checksum(data, &checksums, "Ritmia-Setup-Windows-x64.exe").is_ok());
+        let checksums = format!("{hash}  Ritmia-Windows-x64-portable.zip\n0000  otro.txt\n");
+        assert!(verify_checksum(data, &checksums, "Ritmia-Windows-x64-portable.zip").is_ok());
         // Contenido manipulado: debe fallar.
-        assert!(verify_checksum(b"ritmia!", &checksums, "Ritmia-Setup-Windows-x64.exe").is_err());
+        assert!(verify_checksum(b"ritmia!", &checksums, "Ritmia-Windows-x64-portable.zip").is_err());
         // Archivo no listado: debe fallar.
         assert!(verify_checksum(data, &checksums, "Ritmia-Mac-AppleSilicon.dmg").is_err());
         // Formato con * y ruta.
         let checksums2 = format!("{hash} *dist/Ritmia-Mac-AppleSilicon.dmg\n");
         assert!(verify_checksum(data, &checksums2, "Ritmia-Mac-AppleSilicon.dmg").is_ok());
+    }
+
+    #[test]
+    fn asset_por_plataforma() {
+        // Contrato de la release: Windows zip portable, Mac Silicon dmg.
+        assert_eq!(asset_name_for("windows", "x86_64"), Some("Ritmia-Windows-x64-portable.zip"));
+        assert_eq!(asset_name_for("macos", "aarch64"), Some("Ritmia-Mac-AppleSilicon.dmg"));
+        // Mac Intel y el resto: sin asset.
+        assert_eq!(asset_name_for("macos", "x86_64"), None);
+        assert_eq!(asset_name_for("linux", "x86_64"), None);
+        assert_eq!(asset_name_for("windows", "aarch64"), None);
+    }
+
+    #[test]
+    fn checksums_con_dmg_y_zip() {
+        // checksums.txt final de la release: una línea por asset.
+        let dmg = b"dmg-de-prueba";
+        let zip = b"zip-de-prueba";
+        let checksums = format!(
+            "{}  Ritmia-Mac-AppleSilicon.dmg\n{}  Ritmia-Windows-x64-portable.zip\n",
+            sha256_hex(dmg),
+            sha256_hex(zip)
+        );
+        assert!(verify_checksum(dmg, &checksums, ASSET_MAC_DMG).is_ok());
+        assert!(verify_checksum(zip, &checksums, ASSET_WINDOWS_ZIP).is_ok());
+        // Cruzados: deben fallar.
+        assert!(verify_checksum(dmg, &checksums, ASSET_WINDOWS_ZIP).is_err());
+        assert!(verify_checksum(zip, &checksums, ASSET_MAC_DMG).is_err());
+    }
+
+    #[test]
+    fn script_reemplazo_windows() {
+        let script = windows_replace_script(
+            4242,
+            std::path::Path::new("C:\\Temp\\ritmia-update\\extraido\\Ritmia.exe"),
+            std::path::Path::new("C:\\Users\\O'Brien\\Ritmia\\Ritmia.exe"),
+        );
+        assert!(script.contains("Wait-Process -Id 4242"));
+        assert!(script.contains("'C:\\Temp\\ritmia-update\\extraido\\Ritmia.exe'"));
+        // Comilla simple del usuario escapada al estilo PowerShell.
+        assert!(script.contains("O''Brien"));
+        assert!(script.contains(".old"));
+        assert!(script.contains("Start-Process -FilePath $dest"));
     }
 }

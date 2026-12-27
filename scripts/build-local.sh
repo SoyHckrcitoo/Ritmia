@@ -2,13 +2,13 @@
 # Build local de Ritmia (desarrollo / prueba rapida).
 #
 # Uso (siempre con bash, el repo no conserva el bit ejecutable):
-#   bash scripts/build-local.sh [version]     # defecto: 1.0.0
+#   bash scripts/build-local.sh [version]     # defecto: 2.0.0
 #
 # - En Linux: compila el binario nativo y, si esta el toolchain
 #   x86_64-pc-windows-gnu (+ mingw), tambien el portable de Windows
-#   (dist/Ritmia-Windows-x64-portable.zip). El setup .exe NO sale de
-#   aqui: Inno Setup es solo Windows y en esta VM no hay makensis/NSIS,
-#   asi que el setup oficial lo genera el CI (release.yml).
+#   (dist/Ritmia-Windows-x64-portable.zip). Desde la v2 Windows es
+#   solo ese zip portable (sin setup) y se compila aqui, no en GitHub:
+#   el CI (release.yml) compila unicamente el dmg de Mac Silicon.
 # - En macOS Apple Silicon: compila arm64 y genera su .dmg con
 #   packaging/macos/package.sh. Mac Intel esta excluido en v1 (orden
 #   del usuario): en un Mac Intel este script se niega a compilar.
@@ -19,7 +19,7 @@
 # ningun binario se commitea al repo.
 set -euo pipefail
 
-VERSION="${1:-1.0.0}"
+VERSION="${1:-2.0.0}"
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 mkdir -p dist
 
@@ -50,13 +50,13 @@ case "$OS" in
       echo "AVISO: sin target x86_64-pc-windows-gnu o sin mingw; se salta el portable."
       echo "       rustup target add x86_64-pc-windows-gnu  +  sudo apt install mingw-w64"
     fi
-    echo "NOTA: el setup de Windows sale del CI (Inno Setup), no de Linux."
+    echo "NOTA: el dmg de Mac Silicon sale del CI (release.yml); Windows es este zip."
     ;;
 
   Darwin)
     ARCH="$(uname -m)"
     if [ "$ARCH" != "arm64" ]; then
-      echo "ERROR: Mac Intel ($ARCH) excluido en v1 por orden del usuario;" >&2
+      echo "ERROR: Mac Intel ($ARCH) excluido por orden del usuario;" >&2
       echo "       solo se compila Mac Apple Silicon (arm64) y Windows x64." >&2
       exit 2
     fi

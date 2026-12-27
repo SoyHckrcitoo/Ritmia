@@ -1,5 +1,18 @@
 # Empaquetado y publicación de Ritmia
 
+> **Distribución v2 (2026-12-27, manda sobre lo de abajo):** GitHub
+> Actions compila **solo Mac Apple Silicon** (`macos-15`, arm64) y
+> publica `Ritmia-Mac-AppleSilicon.dmg` + `checksums.txt` inicial (solo
+> dmg). **Windows no se compila en GitHub y no hay setup v2**: es
+> `Ritmia-Windows-x64-portable.zip`, compilado fuera (cross-compile
+> x86_64-pc-windows-gnu en la VM) y subido a la release a mano junto
+> con el `checksums.txt` final (dmg + zip). Mac Intel sigue excluido.
+> Contrato crítico: la v1 instalada en el Mac del padre busca en
+> releases/latest el dmg con ese nombre exacto y `checksums.txt`
+> (`<sha256>  <nombre>`), y el dmg lleva `Ritmia.app` en la raíz.
+> Las secciones de setup/Inno de abajo describen la v1 y quedan como
+> histórico; `packaging/windows/ritmia.iss` ya no se usa.
+
 Cómo salen los instaladores de Ritmia, cómo se publica una versión nueva y
 qué ve el usuario al instalar y al actualizar. Repo destino:
 `SoyHckrcitoo/Ritmia`. Todo el empaquetado vive en `.github/`,

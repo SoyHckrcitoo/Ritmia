@@ -85,8 +85,8 @@ fn main() {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Ritmia")
-            .with_inner_size([1180.0, 800.0])
-            .with_min_inner_size([900.0, 640.0])
+            .with_inner_size([1240.0, 820.0])
+            .with_min_inner_size([860.0, 600.0])
             .with_icon(procedural_icon()),
         ..Default::default()
     };
@@ -98,8 +98,11 @@ fn main() {
             visuals.panel_fill = app::BG;
             visuals.window_fill = app::BG;
             visuals.override_text_color = Some(app::TEXT);
-            visuals.widgets.inactive.bg_fill = app::PANEL2;
-            visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(48, 55, 68);
+            visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(52, 62, 76);
+            visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(64, 76, 92);
+            visuals.widgets.active.bg_fill = egui::Color32::from_rgb(74, 88, 106);
+            visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, app::TEXT);
+            visuals.extreme_bg_color = egui::Color32::from_rgb(16, 20, 26);
             visuals.selection.bg_fill = app::TEAL;
             cc.egui_ctx.set_visuals(visuals);
             let mut style = (*cc.egui_ctx.style()).clone();

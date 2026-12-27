@@ -4,185 +4,296 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ritmia — Aprende piano y finger drumming tocando</title>
-<meta name="description" content="Ritmia es una plataforma original para aprender Keys (piano MIDI) y Pads (finger drumming) tocando de verdad: notas que caen, feedback al instante y 24 lecciones jugables en el navegador.">
+<meta name="description" content="Ritmia 2.0 es una plataforma original para aprender Keys (piano MIDI) y Pads (finger drumming) tocando de verdad: notas que caen, feedback al instante, 48 lecciones y 8 cursos jugables en el navegador.">
 <meta name="theme-color" content="#101214">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23101214'/%3E%3Crect x='10' y='34' width='9' height='20' rx='2' fill='%2335d0a5'/%3E%3Crect x='23' y='22' width='9' height='32' rx='2' fill='%23f2f4f3'/%3E%3Crect x='36' y='28' width='9' height='26' rx='2' fill='%23ff9f43'/%3E%3Crect x='49' y='14' width='9' height='40' rx='2' fill='%23a78bfa'/%3E%3C/svg%3E">
 <style>
 :root{
-  --bg:#101214; --panel:#171a1e; --panel2:#1e2227; --line:#2b3037;
-  --text:#f2f4f3; --muted:#b8bfc7; --faint:#8d96a1;
-  --accent:#35d0a5; --accent-dark:#0d3b2e; --orange:#ff9f43; --purple:#a78bfa;
-  --red:#ff6b6b; --radius:14px;
+  --bg:#0c0e11; --bg2:#101318; --panel:#15181e; --panel2:#1b1f27; --panel3:#222834;
+  --line:#272e3a; --line-soft:#1e242f;
+  --text:#f2f4f3; --muted:#b6bec9; --faint:#8d96a5;
+  --accent:#35d0a5; --accent-dark:#0d3b2e; --accent-ink:#06231a;
+  --orange:#ff9f43; --purple:#a78bfa; --red:#ff6b6b; --gold:#ffd166;
+  --radius:16px; --radius-s:11px;
+  --shadow:0 18px 44px rgba(0,0,0,.42);
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
-body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;line-height:1.55;font-size:16px}
+body{margin:0;background:
+  radial-gradient(900px 480px at 85% -120px,rgba(53,208,165,.13),transparent 60%),
+  radial-gradient(700px 420px at -10% 30%,rgba(167,139,250,.07),transparent 60%),
+  var(--bg);
+  color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  line-height:1.55;font-size:16px;overflow-x:hidden}
 a{color:var(--accent)}
-:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:4px}
-.skip{position:absolute;left:-9999px;top:0;background:var(--accent);color:#06231a;padding:.6rem 1rem;font-weight:700;z-index:50}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:6px}
+.skip{position:absolute;left:-9999px;top:0;background:var(--accent);color:var(--accent-ink);padding:.6rem 1rem;font-weight:700;z-index:60}
 .skip:focus{left:.5rem;top:.5rem}
-.wrap{max-width:1120px;margin:0 auto;padding:0 1.1rem}
-header{position:sticky;top:0;background:rgba(16,18,20,.96);border-bottom:1px solid var(--line);z-index:20}
-.nav{display:flex;align-items:center;gap:1.1rem;padding:.65rem 0;flex-wrap:wrap}
-.logo{display:flex;align-items:center;gap:.55rem;font-weight:800;font-size:1.25rem;color:var(--text);text-decoration:none;letter-spacing:.02em}
-.logo svg{display:block}
-.nav nav{display:flex;gap:1rem;flex-wrap:wrap}
-.nav nav a{color:var(--muted);text-decoration:none;font-weight:600}
-.nav nav a:hover{color:var(--text)}
-.xp-pill{margin-left:auto;background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:.3rem .8rem;font-size:.88rem;color:var(--muted);white-space:nowrap}
-.xp-pill strong{color:var(--text)}
-.hero{padding:3.2rem 0 2.2rem;display:grid;grid-template-columns:1.15fr .85fr;gap:2.2rem;align-items:center}
-.hero h1{font-size:clamp(2rem,5vw,3.1rem);line-height:1.12;margin:.2rem 0 .8rem}
-.hero p.lead{font-size:1.13rem;color:var(--muted);margin:0 0 1.3rem;max-width:36rem}
-.kicker{color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:.12em;font-size:.8rem;margin:0}
-.btn{display:inline-block;background:var(--accent);color:#06231a;border:0;border-radius:10px;padding:.75rem 1.35rem;font-weight:800;font-size:1rem;cursor:pointer;text-decoration:none;font-family:inherit}
-.btn:hover{background:#4fe0b8}
-.btn.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
-.btn.secondary:hover{border-color:var(--accent)}
-.btn.small{padding:.5rem .95rem;font-size:.92rem}
-.btn:disabled{opacity:.45;cursor:not-allowed}
-.hero-actions{display:flex;gap:.7rem;flex-wrap:wrap}
-.hero-note{color:var(--faint);font-size:.9rem;margin-top:.8rem}
-.hero-visual{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:1rem}
-.hero-visual canvas{width:100%;height:auto;display:block;border-radius:8px;background:#0b0d0f}
-.legend{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.8rem;font-size:.9rem;color:var(--muted)}
-.dot{display:inline-block;width:.75rem;height:.75rem;border-radius:3px;margin-right:.35rem;vertical-align:-1px}
-section{padding:2.4rem 0}
-section h2{font-size:clamp(1.5rem,3.4vw,2rem);margin:0 0 .5rem}
-.section-lead{color:var(--muted);max-width:44rem;margin:0 0 1.4rem}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1rem}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:1.2rem}
-.card h3{margin:.1rem 0 .5rem;font-size:1.15rem}
-.card p{color:var(--muted);margin:.3rem 0}
-.card .tag{display:inline-block;font-size:.78rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent-dark);background:#12241e;border-radius:999px;padding:.15rem .6rem;margin-bottom:.6rem}
-.steps{counter-reset:step}
-.steps .card h3::before{counter-increment:step;content:counter(step) ". ";color:var(--accent)}
-/* Juego */
-.game-shell{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:1rem}
-.mode-tabs{display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:1rem}
-.mode-tab{background:var(--panel2);color:var(--muted);border:1px solid var(--line);border-radius:10px;padding:.65rem 1.2rem;font-weight:800;font-size:1rem;cursor:pointer;font-family:inherit}
-.mode-tab[aria-selected="true"]{background:var(--accent);color:#06231a;border-color:var(--accent)}
-.game-grid{display:grid;grid-template-columns:300px 1fr;gap:1rem;align-items:start}
-.lesson-list{display:grid;gap:.5rem;max-height:640px;overflow:auto;padding-right:.2rem}
-.lesson-btn{text-align:left;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:.6rem .75rem;cursor:pointer;font-family:inherit;width:100%}
-.lesson-btn:hover{border-color:var(--accent)}
-.lesson-btn[aria-current="true"]{border-color:var(--accent);background:#152620}
-.lesson-btn .lt{font-weight:700;display:block}
-.lesson-btn .lm{color:var(--faint);font-size:.83rem;display:flex;justify-content:space-between;gap:.5rem}
-.stars{color:#ffd166;letter-spacing:.08em}
-.stars .off{color:#4a515a}
-.lesson-info{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:.85rem 1rem;margin-bottom:.8rem}
-.lesson-info h3{margin:0 0 .25rem;font-size:1.1rem}
-.lesson-info p{margin:.2rem 0;color:var(--muted);font-size:.94rem}
-.pattern-preview{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem;color:var(--faint);word-break:break-word}
-.controls{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-bottom:.8rem}
-.controls label{font-size:.9rem;color:var(--muted);display:flex;align-items:center;gap:.45rem}
-.controls input[type="range"]{accent-color:var(--accent);width:110px}
-.controls input[type="checkbox"]{accent-color:var(--accent);width:1.05rem;height:1.05rem}
-.hud{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem;margin-bottom:.7rem}
-.hud div{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:.45rem .7rem;text-align:center}
-.hud .hv{font-size:1.25rem;font-weight:800;display:block;line-height:1.2}
-.hud .hl{font-size:.75rem;color:var(--faint);text-transform:uppercase;letter-spacing:.08em}
-.progress-track{height:8px;background:var(--panel2);border-radius:99px;overflow:hidden;margin-bottom:.7rem;border:1px solid var(--line)}
-.progress-fill{height:100%;width:0;background:var(--accent);transition:width .15s linear}
-#gameCanvas{width:100%;height:min(66vh,600px);min-height:460px;display:block;background:#0b0d0f;border:1px solid var(--line);border-radius:12px;touch-action:none;cursor:pointer}
-.feedback-line{min-height:1.6rem;font-weight:700;margin:.55rem 0 0}
-.mapping-help{color:var(--muted);font-size:.92rem;margin:.4rem 0}
-kbd{background:#262b31;border:1px solid #3a414a;border-bottom-width:3px;border-radius:5px;padding:.05rem .4rem;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85em;color:var(--text)}
-.chips{display:flex;flex-wrap:wrap;gap:.35rem;margin:.5rem 0}
-.chip{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:.4rem .55rem;cursor:pointer;font-family:inherit;font-size:.85rem;min-width:2.4rem}
-.chip:hover,.chip.active{border-color:var(--accent);background:#152620}
-.chip small{display:block;color:var(--faint);font-size:.68rem}
-.midi-box{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:.85rem 1rem;margin-top:1rem}
-.midi-box h3{margin:0 0 .4rem}
-.midi-box p{color:var(--muted);margin:.3rem 0;font-size:.94rem}
-.midi-status{font-weight:700}
-.learn-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem;max-width:340px;margin:.7rem 0}
-.learn-grid button{background:#262b31;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:.55rem .2rem;cursor:pointer;font-family:inherit;font-size:.8rem}
-.learn-grid button[aria-pressed="true"]{border-color:var(--orange);background:#33241a}
-.results{border:1px solid var(--accent);background:#122019;border-radius:var(--radius);padding:1.2rem;margin-top:1rem}
-.results h3{margin:0 0 .3rem;font-size:1.35rem}
-.results .big-stars{font-size:2rem;color:#ffd166;letter-spacing:.15em;line-height:1.2}
-.results .big-stars .off{color:#4a515a}
-.results-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.6rem;margin:.9rem 0}
-.results-grid div{background:rgba(0,0,0,.25);border-radius:10px;padding:.55rem .7rem;text-align:center}
-.results-grid .hv{font-size:1.2rem;font-weight:800;display:block}
-.results-grid .hl{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.wrap{max-width:1200px;margin:0 auto;padding:0 1.15rem;min-width:0}
+h1,h2,h3{letter-spacing:-.02em}
+section{padding:2.6rem 0}
+section h2{font-size:clamp(1.55rem,3.4vw,2.15rem);margin:0 0 .5rem;line-height:1.15}
+.section-lead{color:var(--muted);max-width:46rem;margin:0 0 1.5rem}
+.kicker{color:var(--accent);font-weight:800;text-transform:uppercase;letter-spacing:.14em;font-size:.78rem;margin:0 0 .6rem}
+.btn{display:inline-flex;align-items:center;gap:.45rem;background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);
+  border-radius:11px;padding:.72rem 1.3rem;font-weight:800;font-size:1rem;cursor:pointer;text-decoration:none;font-family:inherit;
+  transition:background .15s,transform .15s,border-color .15s}
+.btn:hover{background:#4fe0b8;transform:translateY(-1px)}
+.btn.secondary{background:var(--panel2);color:var(--text);border-color:var(--line)}
+.btn.secondary:hover{border-color:var(--accent);background:var(--panel3)}
+.btn.small{padding:.48rem .9rem;font-size:.9rem;border-radius:9px}
+.btn:disabled{opacity:.42;cursor:not-allowed;transform:none}
 [hidden]{display:none!important}
-/* Descargas */
-.downloads{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:1rem}
-.dl-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:1.25rem;display:flex;flex-direction:column;gap:.5rem}
-.dl-card.recommended{border-color:var(--accent)}
-.dl-card h3{margin:0;font-size:1.2rem}
-.dl-card p{color:var(--muted);margin:0;font-size:.94rem;flex:1}
-.dl-badge{align-self:flex-start;background:var(--accent);color:#06231a;font-weight:800;font-size:.78rem;border-radius:999px;padding:.15rem .65rem}
-.dl-alt{font-size:.9rem}
-.help-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem}
-.help-grid .card ol,.help-grid .card ul{color:var(--muted);padding-left:1.2rem;margin:.4rem 0}
-.help-grid .card li{margin:.3rem 0}
-footer{border-top:1px solid var(--line);padding:1.6rem 0 2.2rem;color:var(--faint);font-size:.9rem}
-footer p{margin:.3rem 0}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+kbd{background:#262c36;border:1px solid #3a424f;border-bottom-width:3px;border-radius:5px;padding:.05rem .4rem;
+  font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85em;color:var(--text)}
+.stars{color:var(--gold);letter-spacing:.06em;white-space:nowrap}
+.stars .off{color:#454e5c}
+.progress-track{height:8px;background:var(--panel3);border-radius:99px;overflow:hidden;border:1px solid var(--line-soft)}
+.progress-fill{height:100%;width:0;background:linear-gradient(90deg,#25b58c,var(--accent));border-radius:99px;transition:width .18s linear}
 
-/* Temas desbloqueables (recompensas de progresión) */
-body[data-theme="atardecer"]{--accent:#ff9f43;--accent-dark:#3d2708}
-body[data-theme="oceano"]{--accent:#4cc9f0;--accent-dark:#0a2e3d}
-body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
-.filters{display:grid;gap:.5rem;margin-bottom:.7rem}
+/* Barra superior */
+header{position:sticky;top:0;background:rgba(12,14,17,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line-soft);z-index:40}
+.nav{display:flex;align-items:center;gap:1.15rem;padding:.6rem 1.15rem;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:.55rem;font-weight:800;font-size:1.28rem;color:var(--text);text-decoration:none}
+.logo .ver{font-size:.68rem;font-weight:800;color:var(--accent-ink);background:var(--accent);border-radius:99px;padding:.08rem .45rem;letter-spacing:.04em}
+.nav nav{display:flex;gap:1.05rem;flex-wrap:wrap}
+.nav nav a{color:var(--muted);text-decoration:none;font-weight:600;font-size:.96rem}
+.nav nav a:hover{color:var(--text)}
+.xp-pill{margin-left:auto;background:var(--panel2);border:1px solid var(--line);border-radius:999px;
+  padding:.32rem .85rem;font-size:.87rem;color:var(--muted);white-space:nowrap}
+.xp-pill strong{color:var(--text)}
+.nav .btn{padding:.5rem 1rem;font-size:.93rem}
+
+/* Portada */
+.hero{padding:3.4rem 1.15rem 2.4rem;display:grid;grid-template-columns:minmax(0,1.02fr) minmax(0,.98fr);gap:2.6rem;align-items:center}
+.hero h1{font-size:clamp(2.15rem,5.2vw,3.45rem);line-height:1.08;margin:0 0 1rem}
+.hero h1 .hl{color:var(--accent)}
+.hero p.lead{font-size:1.14rem;color:var(--muted);margin:0 0 1.5rem;max-width:35rem}
+.hero-actions{display:flex;gap:.7rem;flex-wrap:wrap}
+.hero-note{color:var(--faint);font-size:.9rem;margin-top:.9rem}
+.hero-stats{display:flex;gap:1.6rem;flex-wrap:wrap;margin-top:1.7rem;padding-top:1.3rem;border-top:1px solid var(--line-soft)}
+.hero-stats div{min-width:5.2rem}
+.hero-stats .n{font-size:1.55rem;font-weight:800;display:block;line-height:1.1}
+.hero-stats .t{color:var(--faint);font-size:.83rem;text-transform:uppercase;letter-spacing:.07em}
+
+/* Mockup de la app dibujado con CSS/SVG */
+.app-mock{background:linear-gradient(180deg,#171b22,#12151b);border:1px solid var(--line);border-radius:18px;
+  box-shadow:var(--shadow);overflow:hidden}
+.mock-bar{display:flex;align-items:center;gap:.45rem;padding:.6rem .9rem;border-bottom:1px solid var(--line-soft);background:rgba(255,255,255,.02)}
+.mock-bar .dotw{width:.68rem;height:.68rem;border-radius:50%;background:#39414f}
+.mock-bar .dotw:first-child{background:#ff6b6b}.mock-bar .dotw:nth-child(2){background:var(--gold)}.mock-bar .dotw:nth-child(3){background:var(--accent)}
+.mock-bar .mock-title{margin-left:.5rem;color:var(--muted);font-size:.86rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mock-body{display:grid;grid-template-columns:118px minmax(0,1fr);min-height:330px}
+.mock-side{border-right:1px solid var(--line-soft);padding:.8rem .65rem;display:flex;flex-direction:column;gap:.4rem;background:rgba(0,0,0,.18)}
+.mock-side .ms-logo{font-weight:800;font-size:.92rem;margin-bottom:.45rem;display:flex;gap:.4rem;align-items:center}
+.mock-side .ms-item{font-size:.78rem;color:var(--muted);border-radius:8px;padding:.34rem .5rem;white-space:nowrap}
+.mock-side .ms-item.on{background:var(--accent-dark);color:#b9f2df;font-weight:700}
+.mock-side .ms-card{margin-top:auto;background:var(--panel2);border:1px solid var(--line-soft);border-radius:10px;padding:.5rem;font-size:.72rem;color:var(--muted)}
+.mock-side .ms-card strong{color:var(--text);display:block;font-size:.8rem}
+.mock-player{position:relative;padding:.8rem .9rem 0;display:flex;flex-direction:column}
+.mock-hud{display:flex;gap:.5rem;align-items:center;margin-bottom:.55rem;flex-wrap:wrap}
+.mock-hud .chip-hud{background:var(--panel2);border:1px solid var(--line-soft);border-radius:99px;padding:.16rem .65rem;font-size:.78rem;color:var(--muted)}
+.mock-hud .chip-hud strong{color:var(--gold)}
+.mock-hud .chip-hud.acc strong{color:var(--accent)}
+.mock-lanes{position:relative;flex:1;min-height:196px;border-radius:12px 12px 0 0;overflow:hidden;
+  background:linear-gradient(180deg,#0a0c0f,#0e1116);
+  background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.05) 0 1px,transparent 1px 12.5%),
+    linear-gradient(180deg,#0a0c0f,#0e1116)}
+.mock-note{position:absolute;width:10.5%;height:24px;border-radius:7px;display:flex;align-items:center;justify-content:center;
+  font-size:.68rem;font-weight:800;color:#101214;box-shadow:0 6px 16px rgba(0,0,0,.5);
+  animation:mockFall 3.6s linear infinite}
+.mock-note::before{content:"";position:absolute;left:18%;right:18%;bottom:100%;height:64px;border-radius:99px;
+  background:linear-gradient(180deg,transparent,currentColor);opacity:.28}
+@keyframes mockFall{from{top:-12%}to{top:96%}}
+.mock-judge{position:absolute;right:.7rem;top:38%;background:rgba(13,59,46,.92);color:#b9f2df;border:1px solid var(--accent);
+  font-weight:800;font-size:.8rem;border-radius:99px;padding:.28rem .75rem;box-shadow:0 8px 22px rgba(0,0,0,.45)}
+.mock-hitline{height:3px;background:var(--accent);box-shadow:0 0 14px rgba(53,208,165,.8)}
+.mock-piano{display:grid;grid-template-columns:repeat(8,1fr);height:62px;background:#0a0c0f}
+.mock-piano span{position:relative;background:linear-gradient(180deg,#f4f6f4,#d9dedb);border-right:1px solid #b9c0bb;border-radius:0 0 5px 5px}
+.mock-piano span.on{background:linear-gradient(180deg,#7be3c3,var(--accent))}
+.mock-piano span i{position:absolute;top:0;right:-19%;width:38%;height:58%;background:#171a1e;border-radius:0 0 4px 4px;z-index:1}
+.legend{display:flex;gap:1.1rem;flex-wrap:wrap;margin-top:.85rem;font-size:.89rem;color:var(--muted)}
+.dot{display:inline-block;width:.75rem;height:.75rem;border-radius:3px;margin-right:.35rem;vertical-align:-1px}
+
+/* Géneros */
+.genre-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:.8rem}
+.genre-card{position:relative;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;cursor:pointer;
+  padding:0;background:var(--panel);color:var(--text);font-family:inherit;text-align:left;min-height:104px;
+  transition:transform .15s,border-color .15s}
+.genre-card:hover{transform:translateY(-2px);border-color:var(--accent)}
+.genre-card svg.art{position:absolute;inset:0;width:100%;height:100%}
+.genre-card .gc-txt{position:relative;padding:.85rem .95rem;display:block}
+.genre-card .gc-name{font-weight:800;font-size:1.02rem;display:block;text-shadow:0 2px 10px rgba(0,0,0,.6)}
+.genre-card .gc-meta{color:#d7dee8;font-size:.82rem;text-shadow:0 2px 10px rgba(0,0,0,.6)}
+
+/* Tarjetas generales / instrumentos / pasos */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem}
+.card{background:linear-gradient(180deg,var(--panel),#12151b);border:1px solid var(--line-soft);border-radius:var(--radius);padding:1.25rem}
+.card h3{margin:.15rem 0 .5rem;font-size:1.18rem}
+.card p{color:var(--muted);margin:.35rem 0}
+.tag{display:inline-block;font-size:.74rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);
+  border:1px solid var(--accent-dark);background:#12241e;border-radius:999px;padding:.16rem .62rem;margin-bottom:.65rem}
+.instrument-card{overflow:hidden;padding:0;display:flex;flex-direction:column}
+.instrument-art{height:150px;position:relative}
+.instrument-art svg{position:absolute;inset:0;width:100%;height:100%}
+.instrument-body{padding:1.25rem;display:flex;flex-direction:column;gap:.35rem;flex:1}
+.instrument-body .btn{align-self:flex-start;margin-top:auto}
+.steps{counter-reset:step}
+.steps .card h3::before{counter-increment:step;content:counter(step) " · ";color:var(--accent)}
+.feature-list{list-style:none;margin:.6rem 0 0;padding:0;color:var(--muted)}
+.feature-list li{padding:.28rem 0 .28rem 1.35rem;position:relative}
+.feature-list li::before{content:"";position:absolute;left:0;top:.72em;width:.55rem;height:.55rem;border-radius:3px;background:var(--accent)}
+
+/* Cursos */
+.course-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:1rem}
+.course-card{background:linear-gradient(180deg,var(--panel),#12151b);border:1px solid var(--line-soft);border-radius:var(--radius);
+  overflow:hidden;display:flex;flex-direction:column}
+.course-art{height:92px;position:relative}
+.course-art svg{position:absolute;inset:0;width:100%;height:100%}
+.course-art .course-mode{position:absolute;left:.85rem;bottom:.65rem;background:rgba(8,10,13,.78);border:1px solid rgba(255,255,255,.16);
+  color:var(--text);font-size:.74rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;border-radius:99px;padding:.18rem .6rem}
+.course-body{padding:1.05rem 1.15rem 1.15rem;display:flex;flex-direction:column;gap:.5rem;flex:1}
+.course-card h3{margin:0;font-size:1.14rem;line-height:1.3}
+.course-card p{color:var(--muted);margin:0;font-size:.93rem}
+.course-meta{font-size:.86rem;color:var(--faint)}
+.course-actions{display:flex;gap:.55rem;flex-wrap:wrap;margin-top:auto;padding-top:.55rem}
+.course-detail{background:var(--panel);border:1px solid var(--accent-dark);border-radius:var(--radius);padding:1.25rem;margin-top:1rem}
+.course-detail ol{margin:.6rem 0;padding-left:1.3rem}
+.course-detail li{margin:.45rem 0;color:var(--muted)}
+.course-detail li.next{background:#12241e;border:1px solid var(--accent-dark);border-radius:10px;padding:.5rem .7rem;color:var(--text)}
+.course-detail .done{color:var(--accent);font-weight:700}
+.next-badge{background:var(--accent);color:var(--accent-ink);font-weight:800;font-size:.74rem;border-radius:999px;padding:.1rem .55rem;margin-left:.4rem}
+.genre-chip{display:inline-block;font-size:.71rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;
+  color:var(--accent);border:1px solid var(--line);border-radius:999px;padding:.06rem .5rem;margin-left:.45rem;vertical-align:2px}
+
+/* ===== Jugable: sidebar + reproductor ===== */
+.game-shell{background:linear-gradient(180deg,#14181f,#101318);border:1px solid var(--line);border-radius:20px;
+  box-shadow:var(--shadow);overflow:hidden}
+.game-grid{display:grid;grid-template-columns:322px minmax(0,1fr);align-items:start}
+.sidebar{border-right:1px solid var(--line-soft);padding:1rem;background:rgba(0,0,0,.22);
+  position:sticky;top:57px;max-height:calc(100vh - 57px);display:flex;flex-direction:column;min-width:0}
+.mode-tabs{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.85rem}
+.mode-tab{background:var(--panel2);color:var(--muted);border:1px solid var(--line);border-radius:11px;
+  padding:.62rem .5rem;font-weight:800;font-size:.95rem;cursor:pointer;font-family:inherit}
+.mode-tab[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.search-box{position:relative;margin-bottom:.7rem}
+.search-box input{width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--line);
+  border-radius:11px;padding:.62rem .85rem .62rem 2.2rem;font-family:inherit;font-size:.95rem}
+.search-box input::placeholder{color:var(--faint)}
+.search-box svg{position:absolute;left:.7rem;top:50%;transform:translateY(-50%);opacity:.65}
+.filters{display:grid;gap:.55rem;margin-bottom:.7rem}
 .filters .row{display:flex;gap:.45rem;flex-wrap:wrap}
 .filters select,.practice-panel select,.practice-panel input[type="number"],.goal-row input[type="number"]{
-  background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;
-  padding:.45rem .55rem;font-family:inherit;font-size:.92rem;max-width:100%}
-.filters label{font-size:.85rem;color:var(--muted);display:flex;flex-direction:column;gap:.2rem;flex:1;min-width:110px}
-.view-btn{background:var(--panel2);color:var(--muted);border:1px solid var(--line);border-radius:8px;
-  padding:.45rem .8rem;font-weight:700;cursor:pointer;font-family:inherit}
-.view-btn[aria-pressed="true"]{background:var(--accent);color:#06231a;border-color:var(--accent)}
-.genre-chip{display:inline-block;font-size:.72rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
-  color:var(--accent);border:1px solid var(--line);border-radius:999px;padding:.05rem .5rem;margin-left:.4rem;vertical-align:1px}
+  background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:9px;
+  padding:.46rem .55rem;font-family:inherit;font-size:.91rem;max-width:100%}
+.filters label{font-size:.82rem;color:var(--muted);display:flex;flex-direction:column;gap:.2rem;flex:1;min-width:104px}
+.view-btn{background:var(--panel2);color:var(--muted);border:1px solid var(--line);border-radius:9px;
+  padding:.46rem .8rem;font-weight:700;cursor:pointer;font-family:inherit;font-size:.9rem}
+.view-btn[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.mapping-help{color:var(--muted);font-size:.91rem;margin:.4rem 0}
+.lesson-list{display:grid;gap:.55rem;overflow-y:auto;overflow-x:hidden;padding-right:.25rem;min-height:0;scrollbar-width:thin}
+.lesson-btn{display:flex;gap:.75rem;align-items:center;text-align:left;background:var(--panel2);
+  border:1px solid var(--line-soft);color:var(--text);border-radius:13px;padding:.55rem .65rem;cursor:pointer;
+  font-family:inherit;width:100%;transition:border-color .13s,background .13s}
+.lesson-btn:hover{border-color:var(--accent)}
+.lesson-btn[aria-current="true"]{border-color:var(--accent);background:#152620;box-shadow:inset 3px 0 0 var(--accent)}
+.lesson-art{flex:0 0 54px;width:54px;height:54px;border-radius:10px;overflow:hidden;position:relative}
+.lesson-art svg{position:absolute;inset:0;width:100%;height:100%}
+.lesson-txt{min-width:0;flex:1}
+.lesson-txt .lt{font-weight:750;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.96rem}
+.lesson-txt .lm{color:var(--faint);font-size:.79rem;display:flex;justify-content:space-between;gap:.5rem;align-items:center;white-space:nowrap}
+.lesson-txt .lm>span:first-child{overflow:hidden;text-overflow:ellipsis}
+.diff-dots{letter-spacing:.14em;color:var(--accent);font-size:.72rem}
+.diff-dots .off{color:#3d4654}
+
+.player{padding:1.05rem 1.1rem 1.15rem;min-width:0}
+.lesson-info{position:relative;border:1px solid var(--line-soft);border-radius:var(--radius);overflow:hidden;margin-bottom:.85rem;background:var(--panel2)}
+.lesson-banner{height:86px;position:relative}
+.lesson-banner svg{position:absolute;inset:0;width:100%;height:100%}
+.lesson-banner .lb-txt{position:absolute;left:1rem;bottom:.6rem;right:1rem}
+.lesson-banner h3{margin:0;font-size:1.32rem;text-shadow:0 2px 14px rgba(0,0,0,.75)}
+.lesson-banner .genre-chip{background:rgba(8,10,13,.7)}
+.lesson-info-body{padding:.8rem 1rem .95rem}
+.lesson-info p{margin:.22rem 0;color:var(--muted);font-size:.94rem}
+.pattern-preview{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;color:var(--faint);word-break:break-word}
 .step-row{display:flex;gap:.45rem;flex-wrap:wrap;margin-top:.7rem}
-.step-btn{background:#262b31;border:1px solid var(--line);color:var(--text);border-radius:9px;
-  padding:.45rem .7rem;cursor:pointer;font-family:inherit;font-size:.87rem;text-align:left}
+.step-btn{background:var(--panel3);border:1px solid var(--line);color:var(--text);border-radius:10px;
+  padding:.46rem .72rem;cursor:pointer;font-family:inherit;font-size:.87rem;text-align:left}
 .step-btn[aria-pressed="true"]{border-color:var(--accent);background:#152620}
 .step-btn small{display:block;color:var(--faint);font-size:.72rem}
-.practice-panel{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:.85rem 1rem;margin-bottom:.8rem}
-.practice-panel .row{display:flex;gap:.9rem;flex-wrap:wrap;align-items:center;margin:.45rem 0}
+.controls{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center;margin-bottom:.8rem}
+.controls label{font-size:.9rem;color:var(--muted);display:flex;align-items:center;gap:.45rem}
+.controls input[type="range"]{accent-color:var(--accent);width:104px}
+.practice-panel{background:var(--panel2);border:1px solid var(--line-soft);border-radius:var(--radius-s);padding:.8rem 1rem;margin-bottom:.85rem}
+.practice-panel .row{display:flex;gap:.9rem;flex-wrap:wrap;align-items:center;margin:.42rem 0}
 .practice-panel label{font-size:.9rem;color:var(--muted);display:flex;align-items:center;gap:.45rem}
 .practice-panel input[type="range"]{accent-color:var(--accent);width:150px}
 .practice-panel input[type="checkbox"]{accent-color:var(--accent);width:1.05rem;height:1.05rem}
 .practice-panel input[type="number"]{width:4.2rem}
 .auto-indicator{font-weight:700;color:var(--orange)}
-.mode-seg{display:flex;gap:.5rem}
+.mode-seg{display:flex;gap:.5rem;flex-wrap:wrap}
+.hud{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem;margin-bottom:.65rem}
+.hud div{background:var(--panel2);border:1px solid var(--line-soft);border-radius:11px;padding:.45rem .7rem;text-align:center;min-width:0}
+.hud .hv{font-size:1.28rem;font-weight:800;display:block;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud .hl{font-size:.72rem;color:var(--faint);text-transform:uppercase;letter-spacing:.08em}
+.player .progress-track{margin-bottom:.7rem}
+.canvas-wrap{position:relative;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#0a0c0f;
+  box-shadow:inset 0 0 60px rgba(0,0,0,.55)}
+#gameCanvas{width:100%;height:min(64vh,580px);min-height:460px;display:block;touch-action:none;cursor:pointer}
+.feedback-line{min-height:1.6rem;font-weight:750;margin:.55rem 0 0}
+.chips{display:flex;flex-wrap:wrap;gap:.35rem;margin:.5rem 0}
+.chip{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:.4rem .55rem;
+  cursor:pointer;font-family:inherit;font-size:.85rem;min-width:2.4rem}
+.chip:hover,.chip.active{border-color:var(--accent);background:#152620}
+.chip small{display:block;color:var(--faint);font-size:.68rem}
+.midi-box{background:var(--panel2);border:1px solid var(--line-soft);border-radius:var(--radius-s);padding:.9rem 1rem;margin-top:1rem}
+.midi-box h3{margin:0 0 .4rem}
+.midi-box p{color:var(--muted);margin:.3rem 0;font-size:.93rem}
+.midi-status{font-weight:700;color:var(--text)!important}
+.learn-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem;max-width:360px;margin:.7rem 0}
+.learn-grid button{background:var(--panel3);border:1px solid var(--line);color:var(--text);border-radius:8px;
+  padding:.55rem .2rem;cursor:pointer;font-family:inherit;font-size:.79rem}
+.learn-grid button[aria-pressed="true"]{border-color:var(--orange);background:#33241a}
+
+/* Resultados con nota y anillo */
+.results{border:1px solid var(--accent-dark);background:linear-gradient(180deg,#122019,#101a15);
+  border-radius:var(--radius);padding:1.25rem;margin-top:1rem}
+.results-head{display:flex;gap:1.2rem;align-items:center;flex-wrap:wrap}
+.grade-ring{position:relative;width:118px;height:118px;flex:0 0 118px}
+.grade-ring svg{transform:rotate(-90deg)}
+.grade-ring .ring-bg{fill:none;stroke:#26302a;stroke-width:10}
+.grade-ring .ring-fg{fill:none;stroke:var(--accent);stroke-width:10;stroke-linecap:round;
+  transition:stroke-dashoffset .7s ease}
+.grade-letter{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.grade-letter .gl{font-size:2.5rem;font-weight:900;line-height:1}
+.grade-letter .gt{font-size:.64rem;letter-spacing:.04em;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.results h3{margin:0 0 .25rem;font-size:1.4rem}
+.results .big-stars{font-size:1.9rem;color:var(--gold);letter-spacing:.16em;line-height:1.25}
+.results .big-stars .off{color:#454e5c}
+.results-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:.6rem;margin:1rem 0}
+.results-grid div{background:rgba(0,0,0,.28);border-radius:11px;padding:.55rem .7rem;text-align:center}
+.results-grid .hv{font-size:1.22rem;font-weight:800;display:block}
+.results-grid .hl{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.advice{background:rgba(0,0,0,.3);border-left:4px solid var(--accent);border-radius:8px;padding:.7rem .9rem;margin:.8rem 0}
+.advice strong{color:var(--accent)}
 .review{margin-top:1rem;text-align:left}
 .review h4{margin:.4rem 0 .6rem;font-size:1.05rem}
-.advice{background:rgba(0,0,0,.28);border-left:4px solid var(--accent);border-radius:8px;padding:.7rem .9rem;margin:.8rem 0}
-.advice strong{color:var(--accent)}
-.bar-block{border:1px solid var(--line);border-radius:10px;padding:.6rem .8rem;margin:.5rem 0;background:rgba(0,0,0,.2)}
+.bar-block{border:1px solid var(--line);border-radius:11px;padding:.6rem .8rem;margin:.5rem 0;background:rgba(0,0,0,.22)}
 .bar-block.inconsistent{border-color:var(--orange)}
 .bar-head{display:flex;gap:.7rem;flex-wrap:wrap;align-items:center;justify-content:space-between}
-.bar-head .warn{color:var(--orange);font-weight:800;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em}
+.bar-head .warn{color:var(--orange);font-weight:800;font-size:.8rem;text-transform:uppercase;letter-spacing:.05em}
 .note-chips{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.5rem}
-.note-chip{font-size:.8rem;border-radius:7px;padding:.25rem .5rem;background:#262b31;border:1px solid var(--line)}
+.note-chip{font-size:.8rem;border-radius:7px;padding:.25rem .5rem;background:var(--panel3);border:1px solid var(--line)}
 .note-chip.perfect{border-color:var(--accent);color:#b9f2df}
 .note-chip.early{border-color:var(--orange);color:#ffd9ae}
 .note-chip.late{border-color:var(--purple);color:#ddd0ff}
 .note-chip.miss{border-color:var(--red);color:#ffc4c4}
-/* Cursos */
-.course-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:1rem}
-.course-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:1.2rem;display:flex;flex-direction:column;gap:.5rem}
-.course-card h3{margin:0;font-size:1.18rem}
-.course-card p{color:var(--muted);margin:0;font-size:.94rem}
-.course-meta{font-size:.87rem;color:var(--faint)}
-.course-actions{display:flex;gap:.55rem;flex-wrap:wrap;margin-top:auto;padding-top:.5rem}
-.course-detail{background:var(--panel);border:1px solid var(--accent);border-radius:var(--radius);padding:1.2rem;margin-top:1rem}
-.course-detail ol{margin:.6rem 0;padding-left:1.3rem}
-.course-detail li{margin:.45rem 0;color:var(--muted)}
-.course-detail li.next{background:#152620;border:1px solid var(--accent);border-radius:9px;padding:.45rem .65rem;color:var(--text)}
-.course-detail .done{color:var(--accent);font-weight:700}
-.next-badge{background:var(--accent);color:#06231a;font-weight:800;font-size:.75rem;border-radius:999px;padding:.1rem .55rem;margin-left:.4rem}
-/* Progreso: objetivo, calendario, trofeos, temas */
-.progress-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:1rem}
-.goal-row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+
+/* Progreso */
+.progress-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(288px,1fr));gap:1rem}
+.goal-row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin-top:.6rem}
 .goal-row input[type="number"]{width:4.5rem}
 .week-dots{display:flex;gap:.4rem;margin:.6rem 0}
 .week-dots span{flex:1;text-align:center;font-size:.75rem;color:var(--faint);border:1px solid var(--line);border-radius:8px;padding:.35rem 0}
@@ -190,38 +301,73 @@ body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
 .week-dots span.today{outline:2px solid var(--orange)}
 .calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:.3rem;margin-top:.6rem}
 .calendar .dow{text-align:center;font-size:.72rem;color:var(--faint);font-weight:700}
-.calendar .day{border:1px solid var(--line);border-radius:8px;min-height:44px;padding:.25rem .35rem;font-size:.8rem;color:var(--muted)}
-.calendar .day small{display:block;color:var(--faint);font-size:.68rem}
-.calendar .day.met{background:#152620;border-color:var(--accent);color:var(--text)}
+.calendar .day{border:1px solid var(--line-soft);border-radius:8px;min-height:44px;padding:.25rem .35rem;font-size:.8rem;color:var(--muted)}
+.calendar .day small{display:block;color:var(--faint);font-size:.67rem}
+.calendar .day.met{background:#152620;border-color:var(--accent-dark);color:var(--text)}
 .calendar .day.today{outline:2px solid var(--orange)}
 .calendar .day.empty{border:0}
 .cal-head{display:flex;justify-content:space-between;align-items:center;gap:.6rem}
-.trophy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.7rem}
-.trophy{border:1px solid var(--line);border-radius:10px;padding:.7rem .85rem;background:var(--panel2)}
-.trophy.unlocked{border-color:#ffd166}
+.trophy-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(208px,1fr));gap:.7rem}
+.trophy{border:1px solid var(--line-soft);border-radius:12px;padding:.75rem .9rem;background:var(--panel2)}
+.trophy.unlocked{border-color:#6b5a1e;background:linear-gradient(180deg,#1e1c12,#171a1e)}
 .trophy h4{margin:0 0 .25rem;font-size:.98rem}
 .trophy p{margin:0;color:var(--muted);font-size:.86rem}
-.trophy .state{font-size:.78rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em}
-.trophy.unlocked .state{color:#ffd166}
+.trophy .state{font-size:.76rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;margin-top:.35rem}
+.trophy.unlocked .state{color:var(--gold)}
 .theme-row{display:flex;gap:.55rem;flex-wrap:wrap}
-.theme-btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;
+.theme-btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:11px;
   padding:.55rem .85rem;cursor:pointer;font-family:inherit;font-weight:700}
 .theme-btn[aria-pressed="true"]{border-color:var(--accent)}
 .theme-btn:disabled{opacity:.5;cursor:not-allowed}
 .theme-btn small{display:block;font-weight:400;color:var(--faint);font-size:.74rem}
 .swatch{display:inline-block;width:.85rem;height:.85rem;border-radius:4px;margin-right:.4rem;vertical-align:-2px}
-@media (max-width:900px){
-  .hero{grid-template-columns:1fr;padding-top:2rem}
+body[data-theme="atardecer"]{--accent:#ff9f43;--accent-dark:#3d2708;--accent-ink:#2a1802}
+body[data-theme="oceano"]{--accent:#4cc9f0;--accent-dark:#0a2e3d;--accent-ink:#04222e}
+body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224;--accent-ink:#2e0a1a}
+
+/* Descargas y ayuda */
+.downloads{display:grid;grid-template-columns:repeat(auto-fit,minmax(262px,1fr));gap:1rem}
+.dl-card{background:linear-gradient(180deg,var(--panel),#12151b);border:1px solid var(--line-soft);border-radius:var(--radius);
+  padding:1.3rem;display:flex;flex-direction:column;gap:.55rem}
+.dl-card.recommended{border-color:var(--accent)}
+.dl-card h3{margin:0;font-size:1.22rem}
+.dl-card p{color:var(--muted);margin:0;font-size:.94rem;flex:1}
+.dl-badge{align-self:flex-start;background:var(--accent);color:var(--accent-ink);font-weight:800;font-size:.77rem;border-radius:999px;padding:.16rem .65rem}
+.help-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(262px,1fr));gap:1rem}
+.help-grid .card ol,.help-grid .card ul{color:var(--muted);padding-left:1.2rem;margin:.4rem 0}
+.help-grid .card li{margin:.3rem 0}
+footer{border-top:1px solid var(--line-soft);padding:1.7rem 0 2.3rem;color:var(--faint);font-size:.9rem}
+footer p{margin:.3rem 0}
+
+/* Responsive */
+@media (max-width:1020px){
+  .hero{grid-template-columns:1fr;padding-top:2.2rem;gap:1.8rem}
   .game-grid{grid-template-columns:1fr}
-  .lesson-list{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));max-height:none}
-  #gameCanvas{height:540px;min-height:480px}
-  .xp-pill{margin-left:0}
+  .sidebar{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line-soft)}
+  .lesson-list{display:flex;overflow-x:auto;overflow-y:hidden;padding-bottom:.45rem;scroll-snap-type:x proximity}
+  .lesson-btn{flex:0 0 238px;scroll-snap-align:start}
+  #gameCanvas{height:540px;min-height:470px}
 }
-@media (max-width:560px){
+@media (max-width:620px){
+  section{padding:1.9rem 0}
+  .nav{gap:.7rem}
+  .nav nav{order:3;width:100%;gap:.85rem}
+  .xp-pill{margin-left:auto;font-size:.8rem;padding:.28rem .65rem}
+  .nav .btn{display:none}
+  .mock-body{grid-template-columns:1fr}
+  .mock-side{display:none}
   .hud{grid-template-columns:repeat(2,1fr)}
   #gameCanvas{height:500px;min-height:440px}
-  .controls input[type="range"]{width:84px}
-  section{padding:1.7rem 0}
+  .controls input[type="range"]{width:82px}
+  .practice-panel input[type="range"]{width:118px}
+  .hero-stats{gap:1.1rem}
+  .results-head{gap:.9rem}
+  .grade-ring{width:96px;height:96px;flex-basis:96px}
+  .grade-letter .gl{font-size:2rem}
+  .player{padding:.85rem .8rem 1rem}
+  .sidebar{padding:.85rem .8rem}
+  .genre-strip{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
+  .learn-grid{grid-template-columns:repeat(2,1fr)}
 }
 </style>
 </head>
@@ -231,17 +377,18 @@ body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
   <div class="wrap nav">
     <a class="logo" href="#inicio" aria-label="Ritmia, inicio">
       <svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="#171a1e"/><rect x="10" y="34" width="9" height="20" rx="2" fill="#35d0a5"/><rect x="23" y="22" width="9" height="32" rx="2" fill="#f2f4f3"/><rect x="36" y="28" width="9" height="26" rx="2" fill="#ff9f43"/><rect x="49" y="14" width="9" height="40" rx="2" fill="#a78bfa"/></svg>
-      Ritmia
+      Ritmia <span class="ver">2.0</span>
     </a>
     <nav aria-label="Secciones">
       <a href="#jugar">Jugar</a>
       <a href="#cursos">Cursos</a>
+      <a href="#generos">Géneros</a>
       <a href="#progreso">Progreso</a>
-      <a href="#como-funciona">Cómo funciona</a>
       <a href="#descargar">Descargar</a>
       <a href="#ayuda">Ayuda</a>
     </nav>
-    <span class="xp-pill" id="progressPill" title="Tu progreso se guarda en este navegador">Nivel <strong id="levelText">1</strong> · <strong id="xpText">0</strong> XP · <span class="stars" id="starsText">★ 0</span></span>
+    <span class="xp-pill" id="progressPill" title="Tu progreso se guarda en este navegador">Nivel <strong id="levelText">1</strong> · <strong id="xpText">0</strong> XP · <span class="stars" id="starsText">★ 0</span> · <span id="streakPill">Racha 0 días</span></span>
+    <a class="btn" href="#jugar">Jugar ahora</a>
   </div>
 </header>
 
@@ -249,16 +396,54 @@ body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
   <div class="wrap hero">
     <div>
       <p class="kicker">Keys · Pads · Toca de verdad</p>
-      <h1>Aprende piano y finger drumming tocando, no mirando.</h1>
-      <p class="lead">Ritmia te pone notas cayendo hacia un piano o una rejilla de pads. Tú tocas en el momento exacto — con tu teclado MIDI, con el teclado del ordenador o tocando la pantalla — y recibes feedback al instante en cada nota.</p>
+      <h1>Aprende piano y finger drumming <span class="hl">tocando</span>, no mirando.</h1>
+      <p class="lead">Ritmia te pone notas cayendo hacia un piano o una rejilla de pads. Tú tocas en el momento exacto — con tu instrumento MIDI, con el teclado del ordenador o tocando la pantalla — y recibes feedback al instante en cada nota.</p>
       <div class="hero-actions">
-        <a class="btn" href="#jugar">Jugar ahora en el navegador</a>
+        <a class="btn" href="#jugar">▶ Jugar ahora en el navegador</a>
         <a class="btn secondary" href="#descargar">Descargar la app</a>
       </div>
-      <p class="hero-note">24 lecciones jugables aquí mismo, sin cuenta: cursos por técnica, biblioteca por géneros, modo Práctica con loop, Wait Mode y Auto BPM, revisión nota a nota y objetivo diario. Tu progreso se guarda en este navegador.</p>
+      <p class="hero-note">Sin cuenta y sin instalar nada para jugar aquí. Tu progreso se guarda en este navegador.</p>
+      <div class="hero-stats" aria-label="Catálogo de Ritmia 2.0">
+        <div><span class="n">48</span><span class="t">Lecciones</span></div>
+        <div><span class="n">8</span><span class="t">Cursos</span></div>
+        <div><span class="n">13</span><span class="t">Géneros</span></div>
+        <div><span class="n">4</span><span class="t">Pasos por lección</span></div>
+      </div>
     </div>
-    <div class="hero-visual" aria-hidden="true">
-      <canvas id="heroCanvas" width="520" height="340"></canvas>
+    <div>
+      <div class="app-mock" aria-hidden="true">
+        <div class="mock-bar"><span class="dotw"></span><span class="dotw"></span><span class="dotw"></span>
+          <span class="mock-title">Ritmia 2.0 — Keys · Frase de neón · 112 BPM</span></div>
+        <div class="mock-body">
+          <div class="mock-side">
+            <div class="ms-logo">Ritmia</div>
+            <div class="ms-item on">▶ Jugar</div>
+            <div class="ms-item">Cursos</div>
+            <div class="ms-item">Biblioteca</div>
+            <div class="ms-item">Progreso</div>
+            <div class="ms-card"><strong>Objetivo diario</strong>4 de 5 min · racha 3 días</div>
+          </div>
+          <div class="mock-player">
+            <div class="mock-hud">
+              <span class="chip-hud">Combo <strong>×24</strong></span>
+              <span class="chip-hud acc">Precisión <strong>96 %</strong></span>
+              <span class="chip-hud">Compás <strong style="color:var(--text)">3/4</strong></span>
+            </div>
+            <div class="mock-lanes">
+              <span class="mock-note" style="left:13.5%;background:#e8ecea;color:#35d0a5;animation-delay:-.4s">Mi</span>
+              <span class="mock-note" style="left:38.5%;background:#35d0a5;color:#35d0a5;animation-delay:-1.7s">Sol#</span>
+              <span class="mock-note" style="left:51%;background:#e8ecea;color:#a78bfa;animation-delay:-2.6s">La</span>
+              <span class="mock-note" style="left:26%;background:#ff9f43;color:#ff9f43;animation-delay:-3.1s">Fa</span>
+              <span class="mock-note" style="left:76%;background:#a78bfa;color:#a78bfa;animation-delay:-1.1s">Do</span>
+              <span class="mock-note" style="left:63.5%;background:#e8ecea;color:#35d0a5;animation-delay:-2.1s">Si</span>
+              <span class="mock-note" style="left:1%;background:#35d0a5;color:#35d0a5;animation-delay:-3.4s">Do#</span>
+              <span class="mock-judge">¡A tiempo! 12 ms</span>
+            </div>
+            <div class="mock-hitline"></div>
+            <div class="mock-piano"><span><i></i></span><span><i></i></span><span class="on"></span><span><i></i></span><span><i></i></span><span><i></i></span><span></span><span></span></div>
+          </div>
+        </div>
+      </div>
       <div class="legend">
         <span><span class="dot" style="background:#35d0a5"></span>Verde: a tiempo (±50 ms)</span>
         <span><span class="dot" style="background:#ff9f43"></span>Naranja: adelantado</span>
@@ -267,36 +452,68 @@ body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
     </div>
   </div>
 
-  <section id="como-funciona">
+  <section id="instrumentos">
     <div class="wrap">
-      <h2>Dos instrumentos, un mismo ritmo</h2>
-      <p class="section-lead">Elige tu camino. En los dos, las notas caen hacia su sitio y tienes que tocarlas justo cuando llegan. Si fallas, la lección sigue: el combo se corta, pero no te echa.</p>
+      <p class="kicker">Dos instrumentos</p>
+      <h2>Elige tu camino. El ritmo es el mismo.</h2>
+      <p class="section-lead">En los dos, las notas caen hacia su sitio y tienes que tocarlas justo cuando llegan. Si fallas, la lección sigue: el combo se corta, pero no te echa.</p>
       <div class="cards">
-        <article class="card">
-          <span class="tag">Keys</span>
-          <h3>Piano MIDI</h3>
-          <p>Un piano de dos octavas en pantalla. Conecta tu teclado MIDI por USB y toca las notas reales; sin teclado, usa las teclas <kbd>A</kbd>–<kbd>K</kbd> del ordenador o toca las teclas del piano con el ratón o el dedo.</p>
-          <p>12 lecciones: de una nota por pulso a arpegios, acordes y frases completas.</p>
+        <article class="card instrument-card">
+          <div class="instrument-art" data-art="keys" aria-hidden="true"></div>
+          <div class="instrument-body">
+            <span class="tag">Keys · 24 lecciones</span>
+            <h3>Piano MIDI</h3>
+            <p>Un piano de dos octavas en pantalla. Conecta tu teclado MIDI por USB y toca las notas reales; sin teclado, usa las teclas <kbd>A</kbd>–<kbd>K</kbd> del ordenador o toca el piano con el ratón o el dedo.</p>
+            <ul class="feature-list">
+              <li>De una nota por pulso a arpegios y acordes con color</li>
+              <li>Pop, R&amp;B, electrónica, latin, ambient y más</li>
+            </ul>
+            <button class="btn" type="button" data-goto-mode="keys">Jugar Keys</button>
+          </div>
         </article>
-        <article class="card">
-          <span class="tag">Pads</span>
-          <h3>Finger drumming</h3>
-          <p>Una rejilla de 4×4 pads con kick, caja, hats, clap y toms sintetizados. Toca con tu controlador MIDI de pads, con las teclas <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> / <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd> / <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><kbd>F</kbd> / <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd><kbd>V</kbd>, o directamente sobre los pads.</p>
-          <p>12 lecciones: del kick y la caja básicos a rutinas completas con fills.</p>
+        <article class="card instrument-card">
+          <div class="instrument-art" data-art="pads" aria-hidden="true"></div>
+          <div class="instrument-body">
+            <span class="tag">Pads · 24 lecciones</span>
+            <h3>Finger drumming</h3>
+            <p>Una rejilla de 4×4 pads con kick, caja, hats, clap y toms sintetizados. Toca con tu controlador MIDI, con las filas <kbd>1</kbd>–<kbd>4</kbd> / <kbd>Q</kbd>–<kbd>R</kbd> / <kbd>A</kbd>–<kbd>F</kbd> / <kbd>Z</kbd>–<kbd>V</kbd>, o directamente sobre los pads.</p>
+            <ul class="feature-list">
+              <li>Del kick y la caja básicos a rutinas de club completas</li>
+              <li>House, techno, hip-hop, funk, breakbeat y más</li>
+            </ul>
+            <button class="btn" type="button" data-goto-mode="pads">Jugar Pads</button>
+          </div>
         </article>
       </div>
-      <div class="cards steps" style="margin-top:1rem">
-        <article class="card"><h3>Mira caer la nota</h3><p>Cada bloque cae hacia su tecla o su pad. La línea de llegada marca el instante exacto, con metrónomo si lo quieres.</p></article>
-        <article class="card"><h3>Toca en el momento</h3><p>Verde si clavas el tiempo (50 ms o menos), naranja si te adelantas, morado si llegas tarde. Sin nota a tiempo: fallo y combo a cero.</p></article>
-        <article class="card"><h3>Sube de nivel</h3><p>Precisión, combo y puntuación al final de cada lección, con revisión nota a nota, estrellas y XP. En Práctica baja el BPM, pon un compás en bucle o usa Wait Mode; el Auto BPM sube +10 solo cuando tocas bien.</p></article>
+    </div>
+  </section>
+
+  <section id="generos">
+    <div class="wrap">
+      <p class="kicker">Biblioteca por géneros</p>
+      <h2>Toca el género que te mueve</h2>
+      <p class="section-lead">48 lecciones originales etiquetadas por género, con buscador y filtros por modo y dificultad. Toca un género y la biblioteca se filtra al instante.</p>
+      <div class="genre-strip" id="genreStrip"></div>
+    </div>
+  </section>
+
+  <section id="como-funciona">
+    <div class="wrap">
+      <p class="kicker">Cómo funciona</p>
+      <h2>Tres pasos y estás tocando</h2>
+      <div class="cards steps">
+        <article class="card"><h3>Mira caer la nota</h3><p>Cada bloque cae hacia su tecla o su pad con su estela de luz. La línea de llegada marca el instante exacto, con metrónomo si lo quieres.</p></article>
+        <article class="card"><h3>Toca en el momento</h3><p>Verde si clavas el tiempo (50 ms o menos), naranja si te adelantas, morado si llegas tarde. El juicio flota sobre tu tecla y el combo crece.</p></article>
+        <article class="card"><h3>Sube de nivel</h3><p>Nota S/A/B/C, estrellas y XP al final, con revisión nota a nota. En Práctica baja el BPM, pon un compás en bucle o usa Wait Mode; el Auto BPM sube +10 solo cuando tocas bien.</p></article>
       </div>
     </div>
   </section>
 
   <section id="cursos">
     <div class="wrap">
-      <h2>Cursos: una ruta, no lecciones sueltas</h2>
-      <p class="section-lead">Cinco cursos originales que agrupan las lecciones del catálogo por técnica y objetivo, en orden. El desbloqueo es suave: te recomendamos la siguiente lección del curso, pero la biblioteca por géneros sigue libre para tocar lo que quieras. Completar una lección suelta también hace avanzar su curso.</p>
+      <p class="kicker">Cursos</p>
+      <h2>Una ruta, no lecciones sueltas</h2>
+      <p class="section-lead">Ocho cursos originales que agrupan el catálogo por técnica y objetivo, en orden. El desbloqueo es suave: te recomendamos la siguiente lección del curso, pero la biblioteca por géneros sigue libre. Completar una lección suelta también hace avanzar su curso.</p>
       <div class="course-grid" id="courseGrid"></div>
       <div class="course-detail" id="courseDetail" hidden></div>
     </div>
@@ -304,17 +521,21 @@ body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
 
   <section id="jugar">
     <div class="wrap">
+      <p class="kicker">Jugable en el navegador</p>
       <h2>Juega aquí mismo</h2>
-      <p class="section-lead">Elige Keys o Pads, filtra la biblioteca por género, modo y dificultad o sigue la ruta por niveles, escoge paso y dale a empezar. En <strong>Tocar</strong> vas a tempo objetivo y cuenta para estrellas; en <strong>Práctica</strong> mandas tú: BPM, loop por compases, Wait Mode y Auto BPM.</p>
+      <p class="section-lead">Busca o filtra en la barra lateral, elige paso y dale a empezar. En <strong>Tocar</strong> vas a tempo objetivo y cuenta para estrellas; en <strong>Práctica</strong> mandas tú: BPM, loop por compases, Wait Mode y Auto BPM.</p>
 
       <div class="game-shell">
-        <div class="mode-tabs" role="tablist" aria-label="Instrumento">
-          <button class="mode-tab" id="modeKeysBtn" role="tab" aria-selected="true" type="button">🎹 Keys — Piano</button>
-          <button class="mode-tab" id="modePadsBtn" role="tab" aria-selected="false" type="button">🥁 Pads — Finger drumming</button>
-        </div>
-
         <div class="game-grid">
-          <div>
+          <aside class="sidebar" aria-label="Biblioteca de lecciones">
+            <div class="mode-tabs" role="tablist" aria-label="Instrumento">
+              <button class="mode-tab" id="modeKeysBtn" role="tab" aria-selected="true" type="button">Keys — Piano</button>
+              <button class="mode-tab" id="modePadsBtn" role="tab" aria-selected="false" type="button">Pads — Batería</button>
+            </div>
+            <div class="search-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b6bec9" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+              <input type="search" id="searchInput" placeholder="Buscar lección o género…" aria-label="Buscar lecciones por título o género">
+            </div>
             <div class="filters">
               <div class="row" role="group" aria-label="Vista de lecciones">
                 <button class="view-btn" id="viewRouteBtn" type="button" aria-pressed="true">Ruta por niveles</button>
@@ -345,14 +566,19 @@ body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
               <p class="mapping-help" id="filterCount" style="margin:0"></p>
             </div>
             <div class="lesson-list" id="lessonList" aria-label="Lecciones"></div>
-          </div>
-          <div>
+          </aside>
+
+          <div class="player">
             <div class="lesson-info">
-              <h3 id="lessonTitle">Lección</h3>
-              <p id="lessonMeta"></p>
-              <p id="lessonDesc"></p>
-              <p class="pattern-preview" id="patternPreview" aria-label="Vista previa del patrón"></p>
-              <div class="step-row" id="stepRow" role="group" aria-label="Pasos de la lección"></div>
+              <div class="lesson-banner" id="lessonBanner">
+                <div class="lb-txt"><h3 id="lessonTitle">Lección</h3></div>
+              </div>
+              <div class="lesson-info-body">
+                <p id="lessonMeta"></p>
+                <p id="lessonDesc"></p>
+                <p class="pattern-preview" id="patternPreview" aria-label="Vista previa del patrón"></p>
+                <div class="step-row" id="stepRow" role="group" aria-label="Pasos de la lección"></div>
+              </div>
             </div>
 
             <div class="controls">
@@ -411,7 +637,9 @@ body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
             </div>
             <div class="progress-track" aria-hidden="true"><div class="progress-fill" id="progressFill"></div></div>
 
-            <canvas id="gameCanvas" tabindex="0" role="img" aria-label="Zona de juego: notas cayendo hacia el piano o los pads. Toca con tu instrumento MIDI, el teclado del ordenador, el ratón o la pantalla."></canvas>
+            <div class="canvas-wrap">
+              <canvas id="gameCanvas" tabindex="0" role="img" aria-label="Zona de juego: notas cayendo hacia el piano o los pads. Toca con tu instrumento MIDI, el teclado del ordenador, el ratón o la pantalla."></canvas>
+            </div>
             <p class="feedback-line" id="feedbackLine" aria-hidden="true"></p>
             <p class="sr-only" id="feedbackLive" aria-live="polite"></p>
 
@@ -419,8 +647,21 @@ body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
             <div class="chips" id="inputChips" aria-label="Teclas y pads tocables"></div>
 
             <div class="results" id="resultsPanel" hidden tabindex="-1" role="dialog" aria-labelledby="resultsTitle">
-              <h3 id="resultsTitle">Lección terminada</h3>
-              <div class="big-stars" id="resultsStars" aria-label="Estrellas conseguidas"></div>
+              <div class="results-head">
+                <div class="grade-ring" aria-hidden="true">
+                  <svg width="118" height="118" viewBox="0 0 118 118">
+                    <circle class="ring-bg" cx="59" cy="59" r="50"></circle>
+                    <circle class="ring-fg" id="gradeRingFg" cx="59" cy="59" r="50"
+                      stroke-dasharray="314.2" stroke-dashoffset="314.2"></circle>
+                  </svg>
+                  <div class="grade-letter"><span class="gl" id="gradeLetter">–</span><span class="gt" id="gradeLabel">Nota</span></div>
+                </div>
+                <div>
+                  <h3 id="resultsTitle">Lección terminada</h3>
+                  <div class="big-stars" id="resultsStars" aria-label="Estrellas conseguidas"></div>
+                  <p class="mapping-help" id="gradeText" style="margin:.2rem 0 0"></p>
+                </div>
+              </div>
               <div class="results-grid">
                 <div><span class="hv" id="resScore">0</span><span class="hl">Puntos</span></div>
                 <div><span class="hv" id="resAccuracy">0 %</span><span class="hl">Precisión</span></div>
@@ -464,8 +705,9 @@ body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
 
   <section id="progreso">
     <div class="wrap">
+      <p class="kicker">Gamificación</p>
       <h2>Tu progreso: constancia que se ve</h2>
-      <p class="section-lead">Objetivo diario, calendario, racha, semana, trofeos y rango «Estrella Ritmia» por participación (separado de tu habilidad: aquí cuenta aparecer y tocar). Todo se guarda en este navegador.</p>
+      <p class="section-lead">Objetivo diario, calendario, racha, semana, trofeos, temas y rango «Estrella Ritmia» por participación (separado de tu habilidad: aquí cuenta aparecer y tocar). Todo se guarda en este navegador.</p>
       <div class="progress-grid">
         <article class="card">
           <h3>Objetivo diario</h3>
@@ -508,18 +750,19 @@ body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
 
   <section id="descargar">
     <div class="wrap">
+      <p class="kicker">App de escritorio · v2.0.0</p>
       <h2>Descarga la app de Ritmia</h2>
-      <p class="section-lead">La versión web ya trae cursos, biblioteca por géneros, Práctica con loop/Wait Mode/Auto BPM, revisión nota a nota y objetivo diario. La app de escritorio es la experiencia completa y <strong>se actualiza sola desde dentro</strong>: no tendrás que descargar versiones nuevas a mano, y tu progreso se conserva al actualizar.</p>
-      <p class="section-lead" id="osHint">Dos descargas: Windows x64 y Mac con chip Apple Silicon. Ambas están siempre aquí; resaltamos la probable para tu equipo, pero eliges tú. La versión jugable en el navegador funciona en cualquier equipo.</p>
+      <p class="section-lead">La web ya trae las 48 lecciones, los 8 cursos, Práctica con loop/Wait Mode/Auto BPM, revisión nota a nota y objetivo diario. La app de escritorio es la experiencia completa y <strong>se actualiza sola desde dentro</strong>: no tendrás que descargar versiones nuevas a mano, y tu progreso se conserva al actualizar.</p>
+      <p class="section-lead" id="osHint">Dos descargas: Windows x64 (zip portable, sin instalar) y Mac con chip Apple Silicon (dmg). Ambas están siempre aquí; resaltamos la probable para tu equipo, pero eliges tú. La versión jugable en el navegador funciona en cualquier equipo.</p>
       <div class="downloads">
         <article class="dl-card" data-os="windows">
           <h3>Windows x64</h3>
-          <p>Instalador para Windows de 64 bits. Doble clic y a tocar. Sin firmar: SmartScreen te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
-          <a class="btn" href="https://github.com/SoyHckrcitoo/Ritmia/releases/latest/download/Ritmia-Setup-Windows-x64.exe">Descargar para Windows x64</a>
+          <p>Zip portable para Windows de 64 bits, versión 2.0.0: sin instalar. Descomprime y abre Ritmia.exe. Sin firmar: SmartScreen te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
+          <a class="btn" href="https://github.com/SoyHckrcitoo/Ritmia/releases/latest/download/Ritmia-Windows-x64-portable.zip">Windows (zip portable, sin instalar)</a>
         </article>
         <article class="dl-card" data-os="mac-arm">
           <h3>Mac — Apple Silicon</h3>
-          <p>Para Mac con chip Apple Silicon (M1/M2/M3/M4). Sin firmar: Gatekeeper te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
+          <p>Para Mac con chip Apple Silicon (M1/M2/M3/M4), versión 2.0.0. Sin firmar: Gatekeeper te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
           <a class="btn" href="https://github.com/SoyHckrcitoo/Ritmia/releases/latest/download/Ritmia-Mac-AppleSilicon.dmg">Descargar para Mac Apple Silicon</a>
         </article>
       </div>
@@ -534,15 +777,16 @@ body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
 
   <section id="ayuda">
     <div class="wrap">
+      <p class="kicker">Ayuda</p>
       <h2>Antes de abrir la app: lo honesto</h2>
       <p class="section-lead">Ritmia es un proyecto independiente y la app todavía no está firmada con un certificado de pago. Windows y Mac te avisarán la primera vez. Esto es lo que verás y cómo seguir:</p>
       <div class="help-grid">
         <article class="card">
           <h3>Windows — SmartScreen</h3>
           <ol>
-            <li>Abre <strong>Ritmia-Setup-Windows-x64.exe</strong>.</li>
+            <li>Descomprime <strong>Ritmia-Windows-x64-portable.zip</strong> y abre <strong>Ritmia.exe</strong>.</li>
             <li>Si sale «Windows protegió tu PC», pulsa <strong>Más información</strong>.</li>
-            <li>Pulsa <strong>Ejecutar de todas formas</strong> y sigue el instalador.</li>
+            <li>Pulsa <strong>Ejecutar de todas formas</strong>. No se instala nada: es portable.</li>
           </ol>
           <p>Solo pasa la primera vez. Descarga siempre desde los botones de esta página para estar seguro de que es el archivo bueno.</p>
         </article>
@@ -558,9 +802,9 @@ body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
         <article class="card">
           <h3>Actualizaciones y progreso</h3>
           <ul>
-            <li>La app comprueba si hay versión nueva y <strong>se actualiza sola desde dentro</strong>, sin descargar instaladores a mano.</li>
+            <li>La app comprueba si hay versión nueva y <strong>se actualiza sola desde dentro</strong>, sin descargar archivos a mano.</li>
             <li>Tu progreso — XP, nivel, estrellas y ajustes — <strong>se conserva</strong> al actualizar.</li>
-            <li>En la web, el progreso vive en este navegador (localStorage). Si borras los datos del sitio, empiezas de cero aquí.</li>
+            <li>En la web, el progreso vive en este navegador (localStorage) y es compatible con la v1: tus estrellas siguen ahí. Si borras los datos del sitio, empiezas de cero aquí.</li>
           </ul>
         </article>
         <article class="card">
@@ -578,7 +822,7 @@ body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
 
 <footer>
   <div class="wrap">
-    <p><strong style="color:var(--muted)">Ritmia v1.0.0</strong> — plataforma original para aprender Keys y Pads tocando: cursos por técnica, géneros, práctica con loop y Wait Mode, revisión nota a nota y objetivo diario. Lecciones, sonidos y diseño propios, generados en tu navegador sin samples.</p>
+    <p><strong style="color:var(--muted)">Ritmia v2.0.0</strong> — plataforma original para aprender Keys y Pads tocando: 48 lecciones, 8 cursos por técnica, biblioteca por géneros con buscador, práctica con loop y Wait Mode, revisión nota a nota y objetivo diario. Lecciones, sonidos y diseño propios, generados en tu navegador sin samples.</p>
     <p>Sin cuentas y sin rastreo en esta página: tu progreso se guarda solo en tu navegador. El MIDI se lee en local y no sale de tu equipo.</p>
   </div>
 </footer>
@@ -586,7 +830,7 @@ body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224}
 <script>
 "use strict";
 const Logic = window.RitmiaLogic;
-/* ============ Ritmia web v1.0.0 — todo en local, sin CDN ni samples ============ */
+/* ============ Ritmia web v2.0.0 — todo en local, sin CDN ni samples ============ */
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -629,176 +873,112 @@ const KEYBOARD_PIANO = {a:60,w:61,s:62,e:63,d:64,f:65,t:66,g:67,y:68,h:69,u:70,j
 const PIANO_KEY_LABEL = {};
 Object.keys(KEYBOARD_PIANO).forEach(k => { PIANO_KEY_LABEL[KEYBOARD_PIANO[k]] = k.toUpperCase(); });
 
-/* ---------- Construcción de lecciones (patrones originales) ---------- */
-function line(str, step, start){
-  step = step || 1; start = start || 0;
-  const out = [];
-  str.trim().split(/\s+/).forEach((tok, i) => {
-    if (tok === "-" || tok === ".") return;
-    tok.split("+").forEach(n => out.push([start + i * step, nameToMidi(n)]));
-  });
-  return out;
-}
-function groove(str, step, start){
-  step = step || 0.5; start = start || 0;
-  const out = [];
-  str.trim().split(/\s+/).forEach((tok, i) => {
-    if (tok === "-" || tok === ".") return;
-    tok.split("+").forEach(a => out.push([start + i * step, PAD_ALIAS[a]]));
-  });
-  return out;
-}
-const rep = (notes, times, beatsPerRep) => {
-  const out = [];
-  for (let r = 0; r < times; r++) notes.forEach(n => out.push([n[0] + r * beatsPerRep, n[1]]));
-  return out;
-};
+/* ---------- Catálogo v2 (24 Keys + 24 Pads, 8 cursos) desde logic.js ---------- */
+const KEYS_LESSONS = Logic.KEYS_LESSONS;
+const PADS_LESSONS = Logic.PADS_LESSONS;
+const ALL_LESSONS = Logic.ALL_LESSONS;
+const LESSON_BY_ID = Logic.LESSON_BY_ID;
+const GENRES = Logic.GENRES;
+const COURSES = Logic.COURSES;
 
-const KEYS_LESSONS = [
-  {id:"keys-1", title:"Una nota, un pulso", bpm:60, diff:1,
-   desc:"Notas sueltas en cada pulso. Busca el verde sin prisa: Do, Mi, Sol y vuelta.",
-   notes: line("C4 C4 E4 E4 G4 G4 E4 - F4 F4 E4 E4 D4 D4 C4 -")},
-  {id:"keys-2", title:"Sube y baja la escala", bpm:66, diff:1,
-   desc:"La escala de Do mayor entera, subiendo y bajando. Dedos en orden, sin saltos.",
-   notes: line("C4 D4 E4 F4 G4 A4 B4 C5 B4 A4 G4 F4 E4 D4 C4 -")},
-  {id:"keys-3", title:"Saltos cortos", bpm:72, diff:2,
-   desc:"Saltos de tercera y quinta. Mira la nota que viene, no la que suena.",
-   notes: line("C4 G4 E4 G4 F4 A4 G4 E4 D4 F4 E4 G4 C5 G4 E4 C4")},
-  {id:"keys-4", title:"Negras y corcheas", bpm:76, diff:2,
-   desc:"Primero un pulso por nota y luego dos notas por pulso. El metrónomo manda.",
-   notes: line("E4 G4 A4 G4 E4 D4 E4 -").concat(line("C4 D4 E4 G4 A4 G4 E4 D4 C4 - - -", 0.5, 8))},
-  {id:"keys-5", title:"Primera melodía", bpm:80, diff:2,
-   desc:"Una frase completa con principio y final. Tócala como si la cantaras.",
-   notes: line("E4 G4 A4 G4 E4 D4 E4 - G4 A4 C5 A4 G4 E4 D4 C4")},
-  {id:"keys-6", title:"Acordes de dos notas", bpm:84, diff:3,
-   desc:"Dos notas a la vez: Do+Mi, Fa+La, Sol+Si. Las dos cuentan por separado.",
-   notes: line("C4+E4 - - E4+G4 - - F4+A4 - - G4+B4 - - C4+E4 - - G4+B4 - - C5 - - -", 1)},
-  {id:"keys-7", title:"Ritmo con silencios", bpm:88, diff:3,
-   desc:"Los huecos también se tocan: espera tu entrada y no te adelantes al naranja.",
-   notes: line("C4 - E4 - G4 - - E4 F4 - A4 - G4 - E4 - D4 - F4 - E4 - C4 -")},
-  {id:"keys-8", title:"Escala con giro", bpm:92, diff:3,
-   desc:"Corcheas con cambio de dirección. Mantén el combo sin acelerar.",
-   notes: line("C4 D4 E4 F4 G4 F4 E4 D4 E4 F4 G4 A4 B4 A4 G4 F4 E4 D4 C4 - - - - -", 0.5)},
-  {id:"keys-9", title:"Arpegios", bpm:96, diff:4,
-   desc:"Acordes desplegados nota a nota: Do, Fa y Sol en subida y bajada.",
-   notes: line("C4 E4 G4 C5 G4 E4 C4 E4 F4 A4 C5 A4 F4 A4 G4 B4 D5 B4 G4 B4 C5 G4 E4 C4", 0.5)},
-  {id:"keys-10", title:"Frase completa", bpm:100, diff:4,
-   desc:"Melodía con acordes de apoyo al final de cada compás. Ya suena a canción.",
-   notes: line("G4 A4 C5 A4 G4 E4 D4 E4").concat(line("F4+A4 - G4+B4 - C4+E4 - - -", 1, 8))
-          .concat(line("A4 G4 E4 D4 E4 G4 A4 G4", 1, 16)).concat(line("C4+E4+G4 - - - - - - -", 1, 24))},
-  {id:"keys-11", title:"Corcheas seguidas", bpm:108, diff:5,
-   desc:"Sin respirar: dos notas por pulso durante cuatro compases. Precisión antes que velocidad.",
-   notes: rep(line("C4 E4 G4 E4 A4 G4 E4 D4 F4 A4 G4 E4 D4 E4 C4 D4", 0.5), 2, 8)},
-  {id:"keys-12", title:"Final Ritmia — Keys", bpm:116, diff:5,
-   desc:"Todo junto: arpegios, acordes y frase final hasta el Mi5. A por las tres estrellas.",
-   notes: line("C4 E4 G4 C5 B4 G4 A4 F4 E4 G4 A4 C5 D5 C5 A4 G4", 0.5)
-          .concat(line("F4+A4 - G4+B4 - C4+E4 - E4+G4 -", 1, 8))
-          .concat(line("E5 D5 C5 A4 G4 A4 C5 -", 0.5, 16))
-          .concat(line("C4+E4+G4 - - - - - - -", 1, 20))}
-];
-
-const PADS_LESSONS = [
-  {id:"pads-1", title:"Kick y caja", bpm:60, diff:1,
-   desc:"Lo básico del finger drumming: kick en el 1 y el 3, caja en el 2 y el 4. Pads de abajo, Z y X.",
-   notes: rep(groove("K - S - K - S -", 1), 2, 8)},
-  {id:"pads-2", title:"Añade el hat", bpm:66, diff:1,
-   desc:"El hat cerrado (C) rellena los contratiempos entre kick y caja.",
-   notes: rep(groove("K H S H K H S H", 0.5), 2, 4)},
-  {id:"pads-3", title:"Cuatro por compás", bpm:72, diff:2,
-   desc:"Kick en cada pulso, caja en el 2 y el 4, hat en los contratiempos. El groove de la casa.",
-   notes: rep(groove("K+H H K+S H K+H H K+S H", 0.5), 2, 4)},
-  {id:"pads-4", title:"Contratiempo", bpm:78, diff:2,
-   desc:"El kick se cuela entre pulsos. Escucha el hueco y entra justo ahí.",
-   notes: rep(groove("K - S K - K S -", 0.5), 4, 4)},
-  {id:"pads-5", title:"Clap en el 2 y el 4", bpm:84, diff:3,
-   desc:"El clap (V) sustituye a la caja y luego suenan juntos. Dos dedos, mismo pulso.",
-   notes: groove("K H C H K H C H K H S+C H K H S+C H", 0.5)
-          .concat(groove("K H C H K H C H K H S+C H K+K H S+C H", 0.5, 8))},
-  {id:"pads-6", title:"Hat abierto", bpm:88, diff:3,
-   desc:"El hat abierto (E, fila de arriba) respira al final de cada compás.",
-   notes: rep(groove("K+H H K+S H K+H H K+S O", 0.5), 4, 4)},
-  {id:"pads-7", title:"Fill de toms", bpm:92, diff:3,
-   desc:"Groove normal y al final bajas por los toms: agudo, medio y grave.",
-   notes: groove("K+H H K+S H K+H H K+S H", 0.5)
-          .concat(groove("K+H H K+S H T1 T2 T3 S", 0.5, 4))
-          .concat(groove("K+H H K+S H K+H H K+S H", 0.5, 8))
-          .concat(groove("K+H H K+S H T1 T1 T2 T3", 0.5, 12))},
-  {id:"pads-8", title:"Caja fantasma", bpm:96, diff:4,
-   desc:"Golpes suaves de la segunda caja (S) entre los principales. Sutil pero exacto.",
-   notes: rep(groove("K+H H K+S s K+H s K+S H", 0.5), 4, 4)},
-  {id:"pads-9", title:"Kick doble", bpm:100, diff:4,
-   desc:"Dos kicks seguidos antes de la caja. El segundo es el que cuesta: no lo adelantes.",
-   notes: rep(groove("K H K+S H K K K+S H", 0.5), 4, 4)},
-  {id:"pads-10", title:"Shaker a semicorcheas", bpm:106, diff:4,
-   desc:"El shaker (1) marca las cuatro subdivisiones del pulso sobre el groove.",
-   notes: groove("K+SH SH SH SH S+SH SH SH SH K+SH SH SH SH S+SH SH SH SH", 0.25)
-          .concat(groove("K+SH SH SH SH S+SH SH SH SH K+SH SH K+SH SH S+SH SH SH SH", 0.25, 4))},
-  {id:"pads-11", title:"Groove completo", bpm:112, diff:5,
-   desc:"Kick, caja, hats, clap y percusión a la vez. Todo el kit en juego.",
-   notes: groove("K+H H K+S+C H K+H PE K+S H", 0.5)
-          .concat(groove("K+H H K+S+C H K K K+S O", 0.5, 4))
-          .concat(groove("K+H H K+S+C H K+H PE K+S H", 0.5, 8))
-          .concat(groove("K+H H K+S+C H T1 T2 T3 S+C", 0.5, 12))},
-  {id:"pads-12", title:"Final Ritmia — Pads", bpm:118, diff:5,
-   desc:"Rutina final: groove, contratiempos, fill de toms y cierre con todo. A por las tres estrellas.",
-   notes: groove("K+H H K+S+C H K K K+S O", 0.5)
-          .concat(groove("K+H s K+S H K+H PE K+S+C H", 0.5, 4))
-          .concat(groove("K+H H K+S H T1 T2 T3 S", 0.5, 8))
-          .concat(groove("K+H H K+S+C H K+H H K+S+C+C -", 0.5, 12))}
-];
-KEYS_LESSONS.forEach(l => l.mode = "keys");
-PADS_LESSONS.forEach(l => l.mode = "pads");
-const ALL_LESSONS = KEYS_LESSONS.concat(PADS_LESSONS);
-const GENRES = ["Electrónica","Techno","House","Hip-hop","Drum and bass","Funk","Rock","Pop",
-  "Ambient","Breakbeat","R&B","Afrobeats","Latin"];
-const GENRE_BY_LESSON = {
-  "keys-1":"Pop","keys-2":"Ambient","keys-3":"Rock","keys-4":"Funk","keys-5":"Pop","keys-6":"R&B",
-  "keys-7":"Latin","keys-8":"Electrónica","keys-9":"Ambient","keys-10":"R&B",
-  "keys-11":"Drum and bass","keys-12":"Electrónica",
-  "pads-1":"Hip-hop","pads-2":"House","pads-3":"House","pads-4":"Funk","pads-5":"Hip-hop",
-  "pads-6":"Techno","pads-7":"Rock","pads-8":"Funk","pads-9":"Breakbeat","pads-10":"Afrobeats",
-  "pads-11":"Latin","pads-12":"Drum and bass"
-};
-const GENRE_STYLE = {
-  "keys-1":"Toque pop: frase clara y cantable.","keys-2":"Toque ambient: movimiento suave, sin prisa.",
-  "keys-3":"Toque rock: saltos con energía.","keys-4":"Toque funk: el ritmo manda sobre la melodía.",
-  "keys-5":"Toque pop: gancho melódico directo.","keys-6":"Toque R&B: acordes cálidos y espaciados.",
-  "keys-7":"Toque latin: entradas con aire entre notas.","keys-8":"Toque electrónica: patrón que gira como un secuenciador.",
-  "keys-9":"Toque ambient: arpegios que flotan.","keys-10":"Toque R&B: melodía con colchón de acordes.",
-  "keys-11":"Toque drum and bass: corcheas rápidas y constantes.","keys-12":"Toque electrónica: arreglo completo de cierre.",
-  "pads-1":"Toque hip-hop: kick y caja con espacio.","pads-2":"Toque house: hat marcando el contratiempo.",
-  "pads-3":"Toque house: cuatro kicks por compás.","pads-4":"Toque funk: kick sincopado entre pulsos.",
-  "pads-5":"Toque hip-hop: clap protagonista.","pads-6":"Toque techno: hat abierto al final del compás.",
-  "pads-7":"Toque rock: fill de toms para cerrar la frase.","pads-8":"Toque funk: notas fantasma entre golpes.",
-  "pads-9":"Toque breakbeat: kick doble que rompe el patrón.","pads-10":"Toque afrobeats: shaker a semicorcheas.",
-  "pads-11":"Toque latin: percusión y clap en capas.","pads-12":"Toque drum and bass: rutina rápida con fill."
-};
-ALL_LESSONS.forEach(l => {
-  l.notes.sort((a,b) => a[0]-b[0]);
-  l.totalBeats = Math.ceil((l.notes[l.notes.length-1][0] + 1) / 4) * 4;
-  l.totalBars = l.totalBeats / 4;
-  l.genre = GENRE_BY_LESSON[l.id];
-  if (GENRE_STYLE[l.id]) l.desc += " " + GENRE_STYLE[l.id];
-});
-const LESSON_BY_ID = {};
-ALL_LESSONS.forEach(l => LESSON_BY_ID[l.id] = l);
-const COURSES = [
-  {id:"curso-finger-drumming", title:"Técnica básica de finger drumming", mode:"pads", level:"Principiante",
-   objective:"Dominar kick, caja, hat y clap con las dos manos hasta que el groove salga solo.",
-   lessonIds:["pads-1","pads-2","pads-3","pads-5","pads-6","pads-8"]},
-  {id:"curso-subdivisiones", title:"Subdivisiones rítmicas", mode:"keys+pads", level:"Principiante a intermedio",
-   objective:"Sentir negras, corcheas, semicorcheas y contratiempos en piano y pads sin perder el pulso.",
-   lessonIds:["keys-4","pads-2","keys-7","pads-4","keys-8","pads-10","keys-11"]},
-  {id:"curso-coordinacion", title:"Coordinación de teclado y dos manos", mode:"keys", level:"Principiante a intermedio",
-   objective:"Mover las dos manos por el teclado con saltos, acordes y frases sin mirar cada tecla.",
-   lessonIds:["keys-1","keys-2","keys-3","keys-6","keys-7","keys-10"]},
-  {id:"curso-patrones", title:"Patrones musicales: escalas y acordes", mode:"keys", level:"Intermedio",
-   objective:"Convertir escalas y acordes en patrones musicales: melodías, arpegios y arreglos completos.",
-   lessonIds:["keys-2","keys-5","keys-6","keys-9","keys-10","keys-12"]},
-  {id:"curso-grooves", title:"Grooves de batería complejos por géneros", mode:"pads", level:"Intermedio a avanzado",
-   objective:"Grooves con capas, ghost notes, kick doble y fills en house, funk, breakbeat, latin y drum and bass.",
-   lessonIds:["pads-3","pads-4","pads-8","pads-9","pads-11","pads-12"]}
-];
+/* Arte original por género: SVG geométrico determinista por semilla (sin assets). */
+function artSeed(str){
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822519); h ^= h >>> 13; return ((h >>> 0) % 1000) / 1000; };
+}
+function genreArtSvg(genre, seedKey, w, h){
+  const art = Logic.GENRE_ART[genre] || {a:"#1b1f27", b:"#35d0a5", motif:"bars"};
+  const rnd = artSeed(seedKey || genre);
+  const gid = "g" + Math.abs((seedKey || genre).split("").reduce((s,c) => s * 31 + c.charCodeAt(0), 7) % 100000);
+  let shapes = "";
+  const col = art.b;
+  if (art.motif === "bars"){
+    for (let i = 0; i < 14; i++){
+      const bh = 14 + rnd() * (h - 26);
+      shapes += '<rect x="' + (8 + i * (w - 16) / 14) + '" y="' + (h - bh) + '" width="' + ((w - 16) / 14 - 4) +
+        '" height="' + bh + '" rx="3" fill="' + col + '" opacity="' + (0.35 + rnd() * 0.6) + '"/>';
+    }
+  } else if (art.motif === "circles"){
+    for (let i = 0; i < 6; i++){
+      shapes += '<circle cx="' + (rnd() * w) + '" cy="' + (rnd() * h) + '" r="' + (10 + rnd() * h * 0.42) +
+        '" fill="none" stroke="' + col + '" stroke-width="' + (2 + rnd() * 4) + '" opacity="' + (0.3 + rnd() * 0.55) + '"/>';
+    }
+  } else if (art.motif === "grid"){
+    for (let x = 0; x < 6; x++) for (let y = 0; y < 4; y++){
+      if (rnd() < 0.45) continue;
+      shapes += '<rect x="' + (6 + x * (w - 12) / 6) + '" y="' + (6 + y * (h - 12) / 4) + '" width="' +
+        ((w - 12) / 6 - 5) + '" height="' + ((h - 12) / 4 - 5) + '" rx="3" fill="' + col +
+        '" opacity="' + (0.25 + rnd() * 0.65) + '"/>';
+    }
+  } else if (art.motif === "blocks"){
+    for (let i = 0; i < 7; i++){
+      const bw = 26 + rnd() * w * 0.3, bh = 10 + rnd() * 16;
+      shapes += '<rect x="' + (rnd() * (w - bw)) + '" y="' + (rnd() * (h - bh)) + '" width="' + bw +
+        '" height="' + bh + '" rx="4" fill="' + col + '" opacity="' + (0.3 + rnd() * 0.6) + '"/>';
+    }
+  } else if (art.motif === "diagonal"){
+    for (let i = -2; i < 8; i++){
+      shapes += '<path d="M' + (i * w / 6) + ' ' + h + ' L' + (i * w / 6 + h * 0.7) + ' 0" stroke="' + col +
+        '" stroke-width="' + (3 + rnd() * 7) + '" opacity="' + (0.28 + rnd() * 0.55) + '"/>';
+    }
+  } else if (art.motif === "dots"){
+    for (let x = 0; x < 8; x++) for (let y = 0; y < 4; y++){
+      shapes += '<circle cx="' + (12 + x * (w - 24) / 7) + '" cy="' + (12 + y * (h - 24) / 3) + '" r="' +
+        (2.5 + rnd() * 5.5) + '" fill="' + col + '" opacity="' + (0.35 + rnd() * 0.6) + '"/>';
+    }
+  } else if (art.motif === "spikes"){
+    let pts = "0," + h;
+    for (let i = 0; i <= 10; i++) pts += " " + (i * w / 10) + "," + (h * (0.25 + rnd() * 0.6));
+    pts += " " + w + "," + h;
+    shapes += '<polygon points="' + pts + '" fill="' + col + '" opacity="0.55"/>';
+  } else { /* wave */
+    for (let k = 0; k < 3; k++){
+      let d = "M0 " + (h * (0.35 + k * 0.22));
+      for (let x = 0; x <= 4; x++){
+        d += " Q" + ((x + 0.5) * w / 4) + " " + (h * (0.1 + rnd() * 0.7)) + " " + ((x + 1) * w / 4) +
+             " " + (h * (0.3 + rnd() * 0.4));
+      }
+      shapes += '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="' + (2.5 + k) +
+        '" opacity="' + (0.75 - k * 0.2) + '"/>';
+    }
+  }
+  return '<svg class="art" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+    '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0" stop-color="' + art.a + '"/><stop offset="1" stop-color="#0c0e11"/></linearGradient></defs>' +
+    '<rect width="' + w + '" height="' + h + '" fill="url(#' + gid + ')"/>' + shapes + "</svg>";
+}
+function instrumentArtSvg(mode){
+  if (mode === "keys"){
+    let keys = "";
+    for (let i = 0; i < 14; i++){
+      keys += '<rect x="' + (i * 40 + 2) + '" y="62" width="36" height="88" rx="4" fill="' +
+        (i === 6 ? "#35d0a5" : "#eef1ef") + '"/>';
+    }
+    [0,1,3,4,5,7,8,10,11,12].forEach(i => {
+      keys += '<rect x="' + ((i + 1) * 40 - 11) + '" y="62" width="22" height="54" rx="4" fill="#171a1e"/>';
+    });
+    let notes = "";
+    [[2,18,"#e8ecea"],[5,34,"#35d0a5"],[8,10,"#ff9f43"],[11,28,"#a78bfa"]].forEach(([lane,y,c]) => {
+      notes += '<rect x="' + (lane * 40 + 4) + '" y="' + y + '" width="32" height="17" rx="6" fill="' + c + '"/>';
+    });
+    return '<svg viewBox="0 0 560 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      '<rect width="560" height="150" fill="#0e1418"/>' + notes +
+      '<rect y="59" width="560" height="3" fill="#35d0a5"/>' + keys + "</svg>";
+  }
+  let pads = "";
+  const cols = ["#8d96a1","#f28bb4","#a78bfa","#ff9f43","#a78bfa","#a78bfa","#7be3c3","#f28bb4",
+                "#e8ecea","#ffd166","#35d0a5","#ff9f43","#e8ecea","#ffd166","#35d0a5","#ff9f43"];
+  for (let i = 0; i < 16; i++){
+    const x = 150 + (i % 4) * 68, y = 8 + Math.floor(i / 4) * 35;
+    const on = i === 12 || i === 13 || i === 6;
+    pads += '<rect x="' + x + '" y="' + y + '" width="60" height="29" rx="7" fill="' +
+      (on ? cols[i] : "#1e242e") + '" stroke="' + cols[i] + '" stroke-width="1.6"/>' +
+      '<circle cx="' + (x + 30) + '" cy="' + (y + 14.5) + '" r="4.5" fill="' + (on ? "#101214" : cols[i]) + '"/>';
+  }
+  return '<svg viewBox="0 0 560 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+    '<rect width="560" height="150" fill="#141017"/>' + pads + "</svg>";
+}
 
 /* ---------- Progreso en localStorage ---------- */
 const STORE_KEY = "ritmia.v1.progress";
@@ -830,6 +1010,8 @@ function renderProgressPill(){
   $("levelText").textContent = levelFromXp(progress.xp);
   $("xpText").textContent = progress.xp;
   $("starsText").textContent = "★ " + totalStars() + "/" + (ALL_LESSONS.length * 3);
+  const streakNow = Logic.streak(progress.days || {}, progress.dailyGoalMin || 5, Logic.dateKey(new Date()));
+  $("streakPill").textContent = "Racha " + streakNow + (streakNow === 1 ? " día" : " días");
 }
 
 /* ---------- Audio sintetizado (WebAudio, sin samples) ---------- */
@@ -974,7 +1156,8 @@ const game = {
   lastReview: null,
   feedback: "", feedbackColor: "#f2f4f3", feedbackAt: 0,
   active: new Map(),  /* value -> {until,color} destello de tecla/pad */
-  floaters: []        /* textos flotantes en el canvas */
+  floaters: [],       /* textos flotantes en el canvas */
+  particles: []       /* chispas al acertar */
 };
 function practiceBpmFor(lesson){
   const saved = progress.practiceBpm[lesson.id];
@@ -1054,7 +1237,7 @@ function resetRun(){
   game.score = 0; game.combo = 0; game.maxCombo = 0; game.earned = 0;
   game.counts = {perfect:0, early:0, late:0, miss:0, wrong:0};
   game.wrongPresses = [];
-  game.floaters = []; game.pausedTotal = 0; game.pausedFrom = null;
+  game.floaters = []; game.particles = []; game.pausedTotal = 0; game.pausedFrom = null;
   game.nextSubdiv = -game.countdownBeats * (progress.metroSubdiv || 1);
   $("progressFill").style.width = "0%";
   updateHud();
@@ -1208,6 +1391,18 @@ function finishRun(manual){
   $("resultsStars").innerHTML = [1,2,3].map(i =>
     '<span class="' + (i <= stars ? "" : "off") + '">★</span>').join("");
   $("resultsStars").setAttribute("aria-label", stars + " de 3 estrellas");
+  const grade = Logic.gradeFor(accuracy);
+  $("gradeLetter").textContent = grade.grade;
+  $("gradeLabel").textContent = grade.label;
+  $("gradeText").textContent = "Nota " + grade.grade + " (" + grade.label + ") con " +
+    Math.round(accuracy) + " % de precisión" +
+    (grade.grade === "S" ? ". Nivel de escenario." :
+     grade.grade === "A" ? ". La S pide 95 % o más." :
+     grade.grade === "B" ? ". La A pide 85 % o más." : ". Practica la sección floja y sube a B con 70 %.");
+  const ring = $("gradeRingFg");
+  ring.style.stroke = grade.grade === "S" ? "#ffd166" : grade.grade === "A" ? "#35d0a5" :
+    grade.grade === "B" ? "#4cc9f0" : "#ff9f43";
+  ring.style.strokeDashoffset = String(314.2 * (1 - clamp(accuracy, 0, 100) / 100));
   $("resScore").textContent = game.score;
   $("resAccuracy").textContent = Math.round(accuracy) + " %";
   $("resCombo").textContent = "×" + game.maxCombo;
@@ -1253,6 +1448,12 @@ function awardHit(note, deltaMs, label, color){
   flashActive(note.value, color, 320);
   game.floaters.push({value: note.value,
     text: result === "perfect" ? "¡A tiempo!" : label, color, at: performance.now()});
+  const tgt = targetFor(note.value);
+  for (let i = 0; i < (result === "perfect" ? 16 : 8); i++){
+    const ang = Math.random() * Math.PI * 2, sp = 40 + Math.random() * 130;
+    game.particles.push({x: tgt.x, y: tgt.y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 70,
+      color, at: performance.now(), life: 480 + Math.random() * 320});
+  }
   setFeedback(label + (game.combo >= 8 ? " · Combo ×" + game.combo : ""), color);
   updateHud();
 }
@@ -1488,28 +1689,45 @@ function drawGame(){
   const now = performance.now();
   const pos = ["countdown","playing","preview","paused"].includes(game.state) ? songPos() : -999;
   const lead = leadSeconds();
-  c.fillStyle = "#0b0d0f"; c.fillRect(0, 0, W, H);
+  const accent = window.__themeAccent || "#35d0a5";
+  /* Fondo con profundidad */
+  const bgGrad = c.createLinearGradient(0, 0, 0, H);
+  bgGrad.addColorStop(0, "#0a0c10"); bgGrad.addColorStop(0.65, "#0d1015"); bgGrad.addColorStop(1, "#0a0c0f");
+  c.fillStyle = bgGrad; c.fillRect(0, 0, W, H);
 
   const hitY = game.mode === "keys" ? keysLayout().hitY : padsLayout().gridTop;
 
-  /* Carriles */
-  c.strokeStyle = "rgba(255,255,255,0.055)"; c.lineWidth = 1;
+  /* Carriles con brillo alterno y luz en el destino de la próxima nota */
   if (game.mode === "keys"){
     const {whiteW} = keysLayout();
     WHITE_MIDIS.forEach((m, i) => {
-      if (i % 2 === 0){ c.fillStyle = "rgba(255,255,255,0.022)"; c.fillRect(i * whiteW, 0, whiteW, hitY); }
+      if (i % 2 === 0){ c.fillStyle = "rgba(255,255,255,0.025)"; c.fillRect(i * whiteW, 0, whiteW, hitY); }
+      c.strokeStyle = "rgba(255,255,255,0.05)"; c.lineWidth = 1;
       c.beginPath(); c.moveTo(i * whiteW, 0); c.lineTo(i * whiteW, hitY); c.stroke();
     });
-    /* Do marcado */
     [60, 72].forEach(m => {
-      c.fillStyle = "rgba(53,208,165,0.5)";
+      c.fillStyle = "rgba(53,208,165,0.55)";
       c.font = "700 11px system-ui"; c.textAlign = "center";
       c.fillText(midiNameEs(m), keyCenterX(m), 16);
     });
   } else {
     const {cellW} = padsLayout();
-    for (let i = 0; i <= 4; i++){
+    for (let i = 0; i < 4; i++){
+      if (i % 2 === 0){ c.fillStyle = "rgba(255,255,255,0.025)"; c.fillRect(i * cellW, 0, cellW, hitY); }
+      c.strokeStyle = "rgba(255,255,255,0.05)"; c.lineWidth = 1;
       c.beginPath(); c.moveTo(i * cellW, 0); c.lineTo(i * cellW, hitY); c.stroke();
+    }
+  }
+  /* Resplandor del carril de la siguiente nota */
+  if (game.lesson && pos > -900 && game.state === "playing"){
+    const next = game.notes.find(n => !n.judged && n.time >= pos - 0.05);
+    if (next){
+      const t = targetFor(next.value);
+      const laneGrad = c.createLinearGradient(0, 0, 0, hitY);
+      laneGrad.addColorStop(0, "rgba(53,208,165,0)");
+      laneGrad.addColorStop(1, "rgba(53,208,165,0.13)");
+      c.fillStyle = laneGrad;
+      c.fillRect(t.x - t.w * 0.75, 0, t.w * 1.5, hitY);
     }
   }
 
@@ -1522,18 +1740,42 @@ function drawGame(){
       if (dt < 0 || dt > lead) continue;
       const y = hitY - (dt / lead) * hitY;
       const isBar = ((b % 4) + 4) % 4 === 0;
-      c.strokeStyle = isBar ? "rgba(53,208,165,0.28)" : "rgba(255,255,255,0.07)";
+      c.strokeStyle = isBar ? "rgba(53,208,165,0.30)" : "rgba(255,255,255,0.07)";
+      c.lineWidth = isBar ? 1.6 : 1;
       c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke();
     }
   }
 
-  /* Línea de llegada (color del tema desbloqueado) */
-  c.fillStyle = window.__themeAccent || "#35d0a5"; c.fillRect(0, hitY - 1.5, W, 3);
+  /* Progreso por compases (segmentos arriba) */
+  if (game.lesson && pos > -900){
+    const totalBars = Math.max(1, Math.round(game.totalBeatsRun / 4));
+    const segW = Math.min(46, (W - 32) / totalBars - 5);
+    const totalW = totalBars * (segW + 5) - 5;
+    const x0 = (W - totalW) / 2;
+    const curBar = clamp(Math.floor(Math.max(0, pos) / secPerBeat() / 4), 0, totalBars - 1);
+    for (let i = 0; i < totalBars; i++){
+      c.fillStyle = i < curBar ? accent : i === curBar ? "rgba(53,208,165,0.55)" : "rgba(255,255,255,0.14)";
+      roundRect(c, x0 + i * (segW + 5), 10, segW, 5, 3); c.fill();
+    }
+    c.font = "700 11px system-ui"; c.textAlign = "center";
+    const barLabel = "Compás " + (curBar + 1) + " de " + totalBars;
+    const labelW = c.measureText(barLabel).width + 16;
+    c.fillStyle = "rgba(8,10,13,0.72)";
+    roundRect(c, W / 2 - labelW / 2, 19, labelW, 17, 8); c.fill();
+    c.fillStyle = "rgba(214,221,230,0.95)";
+    c.fillText(barLabel, W / 2, 31);
+  }
+
+  /* Línea de llegada con brillo */
+  c.save();
+  c.shadowColor = accent; c.shadowBlur = 14;
+  c.fillStyle = accent; c.fillRect(0, hitY - 1.5, W, 3);
+  c.restore();
 
   /* Instrumento: piano o rejilla de pads */
   if (game.mode === "keys") drawPiano(c); else drawPads(c);
 
-  /* Notas cayendo */
+  /* Notas cayendo con estela */
   if (game.lesson && pos > -900){
     for (const note of game.notes){
       const dt = note.time - pos;
@@ -1542,23 +1784,37 @@ function drawGame(){
       const target = targetFor(note.value);
       const p = 1 - dt / lead;
       const y = -26 + p * (target.y + 26);
-      const w = target.w, h = 26;
+      const w = target.w, h = 27;
       let fill;
       if (note.result === "miss") fill = "#ff6b6b";
-      else if (game.mode === "keys") fill = isBlack(note.value) ? "#35d0a5" : "#e8ecea";
+      else if (game.mode === "keys") fill = isBlack(note.value) ? "#35d0a5" : "#eef1ef";
       else fill = PAD_COLORS[PADS[note.value].type] || "#e8ecea";
+      const noteX = clamp(target.x, w/2 + 2, W - w/2 - 2);
       c.save();
       if (note.result === "miss") c.globalAlpha = clamp(1 + dt / 0.35, 0, 1);
-      c.shadowColor = "rgba(0,0,0,0.55)"; c.shadowBlur = 8; c.shadowOffsetY = 3;
+      /* Estela de luz */
+      if (!note.judged && dt > 0){
+        const trail = c.createLinearGradient(0, y - 92, 0, y);
+        trail.addColorStop(0, "rgba(53,208,165,0)");
+        trail.addColorStop(1, fill);
+        c.globalAlpha *= 0.30;
+        c.fillStyle = trail;
+        roundRect(c, noteX - w * 0.30, y - 92, w * 0.60, 92, 8); c.fill();
+        c.globalAlpha = note.result === "miss" ? clamp(1 + dt / 0.35, 0, 1) : 1;
+      }
+      c.shadowColor = dt < 0.35 && !note.judged ? fill : "rgba(0,0,0,0.55)";
+      c.shadowBlur = dt < 0.35 && !note.judged ? 18 : 8;
+      c.shadowOffsetY = 3;
       c.fillStyle = fill;
-      const noteX = clamp(target.x, w/2 + 2, W - w/2 - 2);
-      roundRect(c, noteX - w/2, y - h/2, w, h, 7); c.fill();
+      roundRect(c, noteX - w/2, y - h/2, w, h, 8); c.fill();
       c.shadowBlur = 0; c.shadowOffsetY = 0;
+      c.fillStyle = "rgba(255,255,255,0.35)";
+      roundRect(c, noteX - w/2 + 3, y - h/2 + 3, w - 6, 7, 4); c.fill();
       c.fillStyle = "#101214";
       c.font = "800 " + (w < 44 ? 10 : 12) + "px system-ui";
       c.textAlign = "center"; c.textBaseline = "middle";
       const label = game.mode === "keys" ? midiNameEs(note.value) : PADS[note.value].key;
-      c.fillText(label, noteX, y + 0.5);
+      c.fillText(label, noteX, y + 2);
       c.restore();
       /* Anillo de aviso en el destino cuando la nota está cerca */
       if (!note.judged && dt > 0 && dt < 0.3){
@@ -1571,52 +1827,81 @@ function drawGame(){
     }
   }
 
-  /* Textos flotantes de feedback */
-  game.floaters = game.floaters.filter(f => now - f.at < 750);
-  for (const f of game.floaters){
-    const age = (now - f.at) / 750;
-    const target = targetFor(f.value);
+  /* Partículas al acertar */
+  game.particles = game.particles.filter(pt => now - pt.at < pt.life);
+  for (const pt of game.particles){
+    const age = (now - pt.at) / 1000;
+    const x = pt.x + pt.vx * age, y = pt.y + pt.vy * age + 190 * age * age;
     c.save();
-    c.globalAlpha = 1 - age;
-    c.fillStyle = f.color;
-    c.font = "800 17px system-ui"; c.textAlign = "center";
-    c.fillText(f.text, clamp(target.x, 60, W - 60), Math.max(30, hitY - 26 - age * 44));
+    c.globalAlpha = clamp(1 - (now - pt.at) / pt.life, 0, 1);
+    c.fillStyle = pt.color;
+    c.beginPath(); c.arc(x, y, 3.2, 0, Math.PI * 2); c.fill();
     c.restore();
   }
 
-  /* Combo grande */
-  if (game.combo >= 8 && game.state === "playing"){
-    c.fillStyle = "#ffd166"; c.font = "800 26px system-ui"; c.textAlign = "right";
-    c.fillText("×" + game.combo, W - 16, 36);
+  /* Juicios flotantes con escala */
+  game.floaters = game.floaters.filter(f => now - f.at < 800);
+  for (const f of game.floaters){
+    const age = (now - f.at) / 800;
+    const target = targetFor(f.value);
+    const pop = age < 0.18 ? 0.7 + (age / 0.18) * 0.45 : 1.15 - (age - 0.18) * 0.18;
+    c.save();
+    c.globalAlpha = 1 - age * age;
+    c.fillStyle = f.color;
+    c.font = "900 " + Math.round(19 * pop) + "px system-ui"; c.textAlign = "center";
+    c.shadowColor = "rgba(0,0,0,0.7)"; c.shadowBlur = 8;
+    c.fillText(f.text, clamp(target.x, 70, W - 70), Math.max(44, hitY - 30 - age * 52));
+    c.restore();
+  }
+
+  /* Combo grande con pulso */
+  if (game.combo >= 4 && game.state === "playing"){
+    const pulse = 1 + Math.max(0, 0.16 - ((now % 500) / 500) * 0.16);
+    c.save();
+    c.fillStyle = game.combo >= 20 ? "#ffd166" : "#f2f4f3";
+    c.font = "900 " + Math.round(30 * pulse) + "px system-ui"; c.textAlign = "right";
+    c.shadowColor = "rgba(0,0,0,0.65)"; c.shadowBlur = 10;
+    c.fillText("×" + game.combo, W - 18, 52);
+    c.font = "800 11px system-ui"; c.fillStyle = "rgba(184,191,199,0.9)";
+    c.fillText("COMBO", W - 18, 70);
+    c.restore();
   }
 
   /* Capas de estado */
   c.textAlign = "center";
   if (game.state === "countdown"){
-    const n = Math.ceil(-pos / secPerBeat());
+    const n = clamp(Math.ceil(-pos / secPerBeat()), 1, 4);
+    const frac = 1 - ((-pos / secPerBeat()) - (n - 1));
     c.fillStyle = "rgba(0,0,0,0.45)"; c.fillRect(0, 0, W, hitY);
-    c.fillStyle = "#f2f4f3"; c.font = "800 84px system-ui";
-    c.fillText(String(clamp(n, 1, 4)), W/2, hitY/2 + 30);
+    c.strokeStyle = "rgba(255,255,255,0.16)"; c.lineWidth = 7;
+    c.beginPath(); c.arc(W/2, hitY/2 - 8, 62, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = accent;
+    c.beginPath(); c.arc(W/2, hitY/2 - 8, 62, -Math.PI/2, -Math.PI/2 + frac * Math.PI * 2); c.stroke();
+    c.fillStyle = "#f2f4f3"; c.font = "900 72px system-ui"; c.textBaseline = "middle";
+    c.fillText(String(n), W/2, hitY/2 - 4);
+    c.textBaseline = "alphabetic";
     c.font = "600 17px system-ui"; c.fillStyle = "#b8bfc7";
-    c.fillText(game.previewAfterCountdown ? "Vista previa…" : "Prepárate…", W/2, hitY/2 + 66);
+    c.fillText(game.previewAfterCountdown ? "Vista previa…" : "Prepárate…", W/2, hitY/2 + 92);
   } else if (game.state === "paused"){
     c.fillStyle = "rgba(0,0,0,0.55)"; c.fillRect(0, 0, W, H);
-    c.fillStyle = "#f2f4f3"; c.font = "800 40px system-ui";
+    c.fillStyle = "#f2f4f3"; c.font = "900 42px system-ui";
     c.fillText("Pausa", W/2, H/2);
+    c.font = "600 15px system-ui"; c.fillStyle = "#b8bfc7";
+    c.fillText("Espacio o Seguir para continuar", W/2, H/2 + 34);
   } else if (game.state === "idle"){
-    c.fillStyle = "rgba(0,0,0,0.35)"; c.fillRect(0, 0, W, hitY);
-    c.fillStyle = "#f2f4f3"; c.font = "700 20px system-ui";
+    c.fillStyle = "rgba(0,0,0,0.32)"; c.fillRect(0, 0, W, hitY);
+    c.fillStyle = "#f2f4f3"; c.font = "800 21px system-ui";
     c.fillText(game.mode === "keys" ? "Toca el piano libremente o pulsa Empezar" : "Golpea los pads libremente o pulsa Empezar", W/2, hitY/2 - 6);
     c.font = "500 15px system-ui"; c.fillStyle = "#b8bfc7";
-    c.fillText("Las notas caerán hacia su tecla o pad. Verde = a tiempo.", W/2, hitY/2 + 24);
+    c.fillText("Las notas caerán hacia su tecla o pad. Verde = a tiempo.", W/2, hitY/2 + 26);
   } else if (game.waiting && game.state === "playing"){
-    c.fillStyle = "rgba(0,0,0,0.35)"; c.fillRect(0, 0, W, 64);
-    c.fillStyle = "#ff9f43"; c.font = "800 19px system-ui"; c.textAlign = "center";
+    c.fillStyle = "rgba(0,0,0,0.42)"; c.fillRect(0, 0, W, 66);
+    c.fillStyle = "#ff9f43"; c.font = "900 20px system-ui"; c.textAlign = "center";
     const wanted = game.waitTracker ? game.waitTracker.waitingFor.map(valueLabel).join(" + ") : "";
-    c.fillText("Wait Mode: toca " + wanted, W/2, 40);
+    c.fillText("Wait Mode: toca " + wanted, W/2, 42);
   } else if (game.state === "preview"){
-    c.fillStyle = "#ff9f43"; c.font = "800 14px system-ui"; c.textAlign = "left";
-    c.fillText("VISTA PREVIA", 14, 24);
+    c.fillStyle = "#ff9f43"; c.font = "900 14px system-ui"; c.textAlign = "left";
+    c.fillText("VISTA PREVIA", 14, 26);
   }
 }
 function activeColor(value){
@@ -1630,8 +1915,10 @@ function drawPiano(c){
   WHITE_MIDIS.forEach((midi, i) => {
     const x = i * whiteW;
     const active = activeColor(midi);
-    c.fillStyle = active || "#eef1ef";
-    c.fillRect(x + 1, hitY, whiteW - 2, pianoH);
+    const wg = c.createLinearGradient(0, hitY, 0, viewH);
+    wg.addColorStop(0, active || "#f6f8f6"); wg.addColorStop(1, active || "#d7dcd8");
+    c.fillStyle = wg;
+    roundRect(c, x + 1, hitY, whiteW - 2, pianoH, 5); c.fill();
     c.fillStyle = active ? "#101214" : "#5a636d";
     c.font = "700 11px system-ui"; c.textAlign = "center";
     if (PIANO_KEY_LABEL[midi]) c.fillText(PIANO_KEY_LABEL[midi], x + whiteW/2, viewH - 22);
@@ -1657,8 +1944,13 @@ function drawPads(c){
   PADS.forEach((pad, i) => {
     const x = (i % 4) * cellW, y = gridTop + Math.floor(i / 4) * cellH;
     const active = activeColor(i);
-    c.fillStyle = active || "#1e2227";
-    roundRect(c, x + 5, y + 5, cellW - 10, cellH - 10, 12); c.fill();
+    const pg = c.createLinearGradient(0, y, 0, y + cellH);
+    pg.addColorStop(0, active || "#262c36"); pg.addColorStop(1, active || "#1a1f27");
+    c.save();
+    if (active){ c.shadowColor = active; c.shadowBlur = 18; }
+    c.fillStyle = pg;
+    roundRect(c, x + 5, y + 5, cellW - 10, cellH - 10, 13); c.fill();
+    c.restore();
     c.strokeStyle = active ? active : "#333a42"; c.lineWidth = active ? 2.5 : 1.2; c.stroke();
     c.fillStyle = active ? "#101214" : PAD_COLORS[pad.type];
     c.beginPath(); c.arc(x + cellW/2, y + cellH/2 - 12, 7, 0, Math.PI * 2); c.fill();
@@ -1676,33 +1968,43 @@ function frame(){
   requestAnimationFrame(frame);
 }
 
-/* Ilustración de portada: mismo lenguaje visual que el juego */
-function drawHero(){
-  const hc = $("heroCanvas"); if (!hc) return;
-  const c = hc.getContext("2d"), W = hc.width, H = hc.height;
-  c.fillStyle = "#0b0d0f"; c.fillRect(0, 0, W, H);
-  const lanes = 8, laneW = W / lanes, hitY = H - 74;
-  c.strokeStyle = "rgba(255,255,255,0.06)";
-  for (let i = 0; i <= lanes; i++){ c.beginPath(); c.moveTo(i*laneW, 0); c.lineTo(i*laneW, hitY); c.stroke(); }
-  const blocks = [[1,0.18,"#e8ecea","Mi"],[3,0.42,"#35d0a5","Sol#"],[4,0.66,"#e8ecea","La"],
-                  [2,0.85,"#ff9f43","Fa"],[6,0.3,"#a78bfa","Do"],[5,0.55,"#e8ecea","Si"],[0,0.72,"#35d0a5","Do#"]];
-  blocks.forEach(([lane, p, color, label]) => {
-    const x = lane * laneW + 6, y = p * hitY;
-    c.fillStyle = color; roundRect(c, x, y, laneW - 12, 30, 8); c.fill();
-    c.fillStyle = "#101214"; c.font = "800 13px system-ui"; c.textAlign = "center"; c.textBaseline = "middle";
-    c.fillText(label, lane * laneW + laneW/2, y + 16);
+/* Portada v2: franja de géneros con arte original + arte de instrumentos */
+function renderGenreStrip(){
+  const strip = $("genreStrip");
+  strip.innerHTML = "";
+  GENRES.forEach(genre => {
+    const count = ALL_LESSONS.filter(l => l.genre === genre).length;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "genre-card";
+    btn.innerHTML = genreArtSvg(genre, "genre-" + genre, 320, 180) +
+      '<span class="gc-txt"><span class="gc-name">' + genre + '</span>' +
+      '<span class="gc-meta">' + count + (count === 1 ? " lección" : " lecciones") + "</span></span>";
+    btn.setAttribute("aria-label", "Ver lecciones de " + genre);
+    btn.addEventListener("click", () => {
+      filterState.view = "library"; filterState.genre = genre; filterState.mode = "all";
+      filterState.difficulty = "all"; filterState.query = "";
+      $("genreFilter").value = genre; $("modeFilter").value = "all";
+      $("diffFilter").value = "all"; $("searchInput").value = "";
+      $("viewRouteBtn").setAttribute("aria-pressed", "false");
+      $("viewLibraryBtn").setAttribute("aria-pressed", "true");
+      renderLessonList();
+      $("jugar").scrollIntoView();
+      setFeedback("Biblioteca filtrada por " + genre + ": " + count + " lecciones. Elige una y a tocar.", "#35d0a5");
+    });
+    strip.appendChild(btn);
   });
-  c.fillStyle = "#35d0a5"; c.fillRect(0, hitY - 1.5, W, 3);
-  for (let i = 0; i < lanes; i++){
-    c.fillStyle = i === 2 ? "#35d0a5" : "#eef1ef";
-    c.fillRect(i * laneW + 1, hitY, laneW - 2, 74);
-  }
-  [0,1,3,4,5].forEach(i => {
-    c.fillStyle = "#171a1e";
-    roundRect(c, (i+1) * laneW - 13, hitY, 26, 46, 4); c.fill();
+  document.querySelectorAll("[data-art]").forEach(el => {
+    el.innerHTML = instrumentArtSvg(el.dataset.art);
+  });
+  document.querySelectorAll("[data-goto-mode]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      setMode(btn.dataset.gotoMode);
+      $("jugar").scrollIntoView();
+    });
   });
 }
-drawHero();
+renderGenreStrip();
 </script>
 <script>
 "use strict";
@@ -1710,16 +2012,17 @@ drawHero();
 function starHtml(stars){
   return [1,2,3].map(i => '<span class="' + (i <= stars ? "" : "off") + '">★</span>').join("");
 }
-const filterState = {view:"route", genre:"all", mode:game.mode, difficulty:"all"};
+const filterState = {view:"route", genre:"all", mode:game.mode, difficulty:"all", query:""};
 function renderLessonList(){
   const list = Logic.filterLessons(ALL_LESSONS, filterState);
   const box = $("lessonList");
   box.innerHTML = "";
   $("filterCount").textContent = list.length + (list.length === 1 ? " lección" : " lecciones") +
-    (filterState.view === "route" ? " en la ruta " + (game.mode === "keys" ? "Keys" : "Pads") + " por niveles."
+    (filterState.query ? ' para «' + filterState.query + '»' :
+     filterState.view === "route" ? " en la ruta " + (game.mode === "keys" ? "Keys" : "Pads") + " por niveles."
                                   : " en la biblioteca.");
   if (!list.length){
-    box.innerHTML = "<p class=\"mapping-help\">Ninguna lección con esos filtros. Prueba otro género o dificultad.</p>";
+    box.innerHTML = "<p class=\"mapping-help\">Ninguna lección con esos filtros. Prueba otro género, dificultad o búsqueda.</p>";
     return;
   }
   list.forEach((lesson) => {
@@ -1732,11 +2035,16 @@ function renderLessonList(){
     btn.type = "button";
     btn.className = "lesson-btn";
     btn.setAttribute("aria-current", game.lesson && lesson.id === game.lesson.id ? "true" : "false");
-    btn.innerHTML = '<span class="lt">' + (lesson.mode === "keys" ? "Keys" : "Pads") + " " + num + ". " +
-      lesson.title + '<span class="genre-chip">' + lesson.genre + "</span></span>" +
-      '<span class="lm"><span>' + lesson.bpm + ' BPM · Nivel ' + lesson.diff +
-      " · pasos " + stepsDone + '/4</span>' +
-      '<span class="stars">' + starHtml(saved.stars || 0) + "</span></span>";
+    btn.setAttribute("aria-label", (lesson.mode === "keys" ? "Keys" : "Pads") + " " + num + ": " +
+      lesson.title + ", " + lesson.genre + ", " + lesson.bpm + " BPM, nivel " + lesson.diff);
+    const dots = '<span class="diff-dots">' + "●".repeat(lesson.diff) +
+      '<span class="off">' + "●".repeat(5 - lesson.diff) + "</span></span>";
+    btn.innerHTML = '<span class="lesson-art">' + genreArtSvg(lesson.genre, lesson.id, 160, 160) + "</span>" +
+      '<span class="lesson-txt"><span class="lt">' + num + ". " + lesson.title + "</span>" +
+      '<span class="lm"><span>' + (lesson.mode === "keys" ? "Keys" : "Pads") + " · " + lesson.genre +
+      " · " + lesson.bpm + " BPM</span>" + dots + "</span>" +
+      '<span class="lm"><span>pasos ' + stepsDone + '/4</span>' +
+      '<span class="stars">' + starHtml(saved.stars || 0) + "</span></span></span>";
     btn.addEventListener("click", () => selectLesson(lesson.id, true));
     box.appendChild(btn);
   });
@@ -1779,6 +2087,10 @@ function renderLessonInfo(){
   const idx = (l.mode === "keys" ? KEYS_LESSONS : PADS_LESSONS).indexOf(l);
   $("lessonTitle").innerHTML = (l.mode === "keys" ? "Keys" : "Pads") + " " + (idx + 1) + " — " + l.title +
     '<span class="genre-chip">' + l.genre + "</span>";
+  const banner = $("lessonBanner");
+  const oldArt = banner.querySelector("svg.art");
+  if (oldArt) oldArt.remove();
+  banner.insertAdjacentHTML("afterbegin", genreArtSvg(l.genre, "banner-" + l.id, 900, 200));
   const notes = stepSourceNotes();
   const bpm = game.playMode === "practica" ? practiceBpmFor(l) : l.bpm;
   const secs = Math.round(stepTotalBars() * 4 * 60 / bpm);
@@ -1879,6 +2191,10 @@ function selectLesson(id, announce){
   if (!lesson) return;
   game.lesson = lesson;
   game.mode = lesson.mode;
+  if (typeof filterState !== "undefined" && filterState.view === "route"){
+    filterState.mode = lesson.mode;
+    $("modeFilter").value = lesson.mode;
+  }
   game.step = progress.stepByLesson[id] || firstIncompleteStep(id);
   progress.mode = game.mode; progress.lessonId = id; saveProgress();
   $("modeKeysBtn").setAttribute("aria-selected", game.mode === "keys" ? "true" : "false");
@@ -1955,7 +2271,7 @@ $("metroSubdiv").addEventListener("change", (e) => {
 /* Filtros de biblioteca / ruta */
 (function initFilters(){
   const genreSelect = $("genreFilter");
-  genreSelect.innerHTML = "<option value=\"all\">Todos los géneros</option>" +
+  genreSelect.innerHTML = "<option value=\"all\">Todos</option>" +
     GENRES.map(g => "<option value=\"" + g + "\">" + g + "</option>").join("");
   genreSelect.addEventListener("change", () => {
     filterState.genre = genreSelect.value; renderLessonList();
@@ -1966,8 +2282,18 @@ $("metroSubdiv").addEventListener("change", (e) => {
   $("diffFilter").addEventListener("change", (e) => {
     filterState.difficulty = e.target.value; renderLessonList();
   });
+  $("searchInput").addEventListener("input", (e) => {
+    filterState.query = e.target.value.trim();
+    if (filterState.query && filterState.view === "route"){
+      filterState.view = "library"; filterState.mode = "all"; $("modeFilter").value = "all";
+      $("viewRouteBtn").setAttribute("aria-pressed", "false");
+      $("viewLibraryBtn").setAttribute("aria-pressed", "true");
+    }
+    renderLessonList();
+  });
   $("viewRouteBtn").addEventListener("click", () => {
     filterState.view = "route"; filterState.genre = "all"; filterState.difficulty = "all";
+    filterState.query = ""; $("searchInput").value = "";
     filterState.mode = game.mode;
     genreSelect.value = "all"; $("diffFilter").value = "all"; $("modeFilter").value = game.mode;
     $("viewRouteBtn").setAttribute("aria-pressed", "true");
@@ -2221,7 +2547,7 @@ requestAnimationFrame(frame);
 
 /* Gancho de comprobación automática (no afecta al juego) */
 window.__ritmia = {game, lessons: ALL_LESSONS, courses: COURSES, genres: GENRES,
-  pressValue, startRun, selectLesson, selectStep, setPlayMode, practiceSection,
+  pressValue, startRun, finishRun, selectLesson, selectStep, setPlayMode, practiceSection,
   setMode, songPos, progress: () => progress, padForMidi, Logic};
 </script>
 
@@ -2244,10 +2570,14 @@ function renderCourses(){
     const nextId = Logic.nextRecommendedLesson(course, progress.lessons);
     const card = document.createElement("article");
     card.className = "course-card";
+    const firstLesson = LESSON_BY_ID[course.lessonIds[0]];
     card.innerHTML =
+      '<div class="course-art">' + genreArtSvg(firstLesson.genre, "course-" + course.id, 560, 200) +
+      '<span class="course-mode">' + (course.mode === "keys" ? "Keys" : course.mode === "pads" ? "Pads" : "Keys + Pads") +
+      '</span></div><div class="course-body">' +
       "<h3>" + course.title + "</h3>" +
       "<p>" + course.objective + "</p>" +
-      "<p class=\"course-meta\">Nivel: " + course.level + " · " + course.lessonIds.length +
+      "<p class=\"course-meta\">Nivel " + course.level + " · " + course.lessonIds.length +
       " lecciones · ≈" + Logic.estimatedCourseMinutes(course, LESSON_BY_ID) +
       " min (3 pasadas por lección)</p>" +
       "<div class=\"progress-track\" aria-hidden=\"true\"><div class=\"progress-fill\" style=\"width:" +
@@ -2259,7 +2589,7 @@ function renderCourses(){
       "<button class=\"btn small\" type=\"button\" data-continue=\"" + course.id + "\">" +
       (cp.complete ? "Repasar curso" : cp.done ? "Continuar curso" : "Empezar curso") + "</button>" +
       "<button class=\"btn secondary small\" type=\"button\" data-detail=\"" + course.id + "\">Ver secuencia</button>" +
-      "</div>";
+      "</div></div>";
     grid.appendChild(card);
   });
   grid.querySelectorAll("[data-continue]").forEach(btn => {

@@ -1,6 +1,6 @@
 [package]
 name = "ritmia"
-version = "1.0.0"
+version = "2.0.0"
 edition = "2021"
 description = "Ritmia: aprende piano (Keys) y finger drumming (Pads) tocando de verdad con MIDI, teclado o ratón."
 license = "MIT"

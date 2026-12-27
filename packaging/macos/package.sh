@@ -5,9 +5,9 @@
 #   bash packaging/macos/package.sh arm64 <ruta-al-binario> [version] [carpeta-salida]
 #
 # Ejemplo CI:
-#   bash packaging/macos/package.sh arm64 target/aarch64-apple-darwin/release/ritmia 1.0.0 dist
+#   bash packaging/macos/package.sh arm64 target/aarch64-apple-darwin/release/ritmia 2.0.0 dist
 #
-# Salida: dist/Ritmia-Mac-AppleSilicon.dmg  (arm64, unico Mac de v1;
+# Salida: dist/Ritmia-Mac-AppleSilicon.dmg  (arm64, unico Mac;
 # Mac Intel esta excluido por orden del usuario y aqui se rechaza)
 #
 # Icono: usa packaging/generated/icon.icns si existe (lo genera antes
@@ -21,13 +21,13 @@ set -euo pipefail
 
 ARCH="${1:-}"
 BINARY="${2:-}"
-VERSION="${3:-1.0.0}"
+VERSION="${3:-2.0.0}"
 OUT_DIR="${4:-dist}"
 
 case "$ARCH" in
   arm64)  DMG_NAME="Ritmia-Mac-AppleSilicon.dmg"; LIPO_ARCH="arm64" ;;
   *)
-    echo "ERROR: arquitectura no valida: '${ARCH}' (v1 solo Mac Apple Silicon: arm64; Intel excluido)" >&2
+    echo "ERROR: arquitectura no valida: '${ARCH}' (solo Mac Apple Silicon: arm64; Intel excluido)" >&2
     exit 2
     ;;
 esac

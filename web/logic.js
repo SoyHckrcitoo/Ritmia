@@ -256,6 +256,8 @@
       if (filters.mode && filters.mode !== "all" && l.mode !== filters.mode) return false;
       if (filters.difficulty && filters.difficulty !== "all" && l.diff !== Number(filters.difficulty)) return false;
       return true;
+    }).filter(function (l) {
+      return !filters.query || searchLessons([l], filters.query).length === 1;
     });
   }
 
@@ -277,6 +279,350 @@
              next: next ? { name: next.name, days: next.days, minutes: next.minutes } : null };
   }
 
+  /* ============ v2: nota, buscador y catálogo completo (24 Keys + 24 Pads) ============ */
+  function gradeFor(accuracyPct) {
+    var a = isFinite(accuracyPct) ? accuracyPct : 0;
+    if (a >= 95) return { grade: "S", label: "Impecable", min: 95 };
+    if (a >= 85) return { grade: "A", label: "Muy bien", min: 85 };
+    if (a >= 70) return { grade: "B", label: "Bien encaminado", min: 70 };
+    return { grade: "C", label: "A practicar", min: 0 };
+  }
+  function normalizeText(s) {
+    return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  }
+  function searchLessons(lessons, query) {
+    var q = normalizeText(query).trim();
+    if (!q) return lessons.slice();
+    return lessons.filter(function (l) {
+      var hay = normalizeText(l.title + " " + l.genre + " " +
+        (l.mode === "keys" ? "keys piano" : "pads finger drumming") + " nivel " + l.diff);
+      return q.split(/\s+/).every(function (w) { return hay.indexOf(w) !== -1; });
+    });
+  }
+
+  /* --- Construcción de patrones originales --- */
+  var NOTE_NAMES_C = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+  function nameToMidiC(name) {
+    var m = /^([A-G]#?)(\d)$/.exec(name);
+    return 12 * (parseInt(m[2], 10) + 1) + NOTE_NAMES_C.indexOf(m[1]);
+  }
+  function lineC(str, step, start) {
+    step = step || 1; start = start || 0;
+    var out = [];
+    str.trim().split(/\s+/).forEach(function (tok, i) {
+      if (tok === "-" || tok === ".") return;
+      tok.split("+").forEach(function (n) { out.push([start + i * step, nameToMidiC(n)]); });
+    });
+    return out;
+  }
+  var PAD_ALIAS_C = {K:12,S:13,H:14,C:15,O:6,k:8,s:9,h:10,c:11,T1:2,T2:4,T3:5,SH:0,PE:1,P2:7};
+  function grooveC(str, step, start) {
+    step = step || 0.5; start = start || 0;
+    var out = [];
+    str.trim().split(/\s+/).forEach(function (tok, i) {
+      if (tok === "-" || tok === ".") return;
+      tok.split("+").forEach(function (a) { out.push([start + i * step, PAD_ALIAS_C[a]]); });
+    });
+    return out;
+  }
+  function repC(notes, times, beatsPerRep) {
+    var out = [];
+    for (var r = 0; r < times; r++) notes.forEach(function (n) {
+      out.push([n[0] + r * beatsPerRep, n[1]]);
+    });
+    return out;
+  }
+  function clampMidi(m) { while (m < 60) m += 12; while (m > 83) m -= 12; return m; }
+
+  /* Keys generadas: motivo de 1 compás (8 corcheas, grado o null) que se
+     transforma por compás sobre una progresión de raíces. Patrones propios. */
+  function keysFromMotif(spec) {
+    var scale = spec.scale, notes = [];
+    var barShift = [0, 1, -1, 0];
+    for (var bar = 0; bar < 4; bar++) {
+      var root = spec.root + spec.prog[bar];
+      spec.motif.forEach(function (deg, slot) {
+        if (deg === null || deg === undefined) return;
+        var d = deg + (bar === 3 && slot >= 6 ? -deg : barShift[bar]);
+        if (bar === 3 && slot >= 6) d = 0;
+        var midi = root + scale[((d % scale.length) + scale.length) % scale.length] +
+          12 * Math.floor(d / scale.length);
+        notes.push([bar * 4 + slot * 0.5, clampMidi(midi)]);
+        if (spec.harmony && slot === 0) {
+          notes.push([bar * 4, clampMidi(root + scale[2])]);
+        }
+      });
+    }
+    if (spec.finale) {
+      notes.push([16, clampMidi(spec.root)], [16, clampMidi(spec.root + scale[2])],
+                 [16, clampMidi(spec.root + scale[4 % scale.length] + (scale.length > 4 ? 0 : 12))]);
+    }
+    return notes;
+  }
+  var PENT_MAJ = [0, 2, 4, 7, 9], PENT_MIN = [0, 3, 5, 7, 10], MAJ = [0, 2, 4, 5, 7, 9, 11];
+  var KEYS_EXTRA = [
+    {id:"keys-13", title:"Acordes con color", genre:"R&B", bpm:84, diff:3, root:60, scale:PENT_MAJ,
+     prog:[0,5,7,5], motif:[0,null,2,null,4,null,3,2], harmony:true, finale:true,
+     desc:"Melodía espaciada sobre acordes cálidos: deja respirar cada nota y entra justo en el pulso."},
+    {id:"keys-14", title:"Frase de neón", genre:"Electrónica", bpm:112, diff:4, root:62, scale:PENT_MIN,
+     prog:[0,0,3,5], motif:[0,2,3,2,4,3,2,1], harmony:false, finale:true,
+     desc:"Patrón de secuenciador que gira sin parar. Precisión de máquina, dedos relajados."},
+    {id:"keys-15", title:"Bajo y melodía", genre:"Funk", bpm:98, diff:4, root:60, scale:PENT_MIN,
+     prog:[0,0,5,3], motif:[0,null,0,3,null,4,3,null], harmony:true, finale:false,
+     desc:"El pulso grave marca el suelo y la melodía responde entre huecos. Todo es ritmo."},
+    {id:"keys-16", title:"Ola suave", genre:"Ambient", bpm:72, diff:2, root:64, scale:PENT_MAJ,
+     prog:[0,-4,5,0], motif:[4,null,3,null,2,null,1,null], harmony:true, finale:true,
+     desc:"Notas largas que bajan como una ola. Ideal para calentar y escuchar el metrónomo."},
+    {id:"keys-17", title:"Gancho de estadio", genre:"Rock", bpm:104, diff:3, root:62, scale:PENT_MAJ,
+     prog:[0,7,5,7], motif:[2,null,2,4,null,4,3,2], harmony:true, finale:true,
+     desc:"Un riff pensado para corearse: repetición con energía y cierre en alto."},
+    {id:"keys-18", title:"Clave en teclas", genre:"Latin", bpm:100, diff:4, root:60, scale:MAJ,
+     prog:[0,5,7,5], motif:[0,null,2,0,null,3,2,null], harmony:false, finale:true,
+     desc:"Entradas desplazadas al estilo clave: el hueco antes de la nota es parte del patrón."},
+    {id:"keys-19", title:"Corcheas de cristal", genre:"Pop", bpm:96, diff:3, root:64, scale:PENT_MAJ,
+     prog:[0,5,7,5], motif:[4,3,2,3,4,null,3,2], harmony:false, finale:true,
+     desc:"Arpegio luminoso de estribillo pop, corchea a corchea sin tropezar."},
+    {id:"keys-20", title:"Ruta nocturna", genre:"Techno", bpm:118, diff:4, root:60, scale:PENT_MIN,
+     prog:[0,0,0,3], motif:[0,0,2,0,3,2,0,1], harmony:false, finale:false,
+     desc:"Hipnosis de club: el mismo motivo insiste y tu trabajo es no moverte ni un milisegundo."},
+    {id:"keys-21", title:"Salto y respuesta", genre:"Hip-hop", bpm:90, diff:3, root:62, scale:PENT_MIN,
+     prog:[0,3,5,3], motif:[0,null,4,null,3,null,2,1], harmony:true, finale:true,
+     desc:"Frase corta con salto grande y respuesta baja, como un sample de piano en bucle."},
+    {id:"keys-22", title:"Marea afrobeats", genre:"Afrobeats", bpm:102, diff:4, root:64, scale:PENT_MAJ,
+     prog:[0,5,0,7], motif:[2,null,3,4,null,3,2,3], harmony:false, finale:true,
+     desc:"Melodía que se balancea sobre el pulso, siempre un poco por delante sin adelantarse."},
+    {id:"keys-23", title:"Persecución", genre:"Drum and bass", bpm:124, diff:5, root:62, scale:PENT_MIN,
+     prog:[0,3,5,7], motif:[0,2,3,4,5,4,3,2], harmony:false, finale:true,
+     desc:"Corcheas rápidas en subida constante. Si dudas, baja el BPM en Práctica y usa Auto BPM."},
+    {id:"keys-24", title:"Cierre de gira", genre:"Pop", bpm:116, diff:5, root:60, scale:MAJ,
+     prog:[0,7,5,7], motif:[4,2,4,6,7,6,4,2], harmony:true, finale:true,
+     desc:"El arreglo final de Keys: melodía, armonía y cierre con acorde completo."}
+  ];
+
+  /* Pads generadas: patrones de 16 semicorcheas por instrumento, 4 compases
+     con variación de cierre. K kick, S caja, H hat, O hat abierto, C clap,
+     k/s/h/c segundas capas, T/M/L toms, P percusión, R shaker. */
+  var PAD_CHAR = {K:12,S:13,H:14,O:6,C:15,k:8,s:9,h:10,c:11,T:2,M:4,L:5,P:1,p:7,R:0};
+  function padsFromPattern(spec) {
+    var notes = [];
+    for (var bar = 0; bar < 4; bar++) {
+      Object.keys(spec.pattern).forEach(function (ch) {
+        var row = spec.pattern[ch];
+        var dense = row.split("x").length - 1 > 12;
+        for (var step = 0; step < 16; step++) {
+          if (row[step] !== "x") continue;
+          /* Construcción por capas: las secundarias entran en el compás 2
+             y las filas a semicorcheas van a corcheas hasta el compás 3. */
+          if (bar < 2 && "hRp".indexOf(ch) !== -1) continue;
+          if (dense && bar < 2 && step % 2 === 1) continue;
+          if (bar === 3 && spec.fill && step >= 12 && "KSHC".indexOf(ch) !== -1) continue;
+          notes.push([bar * 4 + step * 0.25, PAD_CHAR[ch]]);
+        }
+      });
+      if (bar === 3 && spec.fill) {
+        spec.fill.split("").forEach(function (ch, i) {
+          if (PAD_CHAR[ch] !== undefined) notes.push([12 + (12 + i) * 0.25, PAD_CHAR[ch]]);
+        });
+      }
+      if (bar === 1 && spec.openEnd) notes.push([bar * 4 + 3.5, PAD_CHAR.O]);
+    }
+    return notes;
+  }
+  var PADS_EXTRA = [
+    {id:"pads-13", title:"Cuatro al suelo", genre:"House", bpm:112, diff:3, openEnd:true,
+     pattern:{K:"x...x...x...x...", H:"..x...x...x...x.", C:"....x.......x...", h:"x.x.x.x.x.x.x.x."},
+     desc:"El groove house completo: kick en cada pulso, hat en contratiempo y clap en el 2 y el 4."},
+    {id:"pads-14", title:"Pulso de almacén", genre:"Techno", bpm:118, diff:4, openEnd:true,
+     pattern:{K:"x...x...x...x...", H:"..x...x...x...x.", O:"..............x.", P:"......x.......x."},
+     desc:"Techno hipnótico: capas mínimas que se repiten y un hat abierto que respira al final."},
+    {id:"pads-15", title:"Boom bap tranquilo", genre:"Hip-hop", bpm:84, diff:2, fill:"TMLS",
+     pattern:{K:"x.....x.x.......", S:"....x.......x...", H:"x.x.x.x.x.x.x.x."},
+     desc:"Kick con huecos y caja seca: el balanceo clásico del hip-hop, sin prisa."},
+    {id:"pads-16", title:"Clave y cáscara", genre:"Latin", bpm:100, diff:4, fill:"TMML",
+     pattern:{K:"x......x..x.....", C:"..x...x...x..x..", H:"x.x.x.x.x.x.x.x.", P:"....x.......x..."},
+     desc:"La clave manda: clap y percusión se cruzan sobre el kick sin perder el 1."},
+    {id:"pads-17", title:"Shaker en capas", genre:"Afrobeats", bpm:102, diff:3, openEnd:true,
+     pattern:{K:"x..x....x..x....", S:"....x.......x...", R:"xxxxxxxxxxxxxxxx", H:"..x...x...x...x."},
+     desc:"Shaker a semicorcheas sosteniendo un kick que se balancea. Constancia pura."},
+    {id:"pads-18", title:"Ruptura clásica", genre:"Breakbeat", bpm:108, diff:4, fill:"TTMS",
+     pattern:{K:"x.....x...x.....", S:"....x......x..x.", H:"x.x.x.xxx.x.x.x."},
+     desc:"El break se rompe y se recompone: caja desplazada y hats con acentos irregulares."},
+    {id:"pads-19", title:"Galope rockero", genre:"Rock", bpm:106, diff:3, fill:"TMLK",
+     pattern:{K:"x...x...x...x...", S:"....x.......x...", H:"xxxxxxxxxxxxxxxx"},
+     desc:"Hats a semicorcheas empujando un groove de rock directo, con fill de toms al cierre."},
+    {id:"pads-20", title:"Bolsillo funk", genre:"Funk", bpm:96, diff:4, fill:"TMsS",
+     pattern:{K:"x..x..x...x.....", S:"....x.......x...", s:"..x.....x..x....", H:"x.xxx.x.x.xxx.x."},
+     desc:"Ghost notes y kick sincopado: tocar en el bolsillo es tocar justo donde duele."},
+    {id:"pads-21", title:"Caja con eco", genre:"R&B", bpm:82, diff:2, openEnd:true,
+     pattern:{K:"x.......x.......", S:"....x.......x...", H:"x...x...x...x...", P:"..........x....."},
+     desc:"Espacio y aire: pocos golpes, todos importantes. Perfecto para afinar el oído."},
+    {id:"pads-22", title:"Brisa ambient", genre:"Ambient", bpm:70, diff:1, openEnd:true,
+     pattern:{K:"x...............", H:"....x.......x...", P:"........x......."},
+     desc:"Un pulso casi flotante para empezar: escucha el silencio entre golpes."},
+    {id:"pads-23", title:"Corriente rápida", genre:"Drum and bass", bpm:126, diff:5, fill:"TTMS",
+     pattern:{K:"x.........x.....", S:"....x.......x...", H:"x.x.x.x.x.x.x.x.", h:"..x...x...x...x."},
+     desc:"Dos capas de hats a toda velocidad sobre kick y caja desplazados. Respira y sigue."},
+    {id:"pads-24", title:"Rutina de cierre", genre:"Electrónica", bpm:120, diff:5, fill:"TMLC",
+     pattern:{K:"x...x...x...x...", S:"....x.......x...", C:"....x.......x...", H:"..x...x...x...x.", R:"x.x.x.x.x.x.x.x."},
+     desc:"Todo el kit a la vez para cerrar el catálogo de Pads: club, capas y fill final."}
+  ];
+
+  var KEYS_HAND = [
+    {id:"keys-1", title:"Una nota, un pulso", genre:"Pop", bpm:60, diff:1,
+     desc:"Notas sueltas en cada pulso. Busca el verde sin prisa: Do, Mi, Sol y vuelta.",
+     notes: lineC("C4 C4 E4 E4 G4 G4 E4 - F4 F4 E4 E4 D4 D4 C4 -")},
+    {id:"keys-2", title:"Sube y baja la escala", genre:"Ambient", bpm:66, diff:1,
+     desc:"La escala de Do mayor entera, subiendo y bajando. Dedos en orden, sin saltos.",
+     notes: lineC("C4 D4 E4 F4 G4 A4 B4 C5 B4 A4 G4 F4 E4 D4 C4 -")},
+    {id:"keys-3", title:"Saltos cortos", genre:"Rock", bpm:72, diff:2,
+     desc:"Saltos de tercera y quinta. Mira la nota que viene, no la que suena.",
+     notes: lineC("C4 G4 E4 G4 F4 A4 G4 E4 D4 F4 E4 G4 C5 G4 E4 C4")},
+    {id:"keys-4", title:"Negras y corcheas", genre:"Funk", bpm:76, diff:2,
+     desc:"Primero un pulso por nota y luego dos notas por pulso. El metrónomo manda.",
+     notes: lineC("E4 G4 A4 G4 E4 D4 E4 -").concat(lineC("C4 D4 E4 G4 A4 G4 E4 D4 C4 - - -", 0.5, 8))},
+    {id:"keys-5", title:"Primera melodía", genre:"Pop", bpm:80, diff:2,
+     desc:"Una frase completa con principio y final. Tócala como si la cantaras.",
+     notes: lineC("E4 G4 A4 G4 E4 D4 E4 - G4 A4 C5 A4 G4 E4 D4 C4")},
+    {id:"keys-6", title:"Acordes de dos notas", genre:"R&B", bpm:84, diff:3,
+     desc:"Dos notas a la vez: Do+Mi, Fa+La, Sol+Si. Las dos cuentan por separado.",
+     notes: lineC("C4+E4 - - E4+G4 - - F4+A4 - - G4+B4 - - C4+E4 - - G4+B4 - - C5 - - -", 1)},
+    {id:"keys-7", title:"Ritmo con silencios", genre:"Latin", bpm:88, diff:3,
+     desc:"Los huecos también se tocan: espera tu entrada y no te adelantes al naranja.",
+     notes: lineC("C4 - E4 - G4 - - E4 F4 - A4 - G4 - E4 - D4 - F4 - E4 - C4 -")},
+    {id:"keys-8", title:"Escala con giro", genre:"Electrónica", bpm:92, diff:3,
+     desc:"Corcheas con cambio de dirección. Mantén el combo sin acelerar.",
+     notes: lineC("C4 D4 E4 F4 G4 F4 E4 D4 E4 F4 G4 A4 B4 A4 G4 F4 E4 D4 C4 - - - - -", 0.5)},
+    {id:"keys-9", title:"Arpegios", genre:"Ambient", bpm:96, diff:4,
+     desc:"Acordes desplegados nota a nota: Do, Fa y Sol en subida y bajada.",
+     notes: lineC("C4 E4 G4 C5 G4 E4 C4 E4 F4 A4 C5 A4 F4 A4 G4 B4 D5 B4 G4 B4 C5 G4 E4 C4", 0.5)},
+    {id:"keys-10", title:"Frase completa", genre:"R&B", bpm:100, diff:4,
+     desc:"Melodía con acordes de apoyo al final de cada compás. Ya suena a canción.",
+     notes: lineC("G4 A4 C5 A4 G4 E4 D4 E4").concat(lineC("F4+A4 - G4+B4 - C4+E4 - - -", 1, 8))
+            .concat(lineC("A4 G4 E4 D4 E4 G4 A4 G4", 1, 16)).concat(lineC("C4+E4+G4 - - - - - - -", 1, 24))},
+    {id:"keys-11", title:"Corcheas seguidas", genre:"Drum and bass", bpm:108, diff:5,
+     desc:"Sin respirar: dos notas por pulso durante cuatro compases. Precisión antes que velocidad.",
+     notes: repC(lineC("C4 E4 G4 E4 A4 G4 E4 D4 F4 A4 G4 E4 D4 E4 C4 D4", 0.5), 2, 8)},
+    {id:"keys-12", title:"Final Ritmia — Keys", genre:"Electrónica", bpm:116, diff:5,
+     desc:"Todo junto: arpegios, acordes y frase final hasta el Mi5. A por las tres estrellas.",
+     notes: lineC("C4 E4 G4 C5 B4 G4 A4 F4 E4 G4 A4 C5 D5 C5 A4 G4", 0.5)
+            .concat(lineC("F4+A4 - G4+B4 - C4+E4 - E4+G4 -", 1, 8))
+            .concat(lineC("E5 D5 C5 A4 G4 A4 C5 -", 0.5, 16))
+            .concat(lineC("C4+E4+G4 - - - - - - -", 1, 20))}
+  ];
+  var PADS_HAND = [
+    {id:"pads-1", title:"Kick y caja", genre:"Hip-hop", bpm:60, diff:1,
+     desc:"Lo básico del finger drumming: kick en el 1 y el 3, caja en el 2 y el 4. Pads de abajo, Z y X.",
+     notes: repC(grooveC("K - S - K - S -", 1), 2, 8)},
+    {id:"pads-2", title:"Añade el hat", genre:"House", bpm:66, diff:1,
+     desc:"El hat cerrado (C) rellena los contratiempos entre kick y caja.",
+     notes: repC(grooveC("K H S H K H S H", 0.5), 2, 4)},
+    {id:"pads-3", title:"Cuatro por compás", genre:"House", bpm:72, diff:2,
+     desc:"Kick en cada pulso, caja en el 2 y el 4, hat en los contratiempos. El groove de la casa.",
+     notes: repC(grooveC("K+H H K+S H K+H H K+S H", 0.5), 2, 4)},
+    {id:"pads-4", title:"Contratiempo", genre:"Funk", bpm:78, diff:2,
+     desc:"El kick se cuela entre pulsos. Escucha el hueco y entra justo ahí.",
+     notes: repC(grooveC("K - S K - K S -", 0.5), 4, 4)},
+    {id:"pads-5", title:"Clap en el 2 y el 4", genre:"Hip-hop", bpm:84, diff:3,
+     desc:"El clap (V) sustituye a la caja y luego suenan juntos. Dos dedos, mismo pulso.",
+     notes: grooveC("K H C H K H C H K H S+C H K H S+C H", 0.5)
+            .concat(grooveC("K H C H K H C H K H S+C H K+K H S+C H", 0.5, 8))},
+    {id:"pads-6", title:"Hat abierto", genre:"Techno", bpm:88, diff:3,
+     desc:"El hat abierto (E, fila de arriba) respira al final de cada compás.",
+     notes: repC(grooveC("K+H H K+S H K+H H K+S O", 0.5), 4, 4)},
+    {id:"pads-7", title:"Fill de toms", genre:"Rock", bpm:92, diff:3,
+     desc:"Groove normal y al final bajas por los toms: agudo, medio y grave.",
+     notes: grooveC("K+H H K+S H K+H H K+S H", 0.5)
+            .concat(grooveC("K+H H K+S H T1 T2 T3 S", 0.5, 4))
+            .concat(grooveC("K+H H K+S H K+H H K+S H", 0.5, 8))
+            .concat(grooveC("K+H H K+S H T1 T1 T2 T3", 0.5, 12))},
+    {id:"pads-8", title:"Caja fantasma", genre:"Funk", bpm:96, diff:4,
+     desc:"Golpes suaves de la segunda caja (S) entre los principales. Sutil pero exacto.",
+     notes: repC(grooveC("K+H H K+S s K+H s K+S H", 0.5), 4, 4)},
+    {id:"pads-9", title:"Kick doble", genre:"Breakbeat", bpm:100, diff:4,
+     desc:"Dos kicks seguidos antes de la caja. El segundo es el que cuesta: no lo adelantes.",
+     notes: repC(grooveC("K H K+S H K K K+S H", 0.5), 4, 4)},
+    {id:"pads-10", title:"Shaker a semicorcheas", genre:"Afrobeats", bpm:106, diff:4,
+     desc:"El shaker (1) marca las cuatro subdivisiones del pulso sobre el groove.",
+     notes: grooveC("K+SH SH SH SH S+SH SH SH SH K+SH SH SH SH S+SH SH SH SH", 0.25)
+            .concat(grooveC("K+SH SH SH SH S+SH SH SH SH K+SH SH K+SH SH S+SH SH SH SH", 0.25, 4))},
+    {id:"pads-11", title:"Groove completo", genre:"Latin", bpm:112, diff:5,
+     desc:"Kick, caja, hats, clap y percusión a la vez. Todo el kit en juego.",
+     notes: grooveC("K+H H K+S+C H K+H PE K+S H", 0.5)
+            .concat(grooveC("K+H H K+S+C H K K K+S O", 0.5, 4))
+            .concat(grooveC("K+H H K+S+C H K+H PE K+S H", 0.5, 8))
+            .concat(grooveC("K+H H K+S+C H T1 T2 T3 S+C", 0.5, 12))},
+    {id:"pads-12", title:"Final Ritmia — Pads", genre:"Drum and bass", bpm:118, diff:5,
+     desc:"Rutina final: groove, contratiempos, fill de toms y cierre con todo. A por las tres estrellas.",
+     notes: grooveC("K+H H K+S+C H K K K+S O", 0.5)
+            .concat(grooveC("K+H s K+S H K+H PE K+S+C H", 0.5, 4))
+            .concat(grooveC("K+H H K+S H T1 T2 T3 S", 0.5, 8))
+            .concat(grooveC("K+H H K+S+C H K+H H K+S+C+C -", 0.5, 12))}
+  ];
+
+  var GENRES = ["Electrónica","Techno","House","Hip-hop","Drum and bass","Funk","Rock","Pop",
+    "Ambient","Breakbeat","R&B","Afrobeats","Latin"];
+  /* Arte original por género: degradado + motivo geométrico (sin assets externos). */
+  var GENRE_ART = {
+    "Electrónica": {a:"#123a4d", b:"#35d0a5", motif:"bars"},
+    "Techno":      {a:"#1b1e2e", b:"#7c8cff", motif:"grid"},
+    "House":       {a:"#3d2708", b:"#ff9f43", motif:"circles"},
+    "Hip-hop":     {a:"#2e1a12", b:"#e0a458", motif:"blocks"},
+    "Drum and bass":{a:"#12261c", b:"#57e389", motif:"diagonal"},
+    "Funk":        {a:"#33122b", b:"#f28bb4", motif:"dots"},
+    "Rock":        {a:"#2b1414", b:"#ff6b6b", motif:"spikes"},
+    "Pop":         {a:"#2a1a3d", b:"#a78bfa", motif:"circles"},
+    "Ambient":     {a:"#10222e", b:"#4cc9f0", motif:"wave"},
+    "Breakbeat":   {a:"#26200e", b:"#ffd166", motif:"blocks"},
+    "R&B":         {a:"#241233", b:"#c084fc", motif:"wave"},
+    "Afrobeats":   {a:"#33230a", b:"#ffb703", motif:"dots"},
+    "Latin":       {a:"#33160d", b:"#fb8500", motif:"diagonal"}
+  };
+  function finalizeLesson(l, mode) {
+    l.mode = mode;
+    l.notes.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    l.totalBeats = Math.ceil((l.notes[l.notes.length - 1][0] + 1) / 4) * 4;
+    l.totalBars = l.totalBeats / 4;
+    return l;
+  }
+  var KEYS_LESSONS = KEYS_HAND.concat(KEYS_EXTRA.map(function (s) {
+    return {id:s.id, title:s.title, genre:s.genre, bpm:s.bpm, diff:s.diff, desc:s.desc,
+            notes: keysFromMotif(s)};
+  })).map(function (l) { return finalizeLesson(l, "keys"); });
+  var PADS_LESSONS = PADS_HAND.concat(PADS_EXTRA.map(function (s) {
+    return {id:s.id, title:s.title, genre:s.genre, bpm:s.bpm, diff:s.diff, desc:s.desc,
+            notes: padsFromPattern(s)};
+  })).map(function (l) { return finalizeLesson(l, "pads"); });
+  var ALL_LESSONS = KEYS_LESSONS.concat(PADS_LESSONS);
+  var LESSON_BY_ID = {};
+  ALL_LESSONS.forEach(function (l) { LESSON_BY_ID[l.id] = l; });
+
+  var COURSES = [
+    {id:"curso-finger-drumming", title:"Técnica básica de finger drumming", mode:"pads", level:"Principiante",
+     objective:"Dominar kick, caja, hat y clap con las dos manos hasta que el groove salga solo.",
+     lessonIds:["pads-1","pads-2","pads-3","pads-5","pads-6","pads-8"]},
+    {id:"curso-subdivisiones", title:"Subdivisiones rítmicas", mode:"keys+pads", level:"Principiante a intermedio",
+     objective:"Sentir negras, corcheas, semicorcheas y contratiempos en piano y pads sin perder el pulso.",
+     lessonIds:["keys-4","pads-2","keys-7","pads-4","keys-8","pads-10","keys-11"]},
+    {id:"curso-coordinacion", title:"Coordinación de teclado y dos manos", mode:"keys", level:"Principiante a intermedio",
+     objective:"Mover las dos manos por el teclado con saltos, acordes y frases sin mirar cada tecla.",
+     lessonIds:["keys-1","keys-2","keys-3","keys-6","keys-7","keys-10"]},
+    {id:"curso-patrones", title:"Patrones musicales: escalas y acordes", mode:"keys", level:"Intermedio",
+     objective:"Convertir escalas y acordes en patrones musicales: melodías, arpegios y arreglos completos.",
+     lessonIds:["keys-2","keys-5","keys-6","keys-9","keys-13","keys-12"]},
+    {id:"curso-grooves", title:"Grooves de batería complejos por géneros", mode:"pads", level:"Intermedio a avanzado",
+     objective:"Grooves con capas, ghost notes, kick doble y fills en house, funk, breakbeat, latin y drum and bass.",
+     lessonIds:["pads-3","pads-4","pads-8","pads-9","pads-18","pads-12"]},
+    {id:"curso-club", title:"Grooves de club: house y techno", mode:"pads", level:"Intermedio",
+     objective:"Cuatro al suelo, hats en contratiempo y capas hipnóticas hasta sostener un groove de club entero.",
+     lessonIds:["pads-2","pads-3","pads-13","pads-6","pads-14","pads-24"]},
+    {id:"curso-melodias", title:"Melodías pop y R&B", mode:"keys", level:"Intermedio",
+     objective:"Ganchos cantables y acordes con color: melodía clara sobre armonía cálida, frase a frase.",
+     lessonIds:["keys-5","keys-6","keys-13","keys-19","keys-10","keys-24"]},
+    {id:"curso-ritmos-mundo", title:"Ritmos del mundo: latin y afrobeats", mode:"keys+pads", level:"Intermedio a avanzado",
+     objective:"Clave, shaker en capas y melodías que se balancean: el pulso compartido de dos tradiciones.",
+     lessonIds:["pads-10","keys-7","pads-16","keys-18","pads-17","keys-22"]}
+  ];
+
   var api = {
     PERFECT_MS: PERFECT_MS, HIT_MS: HIT_MS,
     classifyTiming: classifyTiming, pointsFor: pointsFor,
@@ -289,7 +635,11 @@
     lessonDone: lessonDone, courseProgress: courseProgress,
     nextRecommendedLesson: nextRecommendedLesson,
     estimatedCourseMinutes: estimatedCourseMinutes,
-    filterLessons: filterLessons, consistencyRank: consistencyRank, RANKS: RANKS
+    filterLessons: filterLessons, consistencyRank: consistencyRank, RANKS: RANKS,
+    gradeFor: gradeFor, normalizeText: normalizeText, searchLessons: searchLessons,
+    GENRES: GENRES, GENRE_ART: GENRE_ART, KEYS_LESSONS: KEYS_LESSONS,
+    PADS_LESSONS: PADS_LESSONS, ALL_LESSONS: ALL_LESSONS,
+    LESSON_BY_ID: LESSON_BY_ID, COURSES: COURSES
   };
   global.RitmiaLogic = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
