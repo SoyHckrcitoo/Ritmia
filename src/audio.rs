@@ -156,6 +156,10 @@ impl PianoVoice {
 struct DrumVoice {
     kind: u8, // 0 kick, 1 snare, 2 hat, 3 clap
     row: u8,  // 0 fila inferior .. 3 superior (más agudo)
+    /// true si es de la música de fondo (capa propia, se puede parar).
+    music: bool,
+    /// Retardo de programación en segundos (t empieza negativo).
+    delay: f32,
     t: f32,
     vel: f32,
     pan: f32,
@@ -175,6 +179,9 @@ impl DrumVoice {
         let dt = 1.0 / sr.max(1.0);
         let time = self.t;
         self.t += dt;
+        if time < 0.0 {
+            return 0.0; // aún no toca (programado con retardo)
+        }
         let noise = next_noise(&mut self.seed);
         let pitch = 1.0 + self.row as f32 * 0.16; // fila superior = más agudo
         let s = match self.kind {
@@ -300,11 +307,110 @@ impl ClickVoice {
     }
 }
 
+/// Bajo sintetizado de la música de fondo: seno + armónico suave.
 #[derive(Clone, Copy)]
+struct BassVoice {
+    freq: f32,
+    t: f32,
+    dur: f32,
+    vel: f32,
+    phase: f32,
+    lp: f32,
+}
+
+impl BassVoice {
+    fn next(&mut self, sr: f32) -> f32 {
+        let dt = 1.0 / sr.max(1.0);
+        let time = self.t;
+        self.t += dt;
+        if time < 0.0 {
+            return 0.0;
+        }
+        self.phase += TAU * self.freq * dt;
+        let raw = self.phase.sin() + 0.35 * (2.0 * self.phase).sin();
+        let s = lowpass(&mut self.lp, raw, coeff_for(700.0, sr));
+        let attack = (time / 0.008).min(1.0);
+        let release = ((self.dur - time) / 0.06).clamp(0.0, 1.0);
+        s * attack * release * self.vel * 0.55
+    }
+}
+
+/// Acorde ambiente (pad) de la música de fondo: tres senos desafinados
+/// con ataque y caída lentos, sin tapar el piano del usuario.
+#[derive(Clone, Copy)]
+struct PadVoice {
+    freqs: [f32; 3],
+    phases: [f32; 3],
+    t: f32,
+    dur: f32,
+    vel: f32,
+}
+
+impl PadVoice {
+    fn next(&mut self, sr: f32) -> f32 {
+        let dt = 1.0 / sr.max(1.0);
+        let time = self.t;
+        self.t += dt;
+        if time < 0.0 {
+            return 0.0;
+        }
+        let mut s = 0.0;
+        for i in 0..3 {
+            self.phases[i] += TAU * self.freqs[i] * dt;
+            // Desafinación lenta tipo chorus.
+            let wobble = 1.0 + 0.06 * (TAU * 0.23 * time + i as f32 * 2.1).sin();
+            s += self.phases[i].sin() * wobble;
+        }
+        let attack = (time / 0.35).min(1.0);
+        let release = ((self.dur - time) / 0.45).clamp(0.0, 1.0);
+        s / 3.0 * attack * release * self.vel * 0.34
+    }
+}
+
+/// Archivo de audio importado («Mis canciones») sonando como base:
+/// muestras mono ya decodificadas, con posición y velocidad (la velocidad
+/// sigue al tempo de Práctica; el tono cambia con ella, sin time-stretch).
+#[derive(Clone)]
+struct SampleVoice {
+    data: Arc<Vec<f32>>,
+    /// Posición en muestras del archivo.
+    pos: f64,
+    /// Muestras del archivo por segundo de salida (rate × velocidad).
+    rate: f32,
+    /// Retardo de arranque en segundos.
+    delay: f32,
+    gain: f32,
+}
+
+impl SampleVoice {
+    fn next(&mut self, sr: f32) -> f32 {
+        let dt = 1.0 / sr.max(1.0);
+        if self.delay > 0.0 {
+            self.delay -= dt;
+            return 0.0;
+        }
+        let idx = self.pos.floor();
+        if idx < 0.0 || idx as usize >= self.data.len() {
+            self.pos = self.data.len() as f64;
+            return 0.0;
+        }
+        let i = idx as usize;
+        let frac = (self.pos - idx) as f32;
+        let a = self.data[i];
+        let b = self.data.get(i + 1).copied().unwrap_or(a);
+        self.pos += self.rate as f64 / sr.max(1.0) as f64;
+        (a + (b - a) * frac) * self.gain
+    }
+}
+
+#[derive(Clone)]
 enum Voice {
     Piano(PianoVoice),
     Drum(DrumVoice),
     Click(ClickVoice),
+    Bass(BassVoice),
+    Pad(PadVoice),
+    Sample(SampleVoice),
 }
 
 /// Capa de mezcla para el volumen por capas: 0 piano, 1 batería, 2 metrónomo.
@@ -314,22 +420,39 @@ impl Voice {
             Voice::Piano(v) => v.t < v.dur,
             Voice::Drum(v) => v.t < v.dur(),
             Voice::Click(v) => v.t < v.dur(),
+            Voice::Bass(v) => v.t < v.dur,
+            Voice::Pad(v) => v.t < v.dur,
+            Voice::Sample(v) => (v.pos as usize) < v.data.len(),
         }
     }
 
     fn layer(&self) -> usize {
         match self {
             Voice::Piano(_) => 0,
-            Voice::Drum(_) => 1,
+            Voice::Drum(v) => {
+                if v.music {
+                    3
+                } else {
+                    1
+                }
+            }
             Voice::Click(_) => 2,
+            // La base generada y el archivo importado comparten la capa
+            // «Música» (volumen/apagar de la UI les afecta a ambos).
+            Voice::Bass(_) | Voice::Pad(_) | Voice::Sample(_) => 3,
         }
+    }
+
+    fn is_music(&self) -> bool {
+        matches!(self, Voice::Bass(_) | Voice::Pad(_) | Voice::Sample(_))
+            || matches!(self, Voice::Drum(v) if v.music)
     }
 
     fn pan(&self) -> f32 {
         match self {
             Voice::Piano(v) => v.pan,
             Voice::Drum(v) => v.pan,
-            Voice::Click(_) => 0.0,
+            Voice::Click(_) | Voice::Bass(_) | Voice::Pad(_) | Voice::Sample(_) => 0.0,
         }
     }
 
@@ -338,12 +461,15 @@ impl Voice {
             Voice::Piano(v) => v.next(sr),
             Voice::Drum(v) => v.next(sr),
             Voice::Click(v) => v.next(sr),
+            Voice::Bass(v) => v.next(sr),
+            Voice::Pad(v) => v.next(sr),
+            Voice::Sample(v) => v.next(sr),
         }
     }
 }
 
 /// Ganancias por capa compartidas con el callback de audio.
-type LayerGains = [Arc<AtomicU32>; 3];
+type LayerGains = [Arc<AtomicU32>; 4];
 
 fn default_layer_gains() -> LayerGains {
     // Piano algo por debajo de la batería para que el groove se oiga;
@@ -352,11 +478,16 @@ fn default_layer_gains() -> LayerGains {
         Arc::new(AtomicU32::new(0.9f32.to_bits())),
         Arc::new(AtomicU32::new(1.0f32.to_bits())),
         Arc::new(AtomicU32::new(0.8f32.to_bits())),
+        // Música de fondo: presente sin tapar tu instrumento.
+        Arc::new(AtomicU32::new(0.7f32.to_bits())),
     ]
 }
 
 pub struct AudioEngine {
     _stream: Option<cpal::Stream>,
+    /// Frames del buffer de salida elegido (None = el del sistema).
+    pub buffer_frames: Option<u32>,
+    pub sample_rate: f32,
     voices: Arc<Mutex<Vec<Voice>>>,
     volume: Arc<AtomicU32>,
     muted: Arc<AtomicBool>,
@@ -372,20 +503,30 @@ impl AudioEngine {
         let mute = Arc::new(AtomicBool::new(muted));
         let layers = default_layer_gains();
         match Self::build_stream(voices.clone(), vol.clone(), mute.clone(), layers.clone()) {
-            Ok((stream, name)) => {
+            Ok((stream, name, buffer_frames, sample_rate)) => {
                 let _ = stream.play();
                 Self {
                     _stream: Some(stream),
+                    buffer_frames,
+                    sample_rate,
                     voices,
                     volume: vol,
                     muted: mute,
                     layers,
-                    status: format!("Audio activo: {name}"),
+                    status: match buffer_frames {
+                        Some(frames) => format!(
+                            "Audio activo: {name} · buffer {frames} frames ({:.1} ms)",
+                            frames as f32 / sample_rate.max(1.0) * 1000.0
+                        ),
+                        None => format!("Audio activo: {name} · buffer del sistema"),
+                    },
                     seed_counter: 0x1234_5678,
                 }
             }
             Err(e) => Self {
                 _stream: None,
+                buffer_frames: None,
+                sample_rate: 0.0,
                 voices,
                 volume: vol,
                 muted: mute,
@@ -396,12 +537,21 @@ impl AudioEngine {
         }
     }
 
+    /// Duración de un buffer de salida en ms (solo esa pieza de la cadena;
+    /// la latencia total se mide con el asistente de calibración).
+    pub fn buffer_ms(&self) -> Option<f32> {
+        match (self.buffer_frames, self.sample_rate) {
+            (Some(frames), sr) if sr > 0.0 => Some(frames as f32 / sr * 1000.0),
+            _ => None,
+        }
+    }
+
     fn build_stream(
         voices: Arc<Mutex<Vec<Voice>>>,
         volume: Arc<AtomicU32>,
         muted: Arc<AtomicBool>,
         layers: LayerGains,
-    ) -> Result<(cpal::Stream, String), String> {
+    ) -> Result<(cpal::Stream, String, Option<u32>, f32), String> {
         let host = cpal::default_host();
         let device = host.default_output_device().ok_or("no hay dispositivo de salida")?;
         let name = device.name().unwrap_or_else(|_| "salida por defecto".into());
@@ -410,65 +560,112 @@ impl AudioEngine {
         let channels = config.channels() as usize;
         let err_fn = |e| crate::profile::log_line(&format!("error de audio: {e}"));
 
+        // Latencia mínima: prueba buffers fijos pequeños (128 → 256 → 512
+        // frames) dentro del rango que el dispositivo declara soportar y,
+        // si ninguno abre, cae al buffer por defecto del sistema.
+        let mut candidates: Vec<Option<u32>> = Vec::new();
+        for frames in [128u32, 256, 512] {
+            let supported = match config.buffer_size() {
+                cpal::SupportedBufferSize::Range { min, max } => {
+                    frames >= *min && frames <= *max
+                }
+                cpal::SupportedBufferSize::Unknown => true,
+            };
+            if supported {
+                candidates.push(Some(frames));
+            }
+        }
+        candidates.push(None);
+
         macro_rules! make {
-            ($t:ty, $conv:expr) => {{
+            ($t:ty, $conv:expr, $stream_config:expr) => {{
                 let voices = voices.clone();
                 let volume = volume.clone();
                 let muted = muted.clone();
                 let layers = layers.clone();
-                device
-                    .build_output_stream(
-                        &config.clone().into(),
-                        move |data: &mut [$t], _: &cpal::OutputCallbackInfo| {
-                            let vol = if muted.load(Ordering::Relaxed) {
-                                0.0
-                            } else {
-                                f32::from_bits(volume.load(Ordering::Relaxed))
-                            };
-                            let gains = [
-                                f32::from_bits(layers[0].load(Ordering::Relaxed)),
-                                f32::from_bits(layers[1].load(Ordering::Relaxed)),
-                                f32::from_bits(layers[2].load(Ordering::Relaxed)),
-                            ];
-                            let mut vs = voices.lock().unwrap();
-                            for frame in data.chunks_mut(channels) {
-                                let (mut left, mut right) = (0.0f32, 0.0f32);
-                                for v in vs.iter_mut() {
-                                    let s = v.next(sr) * gains[v.layer()];
-                                    // Pan de potencia constante.
-                                    let pan = v.pan().clamp(-1.0, 1.0);
-                                    let angle = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
-                                    left += s * angle.cos();
-                                    right += s * angle.sin();
-                                }
-                                vs.retain(|v| v.alive());
-                                let l = soft_limit(left * vol * 0.9);
-                                let r = soft_limit(right * vol * 0.9);
-                                for (i, ch) in frame.iter_mut().enumerate() {
-                                    *ch = $conv(if channels == 1 {
-                                        (l + r) * 0.5
-                                    } else if i % 2 == 0 {
-                                        l
-                                    } else {
-                                        r
-                                    });
-                                }
+                device.build_output_stream(
+                    &$stream_config,
+                    move |data: &mut [$t], _: &cpal::OutputCallbackInfo| {
+                        let vol = if muted.load(Ordering::Relaxed) {
+                            0.0
+                        } else {
+                            f32::from_bits(volume.load(Ordering::Relaxed))
+                        };
+                        let gains = [
+                            f32::from_bits(layers[0].load(Ordering::Relaxed)),
+                            f32::from_bits(layers[1].load(Ordering::Relaxed)),
+                            f32::from_bits(layers[2].load(Ordering::Relaxed)),
+                            f32::from_bits(layers[3].load(Ordering::Relaxed)),
+                        ];
+                        let mut vs = voices.lock().unwrap();
+                        // Ganancias de pan una vez por buffer, no por muestra.
+                        let mut pan_gains = [(0.0f32, 0.0f32); MAX_VOICES];
+                        for (i, v) in vs.iter().enumerate().take(MAX_VOICES) {
+                            let pan = v.pan().clamp(-1.0, 1.0);
+                            let angle = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
+                            pan_gains[i] = (angle.cos(), angle.sin());
+                        }
+                        for frame in data.chunks_mut(channels) {
+                            let (mut left, mut right) = (0.0f32, 0.0f32);
+                            for (i, v) in vs.iter_mut().enumerate() {
+                                let s = v.next(sr) * gains[v.layer()];
+                                let (gl, gr) = pan_gains[i.min(MAX_VOICES - 1)];
+                                left += s * gl;
+                                right += s * gr;
                             }
-                        },
-                        err_fn,
-                        None,
-                    )
-                    .map_err(|e| e.to_string())?
+                            let l = soft_limit(left * vol * 0.9);
+                            let r = soft_limit(right * vol * 0.9);
+                            for (i, ch) in frame.iter_mut().enumerate() {
+                                *ch = $conv(if channels == 1 {
+                                    (l + r) * 0.5
+                                } else if i % 2 == 0 {
+                                    l
+                                } else {
+                                    r
+                                });
+                            }
+                        }
+                        vs.retain(|v| v.alive());
+                    },
+                    err_fn,
+                    None,
+                )
             }};
         }
 
-        let stream = match config.sample_format() {
-            cpal::SampleFormat::F32 => make!(f32, |s: f32| s),
-            cpal::SampleFormat::I16 => make!(i16, |s: f32| (s * i16::MAX as f32) as i16),
-            cpal::SampleFormat::U16 => make!(u16, |s: f32| ((s * 0.5 + 0.5) * u16::MAX as f32) as u16),
-            other => return Err(format!("formato de audio no soportado: {other:?}")),
-        };
-        Ok((stream, name))
+        let mut last_err = String::new();
+        for frames in candidates {
+            let stream_config = cpal::StreamConfig {
+                channels: config.channels(),
+                sample_rate: config.sample_rate(),
+                buffer_size: match frames {
+                    Some(f) => cpal::BufferSize::Fixed(f),
+                    None => cpal::BufferSize::Default,
+                },
+            };
+            let built = match config.sample_format() {
+                cpal::SampleFormat::F32 => make!(f32, |s: f32| s, stream_config),
+                cpal::SampleFormat::I16 => {
+                    make!(i16, |s: f32| (s * i16::MAX as f32) as i16, stream_config)
+                }
+                cpal::SampleFormat::U16 => make!(
+                    u16,
+                    |s: f32| ((s * 0.5 + 0.5) * u16::MAX as f32) as u16,
+                    stream_config
+                ),
+                other => return Err(format!("formato de audio no soportado: {other:?}")),
+            };
+            match built {
+                Ok(stream) => return Ok((stream, name, frames, sr)),
+                Err(e) => {
+                    crate::profile::log_line(&format!(
+                        "buffer de audio {frames:?} no abrió ({e}); probando el siguiente"
+                    ));
+                    last_err = e.to_string();
+                }
+            }
+        }
+        Err(last_err)
     }
 
     pub fn set_volume(&self, v: f32) {
@@ -483,8 +680,110 @@ impl AudioEngine {
     /// Volumen por capas (0..=1 cada una). Opcional: app.rs no lo llama
     /// todavía y los valores por defecto ya están equilibrados.
     pub fn set_layer_volumes(&self, piano: f32, drums: f32, metronome: f32) {
-        for (slot, v) in self.layers.iter().zip([piano, drums, metronome]) {
+        for (slot, v) in self.layers.iter().take(3).zip([piano, drums, metronome]) {
             slot.store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    /// Volumen de la música de fondo (0 = apagada), separado del
+    /// instrumento y del metrónomo.
+    pub fn set_music_volume(&self, v: f32) {
+        self.layers[3].store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    }
+
+    /// Para la música de fondo ya programada (pausa, reinicio, salir).
+    pub fn clear_music(&mut self) {
+        if let Ok(mut vs) = self.voices.lock() {
+            vs.retain(|v| !v.is_music());
+        }
+    }
+
+    fn midi_freq(midi: u8) -> f32 {
+        440.0 * 2f32.powf((midi as f32 - 69.0) / 12.0)
+    }
+
+    /// Bajo de la base, programado con `delay_secs` de antelación.
+    pub fn music_bass(&mut self, midi: u8, dur_secs: f32, velocity: u8, delay_secs: f32) {
+        self.push(Voice::Bass(BassVoice {
+            freq: Self::midi_freq(midi),
+            t: -delay_secs.max(0.0),
+            dur: dur_secs.max(0.05),
+            vel: (velocity.max(1) as f32 / 127.0).clamp(0.05, 1.0),
+            phase: 0.0,
+            lp: 0.0,
+        }));
+    }
+
+    /// Acorde ambiente de la base (3 notas).
+    pub fn music_chord(&mut self, notes: [u8; 3], dur_secs: f32, velocity: u8, delay_secs: f32) {
+        self.push(Voice::Pad(PadVoice {
+            freqs: [
+                Self::midi_freq(notes[0]),
+                Self::midi_freq(notes[1]),
+                Self::midi_freq(notes[2]),
+            ],
+            phases: [0.0; 3],
+            t: -delay_secs.max(0.0),
+            dur: dur_secs.max(0.1),
+            vel: (velocity.max(1) as f32 / 127.0).clamp(0.05, 1.0),
+        }));
+    }
+
+    /// Golpe de batería de la base (kind: 0 kick, 1 snare, 2 hat, 3 clap).
+    pub fn music_drum(&mut self, kind: u8, velocity: u8, delay_secs: f32) {
+        let seed = self.next_seed();
+        self.push(Voice::Drum(DrumVoice {
+            kind: kind.min(3),
+            row: 1,
+            music: true,
+            delay: delay_secs.max(0.0),
+            t: -delay_secs.max(0.0),
+            vel: (velocity.max(1) as f32 / 127.0).clamp(0.05, 1.0),
+            pan: [-0.05, -0.18, 0.22, 0.18][kind.min(3) as usize],
+            seed,
+            phase: 0.0,
+            phase2: 0.0,
+            lp1: 0.0,
+            lp2: 0.0,
+        }));
+    }
+
+    /// Reproduce el archivo importado como base, desde `start_secs` del
+    /// archivo, con `delay_secs` de antelación y velocidad `speed`
+    /// (1.0 = tempo original; en Práctica sigue al BPM elegido).
+    /// Sustituye a cualquier sample anterior: nunca suenan dos a la vez.
+    pub fn play_sample(
+        &mut self,
+        data: Arc<Vec<f32>>,
+        sample_rate: u32,
+        start_secs: f32,
+        delay_secs: f32,
+        speed: f32,
+    ) {
+        self.stop_sample();
+        if data.is_empty() || sample_rate == 0 {
+            return;
+        }
+        let pos = (start_secs.max(0.0) as f64 * sample_rate as f64)
+            .min(data.len().saturating_sub(1) as f64);
+        // Directo a la lista (sin robo de voz): el sample es la base y no
+        // debe echarlo un golpe del usuario al llenarse las voces.
+        if let Ok(mut vs) = self.voices.lock() {
+            vs.push(Voice::Sample(SampleVoice {
+                data,
+                pos,
+                rate: sample_rate as f32 * speed.clamp(0.25, 2.2),
+                delay: delay_secs.max(0.0),
+                gain: 0.9,
+            }));
+        }
+    }
+
+    /// Para el archivo importado (pausa, salir, reiniciar). La base
+    /// generada no se toca; para todo, `clear_music`.
+    pub fn stop_sample(&mut self) {
+        if let Ok(mut vs) = self.voices.lock() {
+            vs.retain(|v| !matches!(v, Voice::Sample(_)));
         }
     }
 
@@ -520,6 +819,8 @@ impl AudioEngine {
             vel,
             // Pan por columna: kick centro, snare/clap a los lados, hat abierto.
             pan: [-0.05, -0.18, 0.22, 0.18][crate::lessons::pad_sound(pad) as usize],
+            music: false,
+            delay: 0.0,
             seed,
             phase: 0.0,
             phase2: 0.0,
@@ -550,6 +851,191 @@ impl AudioEngine {
     pub fn countdown(&mut self, final_beat: bool) {
         self.click_kind(final_beat, 4);
     }
+}
+
+
+// ---------- música de fondo integrada (patrones por género) ----------
+
+/// Qué suena en la base en un punto del compás. Todo sintetizado en
+/// local, patrones originales reutilizables por familia de género.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BackingKind {
+    /// Bajo con nota MIDI.
+    Bass(u8),
+    /// Acorde ambiente (3 notas MIDI).
+    Chord([u8; 3]),
+    /// Batería: 0 kick, 1 snare, 2 hat, 3 clap.
+    Drum(u8),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BackingEvent {
+    /// Pulso dentro del compás (0..4).
+    pub offset: f32,
+    pub kind: BackingKind,
+    pub velocity: u8,
+    /// Duración en pulsos (bajo/acorde).
+    pub dur_beats: f32,
+}
+
+/// Progresión por compás según familia: (raíz del bajo, acorde).
+/// Mayor I–V–vi–IV o menor i–VI–III–VII, original y genérica.
+fn progression(genre: &str, bar: u32) -> (u8, [u8; 3]) {
+    let minor = matches!(
+        genre,
+        "techno" | "drum and bass" | "hip-hop" | "R&B" | "breakbeat" | "ambient"
+    );
+    let idx = (bar % 4) as usize;
+    if minor {
+        // Am – F – C – G
+        [(33, [57, 60, 64]), (41, [53, 57, 60]), (36, [55, 60, 64]), (43, [55, 59, 62])][idx]
+    } else {
+        // C – G – Am – F
+        [(36, [60, 64, 67]), (43, [59, 62, 67]), (45, [57, 60, 64]), (41, [53, 57, 60])][idx]
+    }
+}
+
+/// Patrón de un compás de base para el género de la lección.
+///
+/// En Pads (`pads_mode`) la base deja hueco a tus golpes: kick/snare/clap
+/// van muy suaves o ausentes y mandan hat, bajo y acordes. En Keys la
+/// batería acompaña completa pero por debajo de tu piano.
+pub fn backing_pattern(genre: &str, pads_mode: bool, bar: u32) -> Vec<BackingEvent> {
+    let (root, chord) = progression(genre, bar);
+    let mut ev: Vec<BackingEvent> = Vec::new();
+    macro_rules! drum {
+        ($offset:expr, $kind:expr, $vel_keys:expr, $vel_pads:expr) => {{
+            let velocity = if pads_mode { $vel_pads } else { $vel_keys };
+            if velocity > 0 {
+                ev.push(BackingEvent {
+                    offset: $offset,
+                    kind: BackingKind::Drum($kind),
+                    velocity,
+                    dur_beats: 0.25,
+                });
+            }
+        }};
+    }
+    macro_rules! bass {
+        ($offset:expr, $note:expr, $dur:expr, $vel:expr) => {
+            ev.push(BackingEvent {
+                offset: $offset,
+                kind: BackingKind::Bass($note),
+                velocity: $vel,
+                dur_beats: $dur,
+            })
+        };
+    }
+    // Acorde ambiente al inicio del compás (en ambient, protagonista).
+    ev.push(BackingEvent {
+        offset: 0.0,
+        kind: BackingKind::Chord(chord),
+        velocity: if genre == "ambient" {
+            92
+        } else if genre == "mis canciones" {
+            34
+        } else {
+            58
+        },
+        dur_beats: 3.9,
+    });
+
+    match genre {
+        // «Mis canciones» (MIDI importado): acompañamiento mínimo y suave,
+        // sin batería para no duplicar lo que tocas tú.
+        "mis canciones" => {
+            // El acorde de arriba ya va; aquí solo un bajo discreto.
+            bass!(0.0, root, 1.8, 44);
+            bass!(2.0, root + 7, 1.8, 36);
+        }
+        "ambient" => {
+            bass!(0.0, root, 3.8, 62);
+            bass!(2.0, root + 7, 1.8, 48);
+        }
+        "house" | "techno" | "electrónica" => {
+            for b in 0..4 {
+                drum!(b as f32, 0, 92, 30); // four on the floor (suave en Pads)
+                drum!(b as f32 + 0.5, 2, 66, 72); // hat a contratiempo
+            }
+            drum!(1.0, 3, 70, 0);
+            drum!(3.0, 3, 70, 0);
+            bass!(0.5, root, 0.42, 84);
+            bass!(1.5, root, 0.42, 78);
+            bass!(2.5, root + 12, 0.42, 84);
+            bass!(3.5, root + 7, 0.42, 78);
+        }
+        "hip-hop" | "R&B" => {
+            drum!(0.0, 0, 96, 34);
+            drum!(2.5, 0, 82, 0);
+            drum!(1.0, 1, 88, 26);
+            drum!(3.0, 1, 88, 26);
+            for i in 0..8 {
+                // Hat con swing: las corcheas impares se retrasan.
+                let off = i as f32 * 0.5 + if i % 2 == 1 { 0.07 } else { 0.0 };
+                drum!(off, 2, 52, 60);
+            }
+            bass!(0.0, root, 0.9, 88);
+            bass!(2.5, root + 7, 0.7, 76);
+            bass!(3.5, root + 10, 0.45, 70);
+        }
+        "funk" => {
+            drum!(0.0, 0, 94, 32);
+            drum!(1.75, 0, 78, 0);
+            drum!(2.5, 0, 84, 0);
+            drum!(1.0, 1, 90, 26);
+            drum!(3.0, 1, 90, 26);
+            for i in 0..16 {
+                drum!(i as f32 * 0.25, 2, if i % 4 == 2 { 62 } else { 40 }, 54);
+            }
+            bass!(0.0, root, 0.4, 90);
+            bass!(0.75, root + 12, 0.3, 76);
+            bass!(1.5, root + 7, 0.35, 80);
+            bass!(2.5, root, 0.4, 88);
+            bass!(3.25, root + 10, 0.3, 74);
+        }
+        "latin" | "afrobeats" => {
+            drum!(0.0, 0, 92, 32);
+            drum!(1.5, 0, 80, 0);
+            drum!(2.0, 0, 88, 0);
+            drum!(3.5, 0, 78, 0);
+            drum!(1.0, 3, 72, 24);
+            drum!(3.0, 3, 72, 24);
+            for i in 0..16 {
+                drum!(i as f32 * 0.25, 2, 38, 50); // shaker
+            }
+            bass!(0.0, root, 0.45, 86);
+            bass!(1.5, root + 7, 0.4, 78);
+            bass!(2.0, root, 0.45, 86);
+            bass!(3.5, root + 12, 0.4, 80);
+        }
+        "breakbeat" | "drum and bass" => {
+            drum!(0.0, 0, 96, 34);
+            drum!(2.5, 0, 88, 0);
+            drum!(1.0, 1, 92, 28);
+            drum!(3.0, 1, 92, 28);
+            for i in 0..16 {
+                drum!(i as f32 * 0.25, 2, if i % 2 == 0 { 58 } else { 42 }, 60);
+            }
+            bass!(0.0, root, 1.4, 90);
+            bass!(2.5, root + 3, 0.9, 80);
+        }
+        // pop, rock y resto: base clara de banda.
+        _ => {
+            drum!(0.0, 0, 94, 34);
+            drum!(2.0, 0, 90, 0);
+            drum!(1.0, 1, 90, 26);
+            drum!(3.0, 1, 90, 26);
+            for i in 0..8 {
+                drum!(i as f32 * 0.5, 2, 54, 62);
+            }
+            bass!(0.0, root, 0.45, 86);
+            bass!(1.0, root, 0.45, 80);
+            bass!(2.0, root + 7, 0.45, 84);
+            bass!(3.0, root + 12, 0.45, 82);
+        }
+    }
+    ev.sort_by(|a, b| a.offset.partial_cmp(&b.offset).unwrap_or(std::cmp::Ordering::Equal));
+    ev
 }
 
 #[cfg(test)]
@@ -603,6 +1089,8 @@ mod tests {
                 let v = Voice::Drum(DrumVoice {
                     kind,
                     row,
+                    music: false,
+                    delay: 0.0,
                     t: 0.0,
                     vel: 0.9,
                     pan: 0.0,
@@ -624,6 +1112,8 @@ mod tests {
             Voice::Drum(DrumVoice {
                 kind: 0,
                 row: 0,
+                music: false,
+                delay: 0.0,
                 t: 0.0,
                 vel: 1.0,
                 pan: 0.0,
@@ -684,6 +1174,8 @@ mod tests {
             voices.push(Voice::Drum(DrumVoice {
                 kind: crate::lessons::pad_sound(pad),
                 row: 3 - pad / 4,
+                music: false,
+                delay: 0.0,
                 t: 0.0,
                 vel: 1.0,
                 pan: 0.0,
@@ -727,5 +1219,113 @@ mod tests {
             lp: 0.0,
         })
         .layer(), 2);
+    }
+
+
+    #[test]
+    fn sample_suena_desde_el_offset_y_es_capa_musica() {
+        // Rampa 0..1 a 48 kHz: desde 0,5 s debe salir ~0,5 y avanzar.
+        let data: Arc<Vec<f32>> = Arc::new((0..48_000).map(|i| i as f32 / 48_000.0).collect());
+        let mut v = Voice::Sample(SampleVoice {
+            data: data.clone(),
+            pos: 24_000.0,
+            rate: 48_000.0,
+            delay: 0.0,
+            gain: 1.0,
+        });
+        assert_eq!(v.layer(), 3);
+        assert!(v.is_music());
+        let first = v.next(SR);
+        assert!((first - 0.5).abs() < 0.01, "offset: {first}");
+        let xs = render(v, 0.6);
+        assert!(xs.iter().all(|x| x.is_finite()));
+        // Con retardo: silencio hasta que toca.
+        let mut delayed = Voice::Sample(SampleVoice {
+            data,
+            pos: 0.0,
+            rate: 48_000.0,
+            delay: 0.1,
+            gain: 1.0,
+        });
+        assert_eq!(delayed.next(SR), 0.0);
+        // Backing de «mis canciones»: sin batería que duplique tus golpes.
+        let ev = backing_pattern("mis canciones", true, 0);
+        assert!(!ev.is_empty());
+        assert!(
+            ev.iter().all(|e| !matches!(e.kind, BackingKind::Drum(_))),
+            "sin batería en mis canciones"
+        );
+    }
+
+    #[test]
+    fn patrones_de_base_por_genero() {
+        for genre in ["pop", "house", "hip-hop", "funk", "latin", "ambient", "drum and bass", "rock"] {
+            let ev = backing_pattern(genre, false, 0);
+            assert!(!ev.is_empty(), "{genre} sin base");
+            assert!(ev.iter().all(|e| (0.0..4.0).contains(&e.offset)), "{genre} fuera de compás");
+            assert!(
+                ev.iter().any(|e| matches!(e.kind, BackingKind::Chord(_))),
+                "{genre} sin acorde"
+            );
+            assert!(
+                ev.iter().any(|e| matches!(e.kind, BackingKind::Bass(_))),
+                "{genre} sin bajo"
+            );
+        }
+        // Ambient: sin batería, manda el acorde.
+        let amb = backing_pattern("ambient", false, 0);
+        assert!(!amb.iter().any(|e| matches!(e.kind, BackingKind::Drum(_))));
+        // La progresión cambia de compás en compás.
+        let roots: Vec<u8> = (0..4)
+            .map(|bar| match backing_pattern("pop", false, bar)[0].kind {
+                BackingKind::Chord(c) => c[0],
+                _ => 0,
+            })
+            .collect();
+        assert!(roots.windows(2).any(|w| w[0] != w[1]), "progresión plana: {roots:?}");
+    }
+
+    #[test]
+    fn base_pads_deja_hueco_al_usuario() {
+        // En Pads, kick/snare/clap de la base van suaves o ausentes para
+        // no duplicar lo que debes tocar; hat/bajo/acordes siguen.
+        let pads = backing_pattern("house", true, 0);
+        for e in &pads {
+            if let BackingKind::Drum(kind) = e.kind {
+                if kind != 2 {
+                    assert!(e.velocity <= 34, "drum {kind} demasiado fuerte en Pads: {}", e.velocity);
+                }
+            }
+        }
+        assert!(pads.iter().any(|e| e.kind == BackingKind::Drum(2)), "sin hat en Pads");
+        let keys = backing_pattern("house", false, 0);
+        assert!(keys.iter().any(|e| e.kind == BackingKind::Drum(0) && e.velocity > 80));
+    }
+
+    #[test]
+    fn bajo_y_acorde_suenan_y_respetan_retardo() {
+        let mut bass = Voice::Bass(BassVoice {
+            freq: 65.4,
+            t: -0.05,
+            dur: 0.6,
+            vel: 0.9,
+            phase: 0.0,
+            lp: 0.0,
+        });
+        let xs: Vec<f32> = (0..(0.7 * SR) as usize).map(|_| bass.next(SR)).collect();
+        // Silencio durante el retardo programado.
+        assert!(xs[..(0.04 * SR) as usize].iter().all(|x| *x == 0.0));
+        assert_sana(&xs[(0.1 * SR) as usize..], "bajo");
+        let pad = render(
+            Voice::Pad(PadVoice {
+                freqs: [261.6, 329.6, 392.0],
+                phases: [0.0; 3],
+                t: 0.0,
+                dur: 2.0,
+                vel: 0.8,
+            }),
+            1.0,
+        );
+        assert_sana(&pad, "acorde ambiente");
     }
 }

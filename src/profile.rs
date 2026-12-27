@@ -1,6 +1,7 @@
 //! Perfil persistente en JSON dentro de la carpeta de datos del usuario
 //! (nunca junto al ejecutable: sobrevive a las actualizaciones).
 
+use crate::device::DeviceAssignment;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -23,14 +24,80 @@ pub struct Settings {
     /// Subdivisión: 1 negras, 2 corcheas, 3 tresillos, 4 semicorcheas.
     #[serde(default = "default_subdiv")]
     pub metronome_subdiv: u8,
+    /// Offset de calibración por dispositivo MIDI (clave: nombre del puerto).
+    /// Cada instrumento tiene su latencia: se guarda la suya.
+    #[serde(default)]
+    pub device_offsets: HashMap<String, f32>,
+    /// Offset para teclado/ratón del ordenador. `None` = usar el `offset_ms`
+    /// histórico (perfiles v2.0.0 y anteriores).
+    #[serde(default)]
+    pub keyboard_offset_ms: Option<f32>,
+    /// Mostrar «Escucha y posición» antes de cada lección/paso.
+    #[serde(default = "default_true")]
+    pub show_position_screen: bool,
+    /// Distribución de pads en espejo horizontal (zurdos / otra mano).
+    #[serde(default)]
+    pub pad_flip: bool,
+    /// Música de fondo integrada por lección (batería/bajo/acordes).
+    #[serde(default = "default_true")]
+    pub music_enabled: bool,
+    /// Volumen de la música de fondo 0..=1 (separado del instrumento).
+    #[serde(default = "default_music_volume")]
+    pub music_volume: f32,
 }
+
+fn default_music_volume() -> f32 { 0.7 }
+
+fn default_true() -> bool { true }
 
 fn default_daily_goal() -> f32 { 5.0 }
 fn default_subdiv() -> u8 { 1 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { midi_port: None, offset_ms: 0.0, volume: 0.8, muted: false, metronome: true, daily_goal_min: 5.0, metronome_sound: 0, metronome_subdiv: 1 }
+        Self {
+            midi_port: None,
+            offset_ms: 0.0,
+            volume: 0.8,
+            muted: false,
+            metronome: true,
+            daily_goal_min: 5.0,
+            metronome_sound: 0,
+            metronome_subdiv: 1,
+            device_offsets: HashMap::new(),
+            keyboard_offset_ms: None,
+            show_position_screen: true,
+            pad_flip: false,
+            music_enabled: true,
+            music_volume: 0.7,
+        }
+    }
+}
+
+impl Settings {
+    /// Offset que se aplica a los golpes MIDI de `device` (nombre de puerto).
+    /// Sin calibración propia se usa el offset general histórico.
+    pub fn offset_for_device(&self, device: Option<&str>) -> f32 {
+        device
+            .and_then(|d| self.device_offsets.get(d).copied())
+            .unwrap_or(self.offset_ms)
+    }
+
+    /// Offset para teclado/ratón del ordenador.
+    pub fn offset_for_keyboard(&self) -> f32 {
+        self.keyboard_offset_ms.unwrap_or(self.offset_ms)
+    }
+
+    pub fn set_device_offset(&mut self, device: &str, ms: f32) {
+        self.device_offsets
+            .insert(device.to_string(), crate::latency::clamp_offset(ms));
+    }
+
+    pub fn set_keyboard_offset(&mut self, ms: f32) {
+        let ms = crate::latency::clamp_offset(ms);
+        self.keyboard_offset_ms = Some(ms);
+        // Mantén el campo histórico en sincronía para versiones anteriores.
+        self.offset_ms = ms;
     }
 }
 
@@ -62,6 +129,10 @@ pub struct Profile {
     /// Curso en curso / última posición.
     #[serde(default)]
     pub current_course: Option<String>,
+    /// Asignación de teclas/pads por dispositivo MIDI (clave: nombre del
+    /// puerto). La próxima vez que se conecte entra ya asignado.
+    #[serde(default)]
+    pub device_maps: HashMap<String, DeviceAssignment>,
 }
 
 impl Default for Profile {
@@ -86,6 +157,7 @@ impl Default for Profile {
             practice_secs: HashMap::new(),
             theme: 0,
             current_course: None,
+            device_maps: HashMap::new(),
         }
     }
 }
@@ -199,6 +271,17 @@ impl Profile {
     pub fn pad_for_midi_note(&self, note: u8) -> Option<u8> {
         self.pad_map.iter().position(|&p| p == Some(note)).map(|i| i as u8)
     }
+
+    /// Pad para una nota del dispositivo conectado: primero su asignación
+    /// guardada y, si no la tiene o la nota no está en ella, el mapa general.
+    pub fn pad_for_device_note(&self, device: Option<&str>, note: u8) -> Option<u8> {
+        if let Some(map) = device.and_then(|d| self.device_maps.get(d)) {
+            if let Some(pad) = map.pad_for_note(note) {
+                return Some(pad);
+            }
+        }
+        self.pad_for_midi_note(note)
+    }
 }
 
 pub struct Achievement {
@@ -256,5 +339,43 @@ mod tests {
         let q: Profile = serde_json::from_str(&text).unwrap();
         assert_eq!(q.xp, 123);
         assert_eq!(q.stars.get("keys-01"), Some(&3));
+    }
+
+    #[test]
+    fn perfil_v2_carga_sin_campos_nuevos() {
+        // JSON tal y como lo guardaba la v2.0.0: sin device_maps ni offsets
+        // por dispositivo. Debe cargar con los valores por defecto.
+        let json = r#"{
+            "xp": 500, "stars": {"keys-01": 3}, "best_score": {},
+            "achievements": ["primera"], "last_day": 20000, "streak": 2,
+            "pad_map": [36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51],
+            "settings": {"midi_port": "MPK mini", "offset_ms": 25.0,
+                         "volume": 0.8, "muted": false, "metronome": true},
+            "lessons_completed": 3
+        }"#;
+        let p: Profile = serde_json::from_str(json).expect("perfil v2.0.0");
+        assert_eq!(p.xp, 500);
+        assert!(p.device_maps.is_empty());
+        assert!(p.settings.device_offsets.is_empty());
+        // El offset histórico sigue aplicando a todo hasta calibrar.
+        assert_eq!(p.settings.offset_for_device(Some("MPK mini")), 25.0);
+        assert_eq!(p.settings.offset_for_keyboard(), 25.0);
+    }
+
+    #[test]
+    fn offsets_por_dispositivo_y_teclado() {
+        let mut p = Profile::default();
+        p.settings.set_device_offset("Launchpad Mini", 42.0);
+        p.settings.set_keyboard_offset(12.0);
+        assert_eq!(p.settings.offset_for_device(Some("Launchpad Mini")), 42.0);
+        assert_eq!(p.settings.offset_for_device(Some("Otro")), 12.0);
+        assert_eq!(p.settings.offset_for_keyboard(), 12.0);
+        // Roundtrip con asignación guardada por dispositivo.
+        let det = crate::device::detect("MPK mini mk3");
+        p.device_maps.insert("MPK mini mk3".into(), det.assignment);
+        let text = serde_json::to_string(&p).unwrap();
+        let q: Profile = serde_json::from_str(&text).unwrap();
+        assert_eq!(q.pad_for_device_note(Some("MPK mini mk3"), 36), Some(12));
+        assert_eq!(q.settings.offset_for_device(Some("Launchpad Mini")), 42.0);
     }
 }

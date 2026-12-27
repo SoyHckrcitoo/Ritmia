@@ -254,4 +254,246 @@ test("catálogo v2: 24+24 lecciones válidas y 8 cursos con referencias reales",
   }
 });
 
+
+/* ===== v3: calibración, perfiles, links, MIDI, audio ===== */
+test("v3 calibración: desfase medio sin outliers", () => {
+  const r = L.calibrationOffset([40, 42, 38, 41, 39, 43, 40, 300, -220, 41]);
+  assert.equal(r.offsetMs, 41);
+  assert.equal(r.used, 8);
+  assert.equal(r.rejected, 2);
+  assert.equal(r.reliable, true);
+  assert.equal(L.calibrationOffset([]).reliable, false);
+  assert.equal(L.correctedDelta(91, 41), 50);
+  assert.equal(L.timingLabelEs(L.correctedDelta(91, 41)), "Perfecto");
+  assert.equal(L.timingLabelEs(-90), "Adelantado");
+  assert.equal(L.timingLabelEs(90), "Tarde");
+});
+
+test("v3 perfiles MIDI: detección por nombre y mapas de pads", () => {
+  const cases = [
+    ["MPK mini mk3", "akai-mpk"], ["Akai MPD218", "akai-mpd"],
+    ["MPC One", "akai-mpc"], ["Launchpad X", "novation-launchpad"],
+    ["Launchkey Mini MK3", "novation-launchkey"], ["Maschine Mikro MK3", "ni-maschine"],
+    ["Komplete Kontrol A49", "ni-komplete"], ["MiniLab 3", "arturia-minilab"],
+    ["BeatStep Pro", "arturia-beatstep"], ["KeyLab Essential 49", "arturia-keylab"],
+    ["nanoPAD2", "korg-nanopad"], ["nanoKEY2", "korg-nanokey"],
+    ["Roland A-49", "roland-keys"], ["Yamaha P-125", "yamaha-keys"],
+    ["Alesis V25", "alesis-v"], ["Oxygen Pro 49", "maudio-oxygen"],
+    ["Nektar Impact LX49+", "nektar-impact"], ["USB MIDI Keyboard", "generic-keys"]
+  ];
+  for (const [name, id] of cases) assert.equal(L.detectDeviceProfile(name).id, id, name);
+  assert.equal(L.detectDeviceProfile("Cosa Rara 3000").unknown, true);
+  // Cromático base 36: inferior izquierdo (36) -> pad 12 (kick), superior der (51) -> pad 3
+  const chrom = L.buildPadMapForProfile(L.detectDeviceProfile("MPD218"));
+  assert.equal(chrom[36], 12); assert.equal(chrom[39], 15);
+  assert.equal(chrom[48], 0); assert.equal(chrom[51], 3);
+  assert.equal(Object.keys(chrom).length, 16);
+  // Launchpad: 11 inferior izq -> 12; 44 superior der del bloque -> 3
+  const lp = L.buildPadMapForProfile(L.detectDeviceProfile("Launchpad X"));
+  assert.equal(lp[11], 12); assert.equal(lp[44], 3);
+  // MPC clásico: 37 inferior izq -> 12, 53 superior der -> 3
+  const mpc = L.buildPadMapForProfile(L.detectDeviceProfile("MPC Live"));
+  assert.equal(mpc[37], 12); assert.equal(mpc[53], 3);
+  // GM: kick 36 -> 12, caja 38 -> 13, hat 42 -> 14
+  assert.equal(L.gmPadForNote(36), 12);
+  assert.equal(L.gmPadForNote(38), 13);
+  assert.equal(L.gmPadForNote(42), 14);
+  assert.equal(L.foldMidiToRange(48), 60);
+  assert.equal(L.foldMidiToRange(96), 84 - 12);
+  assert.equal(L.foldMidiToRange(72), 72);
+});
+
+test("v3 asistente 4 toques deduce el mapa de un desconocido", () => {
+  // Rejilla cromática base 40, columnas +1, filas +4
+  const deduced = L.deducePadMapFromCorners([40, 43, 52, 55]);
+  assert.ok(deduced);
+  assert.equal(deduced.map[40], 12);
+  assert.equal(deduced.map[55], 3);
+  assert.equal(Object.keys(deduced.map).length, 16);
+  // Rejilla tipo Launchpad base 11 (+1 columna, +10 fila)
+  const lp = L.deducePadMapFromCorners([11, 14, 41, 44]);
+  assert.equal(lp.map[11], 12); assert.equal(lp.map[44], 3);
+  // Inconsistente -> null
+  assert.equal(L.deducePadMapFromCorners([40, 43, 52, 99]), null);
+  assert.equal(L.deducePadMapFromCorners([40, 40, 52, 55]), null);
+});
+
+test("v3 links Spotify/YouTube: parseo sin ripear", () => {
+  const yt = L.parseMediaLink("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s");
+  assert.equal(yt.platform, "youtube"); assert.equal(yt.id, "dQw4w9WgXcQ");
+  assert.match(yt.embedUrl, /youtube-nocookie\.com\/embed\/dQw4w9WgXcQ/);
+  assert.match(yt.oembedUrl, /youtube\.com\/oembed/);
+  assert.equal(L.parseMediaLink("https://youtu.be/dQw4w9WgXcQ?si=x").id, "dQw4w9WgXcQ");
+  assert.equal(L.parseMediaLink("https://www.youtube.com/shorts/abcDEF123_-").id, "abcDEF123_-");
+  assert.equal(L.parseMediaLink("https://music.youtube.com/watch?v=dQw4w9WgXcQ").platform, "youtube");
+  const sp = L.parseMediaLink("https://open.spotify.com/intl-es/track/4cOdK2wGLETKBW3PvgPWqT?si=zz");
+  assert.equal(sp.platform, "spotify"); assert.equal(sp.kind, "track");
+  assert.match(sp.embedUrl, /open\.spotify\.com\/embed\/track\//);
+  assert.equal(L.parseMediaLink("spotify:track:4cOdK2wGLETKBW3PvgPWqT").id, "4cOdK2wGLETKBW3PvgPWqT");
+  assert.equal(L.parseMediaLink("https://example.com/video/123"), null);
+  assert.equal(L.parseMediaLink("no es un link"), null);
+  assert.equal(L.parseMediaLink(""), null);
+});
+
+function buildMidiFixture() {
+  // Formato 1, PPQ 480. Pista 0: tempo 120 BPM. Pista 1: melodía. Pista 2: batería (canal 10).
+  const u32 = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const u16 = n => [(n >> 8) & 255, n & 255];
+  const vlq = n => { const out = [n & 127]; n >>= 7; while (n) { out.unshift((n & 127) | 128); n >>= 7; } return out; };
+  const track = events => {
+    const body = events.flat();
+    return [..."MTrk"].map(c => c.charCodeAt(0)).concat(u32(body.length), body);
+  };
+  const header = [..."MThd"].map(c => c.charCodeAt(0)).concat(u32(6), u16(1), u16(3), u16(480));
+  const tempoTrack = track([
+    [...vlq(0), 0xff, 0x03, 5, ..."Tempo"].map(x => typeof x === "string" ? x.charCodeAt(0) : x),
+    [...vlq(0), 0xff, 0x51, 3, 0x07, 0xa1, 0x20], // 500000 us = 120 BPM
+    [...vlq(0), 0xff, 0x2f, 0]
+  ]);
+  // Melodía: Do4 Mi4 Sol4 Do5 en negras (running status en la 2ª nota), luego acorde
+  const melody = track([
+    [...vlq(0), 0x90, 60, 100], [...vlq(480), 0x80, 60, 0],
+    [...vlq(0), 0x90, 64, 90], [...vlq(480), 64, 0], // running status, vel 0 = off
+    [...vlq(0), 0x90, 67, 95], [...vlq(480), 0x80, 67, 0],
+    [...vlq(0), 0x90, 48, 100], [...vlq(0), 0x90, 72, 100],
+    [...vlq(960), 0x80, 48, 0], [...vlq(0), 0x80, 72, 0],
+    [...vlq(0), 0xff, 0x2f, 0]
+  ]);
+  // Batería canal 9: kick 36, hat 42, caja 38, hat 42 (corcheas)
+  const drums = track([
+    [...vlq(0), 0x99, 36, 110], [...vlq(240), 0x89, 36, 0],
+    [...vlq(0), 0x99, 42, 80], [...vlq(240), 0x89, 42, 0],
+    [...vlq(0), 0x99, 38, 105], [...vlq(240), 0x89, 38, 0],
+    [...vlq(0), 0x99, 42, 80], [...vlq(240), 0x89, 42, 0],
+    [...vlq(0), 0xff, 0x2f, 0]
+  ]);
+  return new Uint8Array([...header, ...tempoTrack, ...melody, ...drums]);
+}
+
+test("v3 parser MIDI propio: pistas, tempo, running status y charts", () => {
+  const parsed = L.parseMidiFile(buildMidiFixture());
+  assert.equal(parsed.format, 1);
+  assert.equal(parsed.ppq, 480);
+  assert.equal(parsed.bpm, 120);
+  assert.equal(parsed.tracks.length, 3);
+  assert.equal(parsed.tracks[0].name, "Tempo");
+  assert.equal(parsed.tracks[1].noteCount, 5);
+  assert.equal(parsed.tracks[2].isDrums, true);
+  const keys = L.midiChartFromTrack(parsed, 1, { mode: "keys", density: 0.8 });
+  // 48 se pliega a 60 por octavas; el acorde queda 60+72 en el beat 3
+  assert.deepEqual(keys.notes, [[0, 60, 1], [1, 64, 1], [2, 67, 1], [3, 60, 2], [3, 72, 2]]);
+  assert.equal(keys.bpm, 120);
+  assert.ok(keys.difficulty >= 1 && keys.difficulty <= 5);
+  const pads = L.midiChartFromTrack(parsed, 2, { mode: "pads", density: 0.8 });
+  assert.deepEqual(pads.notes.map(n => n.slice(0, 2)), [[0, 12], [0.5, 14], [1, 13], [1.5, 14]]);
+  assert.throws(() => L.parseMidiFile(new Uint8Array([1, 2, 3])), /MIDI/);
+  assert.equal(L.difficultyFromDensity(0.2, 1), 1);
+  assert.equal(L.difficultyFromDensity(3.5, 3), 5);
+});
+
+test("v3 análisis de audio sintético: tempo, onsets y chart", () => {
+  // 8 segundos a 120 BPM: golpe grave (kick) en cada pulso y tono agudo en contratiempo
+  const sr = 22050, dur = 8, samples = new Float32Array(sr * dur);
+  const burst = (t0, freq, amp, len) => {
+    const start = Math.floor(t0 * sr), n = Math.floor(len * sr);
+    for (let i = 0; i < n && start + i < samples.length; i++) {
+      samples[start + i] += amp * Math.sin(2 * Math.PI * freq * i / sr) * Math.exp(-i / (sr * 0.05));
+    }
+  };
+  for (let beat = 0; beat < 16; beat++) {
+    burst(beat * 0.5, 90, 0.9, 0.22);            // kick en el pulso
+    burst(beat * 0.5 + 0.25, 5200, 0.35, 0.08);  // hat en contratiempo
+  }
+  const analysis = L.analyzeAudio(samples, sr);
+  assert.ok(Math.abs(analysis.bpm - 120) <= 6, "bpm detectado " + analysis.bpm);
+  assert.ok(analysis.onsets.length >= 20, "onsets " + analysis.onsets.length);
+  const pads = L.chartFromAnalysis(analysis, { mode: "pads", density: 0.7 });
+  assert.ok(pads.notes.length >= 16);
+  assert.ok(pads.notes.some(n => n[1] === 12), "hay kicks en el chart de pads");
+  assert.ok(pads.notes.every(n => n[1] >= 0 && n[1] <= 15));
+  const keys = L.chartFromAnalysis(analysis, { mode: "keys", density: 0.5 });
+  assert.ok(keys.notes.every(n => n[1] >= 60 && n[1] <= 83));
+  const sparse = L.chartFromAnalysis(analysis, { mode: "pads", density: 0.1 });
+  assert.ok(sparse.notes.length <= pads.notes.length, "menos densidad = menos notas");
+});
+
+test("v3 tap recording: golpes grabados -> chart cuantizado", () => {
+  const chart = L.chartFromTapEvents([
+    { time: 0.01, value: 12 }, { time: 0.51, value: 13 },
+    { time: 0.99, value: 12 }, { time: 1.02, value: 12 }, // duplicado en el mismo slot
+    { time: 1.49, value: 14 }
+  ], { bpm: 120, mode: "pads" });
+  assert.deepEqual(chart.notes, [[0, 12], [1, 13], [2, 12], [3, 14]]);
+  const keys = L.chartFromTapEvents([{ time: 0, value: 48 }], { bpm: 100, mode: "keys" });
+  assert.equal(keys.notes[0][1], 60, "pliega a la octava jugable");
+});
+
+
+test("v3 notas largas Keys: duración derivada, real MIDI y tap con hold", () => {
+  const derived = L.deriveDurations([[0,60],[0.5,62],[1,64],[3,65],[4,67]]);
+  assert.equal(derived[0], 0.425);
+  assert.equal(derived[2], 1.75, "hueco de 2 pulsos = nota larga");
+  assert.equal(derived[4], 1.75, "última nota larga de cierre");
+  const lesson = L.LESSON_BY_ID["keys-6"];
+  assert.ok(lesson.notes.every(n => n[2] > 0), "todas las notas Keys traen duración");
+  assert.ok(lesson.notes.some(n => n[2] >= 1.5), "hay notas largas reales en pasos avanzados");
+  const parsed = L.parseMidiFile(buildMidiFixture());
+  const chart = L.midiChartFromTrack(parsed, 1, {mode:"keys", density:0.8});
+  assert.equal(chart.notes[0][2], 1, "duración real del MIDI (negra = 1 pulso)");
+  assert.equal(chart.notes[3][2], 2, "acorde final de blanca = 2 pulsos");
+  const tap = L.chartFromTapEvents(
+    [{time:0,value:60,durationSec:1.5},{time:2,value:64}],
+    {bpm:120, mode:"keys"});
+  assert.equal(tap.notes[0][2], 3, "hold grabado de 1,5 s a 120 BPM = 3 pulsos");
+});
+
+
+test("v3 nada se mueve hasta t=0: posición visual congelada", () => {
+  assert.equal(L.frozenPos(-4), 0);
+  assert.equal(L.frozenPos(-0.001), 0);
+  assert.equal(L.frozenPos(0), 0);
+  assert.equal(L.frozenPos(0.5), 0.5);
+  // Keys: la nota está quieta en su sitio inicial durante la cuenta atrás
+  const yAntes = L.keysNoteBottomY(1, -3, 400, 2);
+  const yJustoAntes = L.keysNoteBottomY(1, -0.001, 400, 2);
+  const yEnCero = L.keysNoteBottomY(1, 0, 400, 2);
+  assert.equal(yAntes, yJustoAntes);
+  assert.equal(yAntes, yEnCero);
+  assert.ok(L.keysNoteBottomY(1, 0.5, 400, 2) > yEnCero, "desde t=0 sí cae");
+  // Pads: la nota no se acerca al playhead hasta t=0
+  const xAntes = L.padsNoteX(2, -2, 300, 80, 0.5);
+  assert.equal(xAntes, L.padsNoteX(2, 0, 300, 80, 0.5));
+  assert.ok(L.padsNoteX(2, 0.5, 300, 80, 0.5) < xAntes, "desde t=0 sí avanza");
+});
+
+test("v3 música integrada: patrones por género y hueco en Pads", () => {
+  for (const genre of L.GENRES) {
+    const keys = L.backingEventsForBar(genre, "keys", 0);
+    const pads = L.backingEventsForBar(genre, "pads", 0);
+    assert.ok(keys.length >= 6, genre + " con backing");
+    assert.ok(keys.every(e => e.step >= 0 && e.step <= 15), genre + " pasos en el compás");
+    assert.ok(keys.some(e => e.type === "chord" && e.step === 0), genre + " acorde al inicio");
+    assert.ok(keys.some(e => e.type === "bass"), genre + " con bajo");
+    assert.ok(!pads.some(e => ["kick","snare","clap"].includes(e.type)),
+      genre + " en Pads deja hueco a tus golpes");
+    assert.ok(pads.some(e => e.type === "bass") && pads.some(e => e.type === "chord"));
+  }
+  const house = L.backingEventsForBar("House", "keys", 0);
+  assert.deepEqual(house.filter(e => e.type === "kick").map(e => e.step), [0, 4, 8, 12]);
+  // La progresión cambia por compás (raíz distinta en el compás 3 de Pop)
+  const bar0 = L.backingEventsForBar("Pop", "keys", 0).find(e => e.type === "bass").midi;
+  const bar2 = L.backingEventsForBar("Pop", "keys", 2).find(e => e.type === "bass").midi;
+  assert.notEqual(bar0, bar2);
+});
+
+test("v3 paso siguiente: lección nueva Paso 1, avanza con estrellas, tope Paso 4", () => {
+  assert.equal(L.nextStepForStars([0,0,0,0]), 1);
+  assert.equal(L.nextStepForStars([]), 1);
+  assert.equal(L.nextStepForStars([2,0,0,0]), 2);
+  assert.equal(L.nextStepForStars([3,1,0,0]), 3);
+  assert.equal(L.nextStepForStars([1,1,1,0]), 4);
+  assert.equal(L.nextStepForStars([3,3,3,3]), 4);
+  assert.equal(L.nextStepForStars([0,3,3,3]), 1);
+});
+
 console.log("\n" + passed + " tests OK");

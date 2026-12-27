@@ -31,7 +31,7 @@
       earned += pts;
       var bar = Math.floor(n.beat / 4) + 1;
       if (!bars[bar]) bars[bar] = { bar: bar, notes: [], earned: 0, counts: { perfect: 0, early: 0, late: 0, miss: 0 } };
-      bars[bar].notes.push({ beat: n.beat, value: n.value, result: result, deltaMs: (n.deltaMs == null ? null : Math.round(n.deltaMs)), points: pts });
+      bars[bar].notes.push({ beat: n.beat, value: n.value, result: result, deltaMs: (n.deltaMs == null ? null : Math.round(n.deltaMs)), points: pts, holdBroken: !!n.holdBroken });
       bars[bar].earned += pts;
       bars[bar].counts[result]++;
     });
@@ -90,7 +90,7 @@
     return {
       loop: loop,
       notes: notes.filter(function (n) { return n[0] >= loop.startBeat && n[0] < loop.endBeat; })
-        .map(function (n) { return { beat: n[0] - loop.startBeat, originalBeat: n[0], value: n[1] }; })
+        .map(function (n) { return { beat: n[0] - loop.startBeat, originalBeat: n[0], value: n[1], durBeats: n[2] }; })
     };
   }
 
@@ -577,9 +577,36 @@
     "Afrobeats":   {a:"#33230a", b:"#ffb703", motif:"dots"},
     "Latin":       {a:"#33160d", b:"#fb8500", motif:"diagonal"}
   };
+  /* Duración de cada nota Keys en pulsos: si el dato trae duración real
+     (MIDI, tap con mantenimiento) se respeta; si no, se deriva del hueco
+     hasta el siguiente ataque: hueco grande = nota larga para mantener. */
+  function deriveDurations(notes) {
+    var onsets = [];
+    notes.forEach(function (n) {
+      if (onsets.indexOf(n[0]) === -1) onsets.push(n[0]);
+    });
+    onsets.sort(function (a, b) { return a - b; });
+    return notes.map(function (n) {
+      if (n[2] != null && isFinite(n[2]) && n[2] > 0) {
+        return Math.max(0.2, Math.min(6, n[2]));
+      }
+      var idx = onsets.indexOf(n[0]);
+      var gap = idx + 1 < onsets.length ? onsets[idx + 1] - n[0] : 2;
+      if (gap >= 1.5) return Math.min(6, gap - 0.25);
+      if (gap >= 1) return 0.85;
+      return Math.max(0.2, gap * 0.85);
+    });
+  }
+  function withDurations(notes) {
+    var durations = deriveDurations(notes);
+    return notes.map(function (n, i) {
+      return [n[0], n[1], Math.round(durations[i] * 1000) / 1000];
+    });
+  }
   function finalizeLesson(l, mode) {
     l.mode = mode;
     l.notes.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    if (mode === "keys") l.notes = withDurations(l.notes);
     l.totalBeats = Math.ceil((l.notes[l.notes.length - 1][0] + 1) / 4) * 4;
     l.totalBars = l.totalBeats / 4;
     return l;
@@ -623,13 +650,668 @@
      lessonIds:["pads-10","keys-7","pads-16","keys-18","pads-17","keys-22"]}
   ];
 
+  /* ============ v3: calibración de latencia ============ */
+  function medianOf(list) {
+    if (!list.length) return 0;
+    var s = list.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(s.length / 2);
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+  /* Desfase medio sin outliers: mediana + rechazo por MAD (y suelo de 45 ms
+     para no tirar toques válidos cuando la serie es muy regular). */
+  function calibrationOffset(deltasMs) {
+    var clean = (deltasMs || []).filter(function (d) { return isFinite(d) && Math.abs(d) <= 400; });
+    if (!clean.length) return { offsetMs: 0, used: 0, rejected: 0, spreadMs: 0, reliable: false };
+    var med = medianOf(clean);
+    var mad = medianOf(clean.map(function (d) { return Math.abs(d - med); }));
+    var limit = Math.max(45, mad * 3.5);
+    var kept = clean.filter(function (d) { return Math.abs(d - med) <= limit; });
+    if (kept.length < Math.ceil(clean.length / 2)) kept = clean;
+    var mean = kept.reduce(function (s, d) { return s + d; }, 0) / kept.length;
+    var spread = Math.sqrt(kept.reduce(function (s, d) {
+      return s + (d - mean) * (d - mean);
+    }, 0) / kept.length);
+    return {
+      offsetMs: Math.round(mean), used: kept.length,
+      rejected: clean.length - kept.length,
+      spreadMs: Math.round(spread),
+      reliable: kept.length >= 6 && spread <= 45
+    };
+  }
+  function correctedDelta(deltaMs, offsetMs) { return deltaMs - (offsetMs || 0); }
+  function timingLabelEs(deltaMs) {
+    var kind = classifyTiming(deltaMs);
+    if (kind === "perfect") return "Perfecto";
+    if (kind === "early") return "Adelantado";
+    if (kind === "late") return "Tarde";
+    return "Fuera de tiempo";
+  }
+
+  /* ============ v3: perfiles de dispositivos MIDI ============
+     Asignación automática por nombre. padBase/padLayout describen cómo el
+     controlador suele enviar sus pads en su preset de fábrica; si el usuario
+     cambió el preset, el asistente guiado + learn lo corrigen y se guarda
+     por dispositivo. kind: keys | pads | both. */
+  var DEVICE_PROFILES = [
+    { id: "akai-mpk", brand: "Akai", model: "MPK (mini/249/261)", match: ["mpk"], kind: "both", padBase: 36, padLayout: "chromatic" },
+    { id: "akai-mpd", brand: "Akai", model: "MPD", match: ["mpd"], kind: "pads", padBase: 36, padLayout: "chromatic" },
+    { id: "akai-mpc", brand: "Akai", model: "MPC", match: ["mpc"], kind: "pads", padLayout: "mpc" },
+    { id: "akai-apc", brand: "Akai", model: "APC", match: ["apc"], kind: "pads", padBase: 36, padLayout: "chromatic" },
+    { id: "novation-launchpad", brand: "Novation", model: "Launchpad", match: ["launchpad"], kind: "pads", padLayout: "launchpad" },
+    { id: "novation-launchkey", brand: "Novation", model: "Launchkey", match: ["launchkey"], kind: "both", padBase: 36, padLayout: "chromatic" },
+    { id: "novation-circuit", brand: "Novation", model: "Circuit", match: ["circuit"], kind: "pads", padLayout: "gm" },
+    { id: "ni-maschine", brand: "Native Instruments", model: "Maschine", match: ["maschine"], kind: "pads", padBase: 36, padLayout: "chromatic" },
+    { id: "ni-komplete", brand: "Native Instruments", model: "Komplete Kontrol", match: ["komplete"], kind: "keys" },
+    { id: "arturia-minilab", brand: "Arturia", model: "MiniLab", match: ["minilab"], kind: "both", padBase: 36, padLayout: "chromatic" },
+    { id: "arturia-beatstep", brand: "Arturia", model: "BeatStep", match: ["beatstep"], kind: "pads", padBase: 36, padLayout: "chromatic" },
+    { id: "arturia-keylab", brand: "Arturia", model: "KeyLab", match: ["keylab"], kind: "both", padBase: 36, padLayout: "chromatic" },
+    { id: "arturia-keystep", brand: "Arturia", model: "KeyStep", match: ["keystep"], kind: "keys" },
+    { id: "korg-nanopad", brand: "Korg", model: "nanoPAD", match: ["nanopad", "nano pad"], kind: "pads", padBase: 36, padLayout: "chromatic" },
+    { id: "korg-nanokey", brand: "Korg", model: "nanoKEY", match: ["nanokey", "nano key"], kind: "keys" },
+    { id: "korg-microkey", brand: "Korg", model: "microKEY", match: ["microkey"], kind: "keys" },
+    { id: "roland-keys", brand: "Roland", model: "teclado (A/RD/FP/JUNO)", match: ["roland"], kind: "keys" },
+    { id: "yamaha-keys", brand: "Yamaha", model: "teclado/piano (P/PSR/CP/NP)", match: ["yamaha"], kind: "keys" },
+    { id: "alesis-v", brand: "Alesis", model: "V25/V49/V61", match: ["alesis v", "v25", "v49", "v61"], kind: "both", padBase: 36, padLayout: "chromatic" },
+    { id: "alesis", brand: "Alesis", model: "Q / SamplePad / Nitro", match: ["alesis"], kind: "both", padLayout: "gm" },
+    { id: "maudio-oxygen", brand: "M-Audio", model: "Oxygen / Axiom / Code", match: ["oxygen", "axiom", "m-audio", "m audio"], kind: "both", padBase: 36, padLayout: "chromatic" },
+    { id: "nektar-impact", brand: "Nektar", model: "Impact / Panorama / Aura", match: ["nektar", "impact lx", "panorama", "aura"], kind: "both", padBase: 36, padLayout: "chromatic" },
+    { id: "casio", brand: "Casio", model: "teclado/piano", match: ["casio", "privia", "celviano"], kind: "keys" },
+    { id: "generic-keys", brand: "Genérico", model: "teclado MIDI", match: ["keyboard", "piano", "keys", "keystation"], kind: "keys" },
+    { id: "generic-pads", brand: "Genérico", model: "controlador de pads (GM)", match: ["pad", "drum", "trigger"], kind: "pads", padLayout: "gm" }
+  ];
+  function detectDeviceProfile(name) {
+    var n = normalizeText(name || "");
+    for (var i = 0; i < DEVICE_PROFILES.length; i++) {
+      var p = DEVICE_PROFILES[i];
+      for (var j = 0; j < p.match.length; j++) {
+        if (n.indexOf(normalizeText(p.match[j])) !== -1) return p;
+      }
+    }
+    return { id: "generic", brand: "Desconocido", model: name || "Dispositivo MIDI",
+             kind: "both", padLayout: "gm", unknown: true };
+  }
+  /* Mapa GM de batería -> pads Ritmia (0..15, fila superior primero). */
+  var GM_PAD_MAP = {35:8,36:12,37:13,38:13,39:15,40:9,41:5,42:14,43:5,44:10,
+    45:4,46:6,47:4,48:2,49:3,50:2,51:0,52:7,53:0,54:1,55:7,56:1,57:3,59:6};
+  function gmPadForNote(note) {
+    if (GM_PAD_MAP[note] !== undefined) return GM_PAD_MAP[note];
+    if (note >= 36 && note <= 51) {
+      var rel = note - 36;
+      return (3 - Math.floor(rel / 4)) * 4 + (rel % 4);
+    }
+    return null;
+  }
+  /* Nota MIDI -> padIndex según el layout del perfil. Los pads Ritmia van
+     0..15 de arriba abajo; en el controlador la nota más baja suele ser el
+     pad inferior izquierdo, así que se invierten las filas. */
+  function buildPadMapForProfile(profile) {
+    var map = {};
+    if (!profile) return map;
+    var layout = profile.padLayout || "gm";
+    if (layout === "gm") {
+      Object.keys(GM_PAD_MAP).forEach(function (k) { map[k] = GM_PAD_MAP[k]; });
+      return map;
+    }
+    if (layout === "mpc") {
+      /* Asignación clásica de pads MPC (banco A), de abajo a arriba. */
+      var mpc = [37,36,42,82, 40,38,46,44, 48,47,45,43, 49,55,51,53];
+      mpc.forEach(function (note, i) {
+        var rowFromBottom = Math.floor(i / 4), col = i % 4;
+        map[note] = (3 - rowFromBottom) * 4 + col;
+      });
+      return map;
+    }
+    if (layout === "launchpad") {
+      /* Rejilla tipo Launchpad: nota = 11 + fila*10 + columna (fila 0 abajo).
+         Se asigna el bloque inferior izquierdo 4x4 a los 16 pads. */
+      for (var row = 0; row < 4; row++) for (var col = 0; col < 4; col++) {
+        map[11 + row * 10 + col] = (3 - row) * 4 + col;
+      }
+      return map;
+    }
+    /* chromatic: 16 notas seguidas desde padBase, inferior izquierdo primero */
+    var base = profile.padBase != null ? profile.padBase : 36;
+    for (var i = 0; i < 16; i++) {
+      var r = Math.floor(i / 4), c = i % 4;
+      map[base + i] = (3 - r) * 4 + c;
+    }
+    return map;
+  }
+  /* Asistente de 4 toques para desconocidos: esquinas en orden
+     [inferior-izq, inferior-der, superior-izq, superior-der]. */
+  function deducePadMapFromCorners(corners) {
+    if (!corners || corners.length !== 4 || corners.some(function (n) { return !isFinite(n); })) return null;
+    var bl = corners[0], br = corners[1], tl = corners[2], tr = corners[3];
+    var colStep = (br - bl) / 3, rowStep = (tl - bl) / 3;
+    if (!Number.isInteger(colStep) || !Number.isInteger(rowStep)) return null;
+    if (colStep === 0 || rowStep === 0) return null;
+    if (Math.abs((bl + 3 * colStep + 3 * rowStep) - tr) > 0) return null;
+    var map = {};
+    for (var row = 0; row < 4; row++) for (var col = 0; col < 4; col++) {
+      var note = bl + col * colStep + row * rowStep;
+      if (note < 0 || note > 127) return null;
+      map[note] = (3 - row) * 4 + col;
+    }
+    return { map: map, base: bl, colStep: colStep, rowStep: rowStep };
+  }
+  /* Pliega cualquier nota de teclado al rango del piano en pantalla (60-83)
+     por octavas, para que un teclado de 25 teclas también juegue todo. */
+  function foldMidiToRange(midi, low, high) {
+    low = low == null ? 60 : low; high = high == null ? 83 : high;
+    var m = Math.round(midi);
+    while (m < low) m += 12;
+    while (m > high) m -= 12;
+    return m;
+  }
+
+  /* ============ v3: links Spotify / YouTube (sin ripear) ============
+     Solo se detecta plataforma/ID y se construyen URLs oficiales de
+     oEmbed e incrustación. Nada de descargar ni convertir audio. */
+  function parseMediaLink(input) {
+    var raw = String(input || "").trim();
+    if (!raw) return null;
+    var uri = /^spotify:(track|album|playlist|episode):([A-Za-z0-9]{10,})$/.exec(raw);
+    if (uri) return spotifyLink(uri[1], uri[2]);
+    var url;
+    try { url = new URL(raw.indexOf("://") === -1 ? "https://" + raw : raw); }
+    catch (e) { return null; }
+    var host = url.hostname.replace(/^www\./, "").replace(/^m\./, "");
+    var parts = url.pathname.split("/").filter(Boolean);
+    if (host === "youtu.be" && parts[0]) return youtubeLink(parts[0]);
+    if (host === "youtube.com" || host === "music.youtube.com" ||
+        host === "youtube-nocookie.com") {
+      var v = url.searchParams.get("v");
+      if (v) return youtubeLink(v);
+      if (["shorts", "live", "embed", "v"].indexOf(parts[0]) !== -1 && parts[1]) {
+        return youtubeLink(parts[1]);
+      }
+      return null;
+    }
+    if (host === "open.spotify.com" || host === "play.spotify.com") {
+      if (parts[0] && parts[0].indexOf("intl-") === 0) parts.shift();
+      if (parts[0] === "embed") parts.shift();
+      if (["track", "album", "playlist", "episode"].indexOf(parts[0]) !== -1 && parts[1]) {
+        return spotifyLink(parts[0], parts[1]);
+      }
+      return null;
+    }
+    return null;
+  }
+  function youtubeLink(id) {
+    if (!/^[A-Za-z0-9_-]{6,20}$/.test(id)) return null;
+    var canonical = "https://www.youtube.com/watch?v=" + id;
+    return { platform: "youtube", kind: "video", id: id, canonicalUrl: canonical,
+      embedUrl: "https://www.youtube-nocookie.com/embed/" + id + "?enablejsapi=1&rel=0",
+      oembedUrl: "https://www.youtube.com/oembed?url=" + encodeURIComponent(canonical) + "&format=json" };
+  }
+  function spotifyLink(kind, id) {
+    if (!/^[A-Za-z0-9]{10,}$/.test(id)) return null;
+    var canonical = "https://open.spotify.com/" + kind + "/" + id;
+    return { platform: "spotify", kind: kind, id: id, canonicalUrl: canonical,
+      embedUrl: "https://open.spotify.com/embed/" + kind + "/" + id + "?utm_source=generator",
+      oembedUrl: "https://open.spotify.com/oembed?url=" + encodeURIComponent(canonical) };
+  }
+
+  /* ============ v3: parser MIDI (.mid) propio ============ */
+  function parseMidiFile(bytes) {
+    var data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    var pos = 0;
+    function readStr(n) {
+      var s = "";
+      for (var i = 0; i < n; i++) s += String.fromCharCode(data[pos++]);
+      return s;
+    }
+    function readU32() {
+      var v = (data[pos] << 24) | (data[pos + 1] << 16) | (data[pos + 2] << 8) | data[pos + 3];
+      pos += 4; return v >>> 0;
+    }
+    function readU16() { var v = (data[pos] << 8) | data[pos + 1]; pos += 2; return v; }
+    function readVarLen(end) {
+      var v = 0, b;
+      do {
+        if (pos >= end) throw new Error("Archivo MIDI truncado");
+        b = data[pos++]; v = (v << 7) | (b & 0x7f);
+      } while (b & 0x80);
+      return v;
+    }
+    if (data.length < 14 || readStr(4) !== "MThd") throw new Error("No es un archivo MIDI (.mid) válido");
+    var headerLen = readU32();
+    var format = readU16(), trackCount = readU16(), division = readU16();
+    pos += Math.max(0, headerLen - 6);
+    if (division & 0x8000) throw new Error("MIDI con división SMPTE no soportado; exporta con PPQ");
+    var ppq = division || 480;
+    var tracks = [], tempos = [{ tick: 0, usPerQuarter: 500000 }];
+    for (var t = 0; t < trackCount && pos + 8 <= data.length; t++) {
+      var chunkType = readStr(4), chunkLen = readU32();
+      var end = Math.min(data.length, pos + chunkLen);
+      if (chunkType !== "MTrk") { pos = end; continue; }
+      var tick = 0, running = 0, name = "";
+      var notes = [], open = {}; /* canal:nota -> cola de {tick, velocity} */
+      var channels = {};
+      while (pos < end) {
+        tick += readVarLen(end);
+        if (pos >= end) break;
+        var status = data[pos];
+        if (status & 0x80) { pos++; if (status < 0xf0) running = status; }
+        else status = running;
+        if (status === 0xff) { /* meta */
+          var metaType = data[pos++];
+          var metaLen = readVarLen(end);
+          var metaStart = pos;
+          if (metaType === 0x51 && metaLen === 3) {
+            tempos.push({ tick: tick, usPerQuarter:
+              (data[pos] << 16) | (data[pos + 1] << 8) | data[pos + 2] });
+          } else if ((metaType === 0x03 || metaType === 0x04) && !name) {
+            name = readStr(metaLen).trim();
+          }
+          pos = metaStart + metaLen;
+        } else if (status === 0xf0 || status === 0xf7) { /* sysex */
+          var sysexLen = readVarLen(end);
+          pos += sysexLen;
+        } else {
+          var cmd = status & 0xf0, channel = status & 0x0f;
+          var d1 = data[pos++], d2 = (cmd === 0xc0 || cmd === 0xd0) ? 0 : data[pos++];
+          channels[channel] = true;
+          var key = channel + ":" + d1;
+          if (cmd === 0x90 && d2 > 0) {
+            (open[key] = open[key] || []).push({ tick: tick, velocity: d2, channel: channel });
+          } else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) {
+            var queue = open[key];
+            if (queue && queue.length) {
+              var started = queue.shift();
+              notes.push({ tick: started.tick, midi: d1, velocity: started.velocity,
+                           channel: channel, durTicks: Math.max(1, tick - started.tick) });
+            }
+          }
+        }
+      }
+      Object.keys(open).forEach(function (k) {
+        open[k].forEach(function (started) {
+          notes.push({ tick: started.tick, midi: Number(k.split(":")[1]),
+                       velocity: started.velocity, channel: started.channel,
+                       durTicks: ppq / 2 });
+        });
+      });
+      notes.sort(function (a, b) { return a.tick - b.tick || a.midi - b.midi; });
+      var channelList = Object.keys(channels).map(Number);
+      tracks.push({ name: name || ("Pista " + (tracks.length + 1)), notes: notes,
+        channels: channelList, isDrums: channelList.indexOf(9) !== -1,
+        noteCount: notes.length });
+      pos = end;
+    }
+    tempos.sort(function (a, b) { return a.tick - b.tick; });
+    var firstTempo = tempos.filter(function (x) { return x.tick === 0; }).pop() || tempos[0];
+    return { format: format, ppq: ppq, tracks: tracks, tempos: tempos,
+             bpm: Math.round(60000000 / firstTempo.usPerQuarter) };
+  }
+  function difficultyFromDensity(notesPerBeat, maxSimultaneous) {
+    var score = notesPerBeat + Math.max(0, (maxSimultaneous || 1) - 1) * 0.35;
+    if (score < 0.55) return 1;
+    if (score < 1.05) return 2;
+    if (score < 1.7) return 3;
+    if (score < 2.6) return 4;
+    return 5;
+  }
+  /* Pista MIDI -> chart jugable. density 0..1 adelgaza por rejilla y fuerza;
+     Keys transpone por octavas al rango 60-83 (mediana), Pads usa mapa GM. */
+  function midiChartFromTrack(parsed, trackIndex, opts) {
+    opts = opts || {};
+    var mode = opts.mode === "pads" ? "pads" : "keys";
+    var density = opts.density == null ? 0.7 : Math.max(0, Math.min(1, opts.density));
+    var track = parsed.tracks[trackIndex];
+    if (!track) throw new Error("Pista no encontrada");
+    var grid = density < 0.35 ? 1 : density < 0.6 ? 0.5 : 0.25;
+    var maxSimul = density < 0.35 ? 1 : density < 0.65 ? 2 : 4;
+    var bySlot = {};
+    track.notes.forEach(function (n) {
+      var beat = Math.round((n.tick / parsed.ppq) / grid) * grid;
+      beat = Math.round(beat * 1000) / 1000;
+      var value;
+      if (mode === "pads") {
+        value = gmPadForNote(n.midi);
+        if (value === null) value = foldMidiToRange(n.midi, 0, 15);
+      } else {
+        value = foldMidiToRange(n.midi, 60, 83);
+      }
+      var slotKey = beat + ":" + value;
+      if (!bySlot[slotKey] || bySlot[slotKey].velocity < n.velocity) {
+        bySlot[slotKey] = { beat: beat, value: value, velocity: n.velocity,
+          durBeats: Math.max(0.2, Math.min(6, n.durTicks / parsed.ppq)) };
+      }
+    });
+    var slots = {};
+    Object.keys(bySlot).forEach(function (k) {
+      var n = bySlot[k];
+      (slots[n.beat] = slots[n.beat] || []).push(n);
+    });
+    var notes = [];
+    Object.keys(slots).forEach(function (beatKey) {
+      var group = slots[beatKey].sort(function (a, b) { return b.velocity - a.velocity; });
+      group.slice(0, maxSimul).forEach(function (n) {
+        notes.push([n.beat, n.value, Math.round(n.durBeats * 1000) / 1000]);
+      });
+    });
+    notes.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    /* Quita la cuenta atrás vacía: el chart empieza cerca del compás 1. */
+    if (notes.length && notes[0][0] >= 4) {
+      var shift = Math.floor(notes[0][0] / 4) * 4;
+      notes = notes.map(function (n) { return [n[0] - shift, n[1], n[2]]; });
+    }
+    var totalBeats = notes.length
+      ? Math.ceil((notes[notes.length - 1][0] + 1) / 4) * 4 : 16;
+    var maxSimultaneous = 1, perBeat = {};
+    notes.forEach(function (n) {
+      perBeat[n[0]] = (perBeat[n[0]] || 0) + 1;
+      maxSimultaneous = Math.max(maxSimultaneous, perBeat[n[0]]);
+    });
+    return { notes: notes, mode: mode, bpm: parsed.bpm, totalBeats: totalBeats,
+      totalBars: totalBeats / 4,
+      difficulty: difficultyFromDensity(notes.length / totalBeats, maxSimultaneous),
+      sourceNotes: track.noteCount };
+  }
+
+  /* ============ v3: análisis de audio local (onsets/tempo/croma) ============
+     Todo en el navegador del usuario: el archivo no sale de su equipo.
+     El chart resultante es una aproximación automática, no una transcripción. */
+  function fftMagnitudes(frame) {
+    var n = frame.length, re = new Float64Array(n), im = new Float64Array(n);
+    for (var i = 0; i < n; i++) {
+      var j = 0, x = i;
+      for (var b = 0; b < Math.log2(n); b++) { j = (j << 1) | (x & 1); x >>= 1; }
+      re[j] = frame[i];
+    }
+    for (var size = 2; size <= n; size <<= 1) {
+      var ang = -2 * Math.PI / size;
+      for (var base = 0; base < n; base += size) {
+        for (var k = 0; k < size / 2; k++) {
+          var wr = Math.cos(ang * k), wi = Math.sin(ang * k);
+          var a = base + k, c = base + k + size / 2;
+          var tr = re[c] * wr - im[c] * wi, ti = re[c] * wi + im[c] * wr;
+          re[c] = re[a] - tr; im[c] = im[a] - ti;
+          re[a] += tr; im[a] += ti;
+        }
+      }
+    }
+    var mags = new Float64Array(n / 2);
+    for (var m = 0; m < n / 2; m++) mags[m] = Math.sqrt(re[m] * re[m] + im[m] * im[m]);
+    return mags;
+  }
+  function analyzeAudio(samples, sampleRate, opts) {
+    opts = opts || {};
+    var frameSize = 2048, hop = 512;
+    var durationSec = samples.length / sampleRate;
+    var frameCount = Math.max(0, Math.floor((samples.length - frameSize) / hop));
+    var flux = new Float64Array(frameCount);
+    var frames = [];
+    var prevMags = null;
+    var windowFn = new Float64Array(frameSize);
+    for (var w = 0; w < frameSize; w++) {
+      windowFn[w] = 0.5 - 0.5 * Math.cos(2 * Math.PI * w / (frameSize - 1));
+    }
+    for (var f = 0; f < frameCount; f++) {
+      var frame = new Float64Array(frameSize);
+      var energy = 0;
+      for (var i = 0; i < frameSize; i++) {
+        var s = samples[f * hop + i] || 0;
+        frame[i] = s * windowFn[i];
+        energy += s * s;
+      }
+      var mags = fftMagnitudes(frame);
+      var fsum = 0;
+      if (prevMags) {
+        for (var b = 1; b < mags.length; b++) {
+          var diff = mags[b] - prevMags[b];
+          if (diff > 0) fsum += diff;
+        }
+      }
+      flux[f] = fsum;
+      frames.push({ mags: mags, rms: Math.sqrt(energy / frameSize) });
+      prevMags = mags;
+    }
+    /* Tempo por autocorrelación del flujo de onsets (50-180 BPM). */
+    var hopSec = hop / sampleRate;
+    var bestLag = 0, bestScore = -Infinity, lagScores = {};
+    var minLag = Math.floor(60 / 180 / hopSec), maxLag = Math.ceil(60 / 50 / hopSec);
+    var meanFlux = flux.reduce(function (s, v) { return s + v; }, 0) / Math.max(1, frameCount);
+    for (var lag = minLag; lag <= maxLag && lag < frameCount; lag++) {
+      var score = 0, count = 0;
+      for (var t = 0; t + lag < frameCount; t++) {
+        score += (flux[t] - meanFlux) * (flux[t + lag] - meanFlux);
+        count++;
+      }
+      score = count ? score / count : 0;
+      /* Ligera preferencia por tempos medios: evita octavas extremas. */
+      var bpmAtLag = 60 / (lag * hopSec);
+      score *= 1 - Math.abs(Math.log2(bpmAtLag / 110)) * 0.08;
+      lagScores[lag] = score;
+      if (score > bestScore) { bestScore = score; bestLag = lag; }
+    }
+    /* Corrección de octava: si el doble de tempo correlaciona casi igual,
+       es el tempo real (el patrón se repite cada pulso, no cada dos). */
+    while (bestLag > minLag * 2) {
+      var halfLag = Math.round(bestLag / 2);
+      var halfScore = Math.max(lagScores[halfLag - 1] || -Infinity,
+        lagScores[halfLag] || -Infinity, lagScores[halfLag + 1] || -Infinity);
+      if (halfScore >= bestScore * 0.82) { bestLag = halfLag; bestScore = halfScore; }
+      else break;
+    }
+    var bpm = bestLag ? Math.round(60 / (bestLag * hopSec)) : 100;
+    bpm = Math.max(50, Math.min(180, bpm));
+    /* Onsets: picos de flujo sobre umbral adaptativo local. */
+    var onsets = [];
+    var minGapFrames = Math.max(4, Math.round(0.11 / hopSec));
+    var lastOnsetFrame = -minGapFrames;
+    for (var o = 2; o < frameCount - 2; o++) {
+      var lo = Math.max(0, o - 40), hi = Math.min(frameCount, o + 40);
+      var local = [];
+      for (var q = lo; q < hi; q++) local.push(flux[q]);
+      var threshold = medianOf(local) * 1.6 + 0.02;
+      if (flux[o] > threshold && flux[o] >= flux[o - 1] && flux[o] >= flux[o + 1] &&
+          o - lastOnsetFrame >= minGapFrames && frames[o].rms > 0.004) {
+        lastOnsetFrame = o;
+        onsets.push(describeOnset(frames[o].mags, sampleRate, frameSize,
+          o * hopSec, flux[o]));
+      }
+    }
+    var maxStrength = onsets.reduce(function (s, x) { return Math.max(s, x.strength); }, 0) || 1;
+    onsets.forEach(function (x) { x.strength = Math.round(x.strength / maxStrength * 1000) / 1000; });
+    return { durationSec: Math.round(durationSec * 100) / 100, bpm: bpm,
+             sampleRate: sampleRate, onsets: onsets };
+  }
+  function describeOnset(mags, sampleRate, frameSize, time, strength) {
+    var binHz = sampleRate / frameSize;
+    var low = 0, mid = 0, high = 0, weighted = 0, total = 0;
+    var chroma = new Array(12).fill(0);
+    var peakBin = 1, peakMag = 0;
+    for (var b = 1; b < mags.length; b++) {
+      var freq = b * binHz, mag = mags[b];
+      if (freq < 40 || freq > 12000) continue;
+      total += mag; weighted += freq * mag;
+      if (freq < 180) low += mag; else if (freq < 2500) mid += mag; else high += mag;
+      if (freq >= 55 && freq <= 4200) {
+        var midiFloat = 69 + 12 * Math.log2(freq / 440);
+        var pc = ((Math.round(midiFloat) % 12) + 12) % 12;
+        chroma[pc] += mag;
+        if (mag > peakMag) { peakMag = mag; peakBin = b; }
+      }
+    }
+    total = total || 1;
+    var bestPc = 0;
+    chroma.forEach(function (v, i) { if (v > chroma[bestPc]) bestPc = i; });
+    var peakFreq = peakBin * binHz;
+    var pitchMidi = foldMidiToRange(Math.round(69 + 12 * Math.log2(peakFreq / 440)), 60, 83);
+    return { time: Math.round(time * 1000) / 1000, strength: strength,
+      centroid: Math.round(weighted / total),
+      low: Math.round(low / total * 1000) / 1000,
+      mid: Math.round(mid / total * 1000) / 1000,
+      high: Math.round(high / total * 1000) / 1000,
+      pitchClass: bestPc, pitchMidi: pitchMidi };
+  }
+  /* Análisis -> chart sincronizado con la reproducción (backing).
+     density 0..1: rejilla + fuerza mínima. Pads clasifica por banda. */
+  function chartFromAnalysis(analysis, opts) {
+    opts = opts || {};
+    var mode = opts.mode === "pads" ? "pads" : "keys";
+    var density = opts.density == null ? 0.6 : Math.max(0, Math.min(1, opts.density));
+    var bpm = opts.bpm || analysis.bpm || 100;
+    var grid = density < 0.35 ? 1 : density < 0.65 ? 0.5 : 0.25;
+    var minStrength = 0.55 - density * 0.45;
+    var bySlot = {};
+    (analysis.onsets || []).forEach(function (onset) {
+      if (onset.strength < minStrength) return;
+      var beat = Math.round((onset.time * bpm / 60) / grid) * grid;
+      beat = Math.round(beat * 1000) / 1000;
+      var value;
+      if (mode === "keys") {
+        value = onset.pitchMidi != null ? onset.pitchMidi : 60 + (onset.pitchClass || 0);
+      } else if (onset.low >= 0.42) value = 12;          /* kick */
+      else if (onset.high >= 0.45) value = onset.centroid > 6500 ? 6 : 14; /* hats */
+      else if (onset.mid >= 0.5 && onset.centroid > 1600) value = 13;      /* caja */
+      else if (onset.centroid < 500) value = 5;           /* tom grave */
+      else if (onset.centroid < 1100) value = 4;          /* tom medio */
+      else value = 15;                                     /* clap */
+      var key = beat + ":" + value;
+      if (!bySlot[key] || bySlot[key].strength < onset.strength) {
+        bySlot[key] = { beat: beat, value: value, strength: onset.strength };
+      }
+    });
+    var notes = Object.keys(bySlot).map(function (k) {
+      return [bySlot[k].beat, bySlot[k].value];
+    }).sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    if (mode === "keys") notes = withDurations(notes);
+    var totalBeats = Math.max(16, Math.ceil(((analysis.durationSec || 0) * bpm / 60) / 4) * 4);
+    if (notes.length) {
+      totalBeats = Math.max(totalBeats, Math.ceil((notes[notes.length - 1][0] + 1) / 4) * 4);
+    }
+    return { notes: notes, mode: mode, bpm: bpm, totalBeats: totalBeats,
+      totalBars: totalBeats / 4,
+      difficulty: difficultyFromDensity(notes.length / Math.max(1, totalBeats), 1) };
+  }
+  /* Tap recording: golpes grabados tocando encima -> chart propio. */
+  function chartFromTapEvents(events, opts) {
+    opts = opts || {};
+    var bpm = opts.bpm || 100;
+    var mode = opts.mode === "pads" ? "pads" : "keys";
+    var grid = opts.grid || 0.25;
+    var seen = {}, notes = [];
+    (events || []).slice().sort(function (a, b) { return a.time - b.time; })
+      .forEach(function (ev) {
+        var beat = Math.round((ev.time * bpm / 60) / grid) * grid;
+        beat = Math.round(beat * 1000) / 1000;
+        var value = mode === "keys" ? foldMidiToRange(ev.value, 60, 83)
+                                    : Math.max(0, Math.min(15, ev.value));
+        var key = beat + ":" + value;
+        if (seen[key]) return;
+        seen[key] = true;
+        var durBeats = ev.durationSec
+          ? Math.max(0.2, Math.min(6, ev.durationSec * bpm / 60)) : null;
+        notes.push(durBeats ? [beat, value, Math.round(durBeats * 1000) / 1000]
+                            : [beat, value]);
+      });
+    notes.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    if (mode === "keys") notes = withDurations(notes);
+    var totalBeats = notes.length
+      ? Math.ceil((notes[notes.length - 1][0] + 1) / 4) * 4 : 16;
+    return { notes: notes, mode: mode, bpm: bpm, totalBeats: totalBeats,
+      totalBars: totalBeats / 4,
+      difficulty: difficultyFromDensity(notes.length / totalBeats, 1) };
+  }
+
+  /* ============ v3: nada se mueve hasta t=0 ============
+     La posición visual se congela en el inicio durante posición, vista
+     previa y cuenta atrás; el movimiento empieza exactamente en t=0. */
+  function frozenPos(posSec) {
+    if (!isFinite(posSec)) return 0;
+    return posSec < 0 ? 0 : posSec;
+  }
+  function keysNoteBottomY(noteTimeSec, posSec, hitY, leadSec) {
+    var pos = frozenPos(posSec);
+    return hitY - ((noteTimeSec - pos) / leadSec) * hitY;
+  }
+  function padsNoteX(noteTimeSec, posSec, playheadX, pxPerBeat, secPerBeat) {
+    var pos = frozenPos(posSec);
+    return playheadX + ((noteTimeSec - pos) / secPerBeat) * pxPerBeat;
+  }
+
+  /* ============ v3: música integrada generada por género ============
+     Backing original sintetizado (sin samples): batería, bajo y acordes
+     sincronizados con tempo y compases de la lección. En Pads no mete
+     kick/caja/clap para dejar hueco a tus golpes; en Keys va suave para
+     no tapar tu piano. Patrones de 16 pasos por compás, propios. */
+  var BACKING_PATTERNS = {
+    "House":        {kick:[0,4,8,12], snare:[], clap:[4,12], hat:[2,6,10,14], openhat:[14],
+                     bass:[0,10], roots:[0,0,-4,5], minor:true},
+    "Techno":       {kick:[0,4,8,12], snare:[], clap:[], hat:[2,6,10,14], openhat:[],
+                     bass:[2,6,10,14], roots:[0,0,0,3], minor:true},
+    "Electrónica":  {kick:[0,8], snare:[4,12], clap:[], hat:[0,2,4,6,8,10,12,14], openhat:[14],
+                     bass:[0,6,8,14], roots:[0,5,7,5], minor:false},
+    "Hip-hop":      {kick:[0,7,10], snare:[4,12], clap:[], hat:[0,2,4,6,8,10,12,14], openhat:[],
+                     bass:[0,10], roots:[0,0,3,5], minor:true},
+    "Drum and bass":{kick:[0,10], snare:[4,12], clap:[], hat:[0,2,4,6,8,10,12,14], openhat:[6],
+                     bass:[0,14], roots:[0,3,5,7], minor:true},
+    "Funk":         {kick:[0,3,8,10], snare:[4,12], clap:[], hat:[0,2,4,6,8,10,12,14], openhat:[15],
+                     bass:[0,3,6,10,12], roots:[0,0,5,3], minor:true},
+    "Rock":         {kick:[0,8], snare:[4,12], clap:[], hat:[0,2,4,6,8,10,12,14], openhat:[],
+                     bass:[0,4,8,12], roots:[0,7,5,7], minor:false},
+    "Pop":          {kick:[0,8], snare:[4,12], clap:[12], hat:[2,6,10,14], openhat:[],
+                     bass:[0,8], roots:[0,5,7,5], minor:false},
+    "Ambient":      {kick:[0], snare:[], clap:[], hat:[8], openhat:[],
+                     bass:[0], roots:[0,-4,5,0], minor:false},
+    "Breakbeat":    {kick:[0,6,10], snare:[4,11,12], clap:[], hat:[0,2,4,6,8,10,12,14], openhat:[],
+                     bass:[0,6,10], roots:[0,0,3,5], minor:true},
+    "R&B":          {kick:[0,10], snare:[4,12], clap:[], hat:[0,4,8,12], openhat:[14],
+                     bass:[0,10], roots:[0,5,7,5], minor:false},
+    "Afrobeats":    {kick:[0,3,8,11], snare:[4,12], clap:[], hat:[0,2,4,6,8,10,12,14], openhat:[],
+                     bass:[0,8], roots:[0,5,0,7], minor:false},
+    "Latin":        {kick:[0,7,10], snare:[], clap:[3,6,10,12,14], hat:[0,2,4,6,8,10,12,14], openhat:[],
+                     bass:[0,7,10], roots:[0,5,7,5], minor:false}
+  };
+  function backingPattern(genre) {
+    return BACKING_PATTERNS[genre] || BACKING_PATTERNS["Pop"];
+  }
+  /* Eventos de un compás: [{step:0-15, type, midi?, durSteps}] */
+  function backingEventsForBar(genre, mode, barIndex) {
+    var pattern = backingPattern(genre);
+    var root = pattern.roots[((barIndex % 4) + 4) % 4];
+    var events = [];
+    function addSteps(steps, type) {
+      (steps || []).forEach(function (step) { events.push({ step: step, type: type }); });
+    }
+    if (mode === "pads") {
+      /* Hueco para tus golpes: sin kick/caja/clap, solo hat suave, bajo y acorde. */
+      addSteps(pattern.hat.filter(function (s) { return s % 4 === 2; }), "hat");
+    } else {
+      addSteps(pattern.kick, "kick");
+      addSteps(pattern.snare, "snare");
+      addSteps(pattern.clap, "clap");
+      addSteps(pattern.hat, "hat");
+      addSteps(pattern.openhat, "openhat");
+    }
+    pattern.bass.forEach(function (step) {
+      events.push({ step: step, type: "bass", midi: 36 + root, durSteps: 3 });
+    });
+    var third = pattern.minor ? 3 : 4;
+    [0, third, 7].forEach(function (interval) {
+      events.push({ step: 0, type: "chord", midi: 57 + root + interval, durSteps: 16 });
+    });
+    return events.sort(function (a, b) { return a.step - b.step; });
+  }
+
+
+  /* Paso que toca en una lección: el primero sin completar (estrellas>=1);
+     lección nueva = Paso 1; los 4 completos = Paso 4. stars: [s1,s2,s3,s4]. */
+  function nextStepForStars(stars) {
+    for (var i = 0; i < 4; i++) if (!((stars || [])[i] >= 1)) return i + 1;
+    return 4;
+  }
+
   var api = {
     PERFECT_MS: PERFECT_MS, HIT_MS: HIT_MS,
     classifyTiming: classifyTiming, pointsFor: pointsFor,
     buildReview: buildReview, adviceFor: adviceFor,
     nextAutoBpm: nextAutoBpm, clampLoop: clampLoop, loopNotes: loopNotes,
     createWaitMode: createWaitMode,
-    stepNotes: stepNotes, STEP_NAMES: STEP_NAMES,
+    stepNotes: stepNotes, STEP_NAMES: STEP_NAMES, nextStepForStars: nextStepForStars,
     dateKey: dateKey, addPracticeTime: addPracticeTime, goalMet: goalMet,
     streak: streak, weekStatus: weekStatus, calendarMonth: calendarMonth,
     lessonDone: lessonDone, courseProgress: courseProgress,
@@ -637,6 +1319,22 @@
     estimatedCourseMinutes: estimatedCourseMinutes,
     filterLessons: filterLessons, consistencyRank: consistencyRank, RANKS: RANKS,
     gradeFor: gradeFor, normalizeText: normalizeText, searchLessons: searchLessons,
+    medianOf: medianOf, calibrationOffset: calibrationOffset,
+    correctedDelta: correctedDelta, timingLabelEs: timingLabelEs,
+    DEVICE_PROFILES: DEVICE_PROFILES, detectDeviceProfile: detectDeviceProfile,
+    GM_PAD_MAP: GM_PAD_MAP, gmPadForNote: gmPadForNote,
+    buildPadMapForProfile: buildPadMapForProfile,
+    deducePadMapFromCorners: deducePadMapFromCorners,
+    foldMidiToRange: foldMidiToRange,
+    parseMediaLink: parseMediaLink,
+    parseMidiFile: parseMidiFile, midiChartFromTrack: midiChartFromTrack,
+    difficultyFromDensity: difficultyFromDensity,
+    frozenPos: frozenPos, keysNoteBottomY: keysNoteBottomY, padsNoteX: padsNoteX,
+    BACKING_PATTERNS: BACKING_PATTERNS, backingPattern: backingPattern,
+    backingEventsForBar: backingEventsForBar,
+    deriveDurations: deriveDurations, withDurations: withDurations,
+    analyzeAudio: analyzeAudio, chartFromAnalysis: chartFromAnalysis,
+    chartFromTapEvents: chartFromTapEvents,
     GENRES: GENRES, GENRE_ART: GENRE_ART, KEYS_LESSONS: KEYS_LESSONS,
     PADS_LESSONS: PADS_LESSONS, ALL_LESSONS: ALL_LESSONS,
     LESSON_BY_ID: LESSON_BY_ID, COURSES: COURSES

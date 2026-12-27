@@ -5,11 +5,14 @@
 
 mod app;
 mod audio;
+mod device;
+mod latency;
 mod lessons;
 mod logic;
 mod midi;
 mod profile;
 mod scoring;
+mod songs;
 mod update;
 
 use eframe::egui;

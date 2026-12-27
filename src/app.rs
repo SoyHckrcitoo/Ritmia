@@ -7,16 +7,22 @@
 //! Tocar/Práctica, Auto BPM, Set Loop, Wait Mode, metrónomo, revisión,
 //! cursos, pasos, géneros, objetivo diario/racha, XP/trofeos).
 
-use crate::audio::AudioEngine;
+use crate::audio::{self, AudioEngine, BackingKind};
+use crate::device::{self, Confidence, DetectedDevice, DeviceAssignment};
+use crate::latency::{self, CalibrationEstimate, TapSession};
 use crate::lessons::{self, Lesson, Mode};
 use crate::logic::{self, AutoBpm, LoopRange, ReviewNote};
 use crate::midi::MidiEngine;
 use crate::profile::{self, Profile, ACHIEVEMENTS};
 use crate::scoring::{self, Judgement};
+use crate::songs::{
+    self, AudioAnalysis, Chart, ChartDifficulty, ChartEvent, LinkPlatform, MidiFile, OEmbedInfo,
+    ParsedLink, SongEntry, SongLibrary, SongMode, SongOrigin, TapRecorder, WavData,
+};
 use crate::update::{self, Release, UpdateMsg};
 use eframe::egui;
 use egui::{Align2, Color32, FontId, Key, Pos2, Rect, Sense, Stroke, Vec2};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -66,6 +72,7 @@ enum Screen {
     Achievements,
     Courses,
     CourseDetail,
+    Songs,
     Review,
     Calendar,
 }
@@ -87,6 +94,8 @@ impl PlayMode {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
+    /// «Escucha y posición»: ver qué teclas/pads se usan antes de tocar.
+    Position,
     Preview,
     PreviewDone,
     Playing, // incluye cuenta atrás (beats < 0)
@@ -126,6 +135,17 @@ struct Game {
     play_mode: PlayMode,
     step: u8,
     deltas: Vec<Option<f32>>,
+    /// Duración derivada de cada evento en pulsos (Keys: longitud de la
+    /// nota-línea; lessons::Event no trae duración, ver derive_durations).
+    durations: Vec<f32>,
+    /// Notas largas en mantenimiento: (índice, objetivo, pulso final, juicio inicial).
+    active_holds: Vec<(usize, u8, f32, Judgement)>,
+    /// Eventos cuyo mantenimiento se soltó antes de tiempo.
+    hold_failed: Vec<bool>,
+    hold_failures: u32,
+    /// Cursor de programación de la música de fondo (pulso absoluto).
+    music_cursor: f32,
+    music_sounding: bool,
     wait_mode: bool,
     waiting: bool,
     used_wait: bool,
@@ -158,9 +178,70 @@ struct Game {
     bursts: Vec<Burst>,
     /// Solo demo de captura: congela el tiempo de la partida.
     frozen_demo: bool,
+    /// Tras la pantalla de posición, arrancar en vista previa (escuchar).
+    start_preview: bool,
     combo_at: Option<Instant>,
     burst_seed: u32,
 }
+
+/// Duración de cada evento Keys en pulsos, derivada sin tocar lessons.rs
+/// (su `Event` no trae duración): hasta la siguiente nota (o la siguiente
+/// del mismo objetivo), recortada según el paso. En los pasos 1–2 las
+/// notas son cortas (sin mantenimiento); en el 3–4 aparecen notas largas
+/// de verdad que hay que mantener. Límite: es una derivación del patrón,
+/// no la duración «de partitura» de cada lección.
+fn derive_durations(lesson: &Lesson, step: u8) -> Vec<f32> {
+    if lesson.mode != Mode::Keys {
+        return vec![0.5; lesson.events.len()];
+    }
+    let cap = match step {
+        1 => 0.5,
+        2 => 0.9,
+        3 => 1.8,
+        _ => 3.6,
+    };
+    lesson
+        .events
+        .iter()
+        .map(|e| {
+            let next_any = lesson
+                .events
+                .iter()
+                .map(|o| o.beat)
+                .filter(|b| *b > e.beat + 0.001)
+                .fold(f32::INFINITY, f32::min);
+            let next_same = lesson
+                .events
+                .iter()
+                .filter(|o| o.target == e.target && o.beat > e.beat + 0.001)
+                .map(|o| o.beat)
+                .fold(f32::INFINITY, f32::min);
+            let gap = (next_any - e.beat).min(next_same - e.beat);
+            let gap = if gap.is_finite() { gap } else { 2.0 };
+            (gap * 0.9).clamp(0.35, cap)
+        })
+        .collect()
+}
+
+/// Paso que toca en una lección según las estrellas de cada paso:
+/// el primer paso sin completar (nueva = Paso 1); si están los 4, el 4.
+fn next_step_for_stars(step_stars: [u8; 4]) -> u8 {
+    for (i, stars) in step_stars.iter().enumerate() {
+        if *stars == 0 {
+            return (i + 1) as u8;
+        }
+    }
+    4
+}
+
+/// Posición dibujada para un pulso real: constante (inicial) antes del
+/// inicio y avanzando desde el inicio en adelante, continua en el arranque.
+fn display_beats_for(beats: f32, start_beat: f32) -> f32 {
+    beats.max(start_beat)
+}
+
+/// Una nota se considera larga (hay que mantenerla) desde este umbral.
+const LONG_NOTE_BEATS: f32 = 0.85;
 
 impl Game {
     fn new(lesson: Lesson, preview: bool, play_mode: PlayMode, step: u8, loop_range: Option<LoopRange>) -> Self {
@@ -191,6 +272,12 @@ impl Game {
             play_mode,
             step,
             deltas: vec![None; n],
+            durations: derive_durations(&lesson, step),
+            active_holds: Vec::new(),
+            hold_failed: vec![false; n],
+            hold_failures: 0,
+            music_cursor: start_beat - 0.001,
+            music_sounding: false,
             wait_mode: false,
             waiting: false,
             used_wait: false,
@@ -227,6 +314,7 @@ impl Game {
             popups: Vec::new(),
             bursts: Vec::new(),
             frozen_demo: false,
+            start_preview: false,
             combo_at: None,
             burst_seed: 0x9e37_79b9,
         }
@@ -261,7 +349,11 @@ impl Game {
         if self.frozen_demo {
             return self.frozen_beats;
         }
-        if self.phase == Phase::Paused || self.phase == Phase::PreviewDone || self.waiting {
+        if self.phase == Phase::Paused
+            || self.phase == Phase::PreviewDone
+            || self.phase == Phase::Position
+            || self.waiting
+        {
             return self.frozen_beats;
         }
         self.offset_beats + at.duration_since(self.origin).as_secs_f32() * self.beats_per_sec()
@@ -269,6 +361,18 @@ impl Game {
 
     fn beats_now(&self) -> f32 {
         self.beats_at(Instant::now())
+    }
+
+    /// Pulso que se DIBUJA: nada se mueve hasta que empieza el tiempo de
+    /// la canción. En posición, vista previa y cuenta atrás la escena
+    /// está quieta en su posición inicial; en t=0 (o al empezar el bucle)
+    /// el movimiento arranca exactamente ahí, sin salto ni deriva.
+    fn display_beats(&self) -> f32 {
+        display_beats_for(self.beats_now(), self.start_beat())
+    }
+
+    fn start_beat(&self) -> f32 {
+        self.loop_range.map(|l| l.start_beat()).unwrap_or(0.0)
     }
 
     fn restart(&mut self, preview: bool) {
@@ -364,6 +468,7 @@ pub struct Results {
     late: u32,
     miss: u32,
     wrong: u32,
+    hold_failures: u32,
     max_combo: u32,
     xp_gained: u64,
     new_achievements: Vec<String>,
@@ -383,6 +488,247 @@ enum UpdateState {
     Error(String),
 }
 
+/// De dónde viene un golpe: cada fuente tiene su offset de calibración.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InputSource {
+    Midi,
+    KeyboardMouse,
+}
+
+// ---------- calibración de latencia ----------
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CalibPhase {
+    Intro,
+    Listening,
+    Review,
+    Verify,
+    Done,
+}
+
+/// Asistente de calibración: clic regular, tocas al ritmo, se mide el
+/// desfase (mediana + descarte de outliers), ajuste fino y verificación
+/// inmediata antes de guardar el offset por dispositivo/teclado.
+struct Calibration {
+    /// Some(nombre) = dispositivo MIDI; None = teclado/ratón.
+    source_device: Option<String>,
+    phase: CalibPhase,
+    session: TapSession,
+    started: Option<Instant>,
+    last_click_beat: i32,
+    estimate: Option<CalibrationEstimate>,
+    proposed_ms: f32,
+    verify_session: TapSession,
+    verify_started: Option<Instant>,
+    verify_last_click: i32,
+    /// (delta ya corregido, juicio) de cada toque de verificación.
+    verify_results: Vec<(f32, Judgement)>,
+    saved_ms: Option<f32>,
+    message: Option<String>,
+}
+
+const CALIB_INTERVAL_MS: f32 = 600.0; // 100 BPM, cómodo para tocar al clic
+const CALIB_COUNT_IN: u32 = 4;
+const CALIB_TARGET_TAPS: usize = 10;
+
+impl Calibration {
+    fn new(source_device: Option<String>) -> Self {
+        Self {
+            source_device,
+            phase: CalibPhase::Intro,
+            session: TapSession::new(CALIB_INTERVAL_MS, CALIB_COUNT_IN),
+            started: None,
+            last_click_beat: i32::MIN,
+            estimate: None,
+            proposed_ms: 0.0,
+            verify_session: TapSession::new(CALIB_INTERVAL_MS, CALIB_COUNT_IN),
+            verify_started: None,
+            verify_last_click: i32::MIN,
+            verify_results: Vec::new(),
+            saved_ms: None,
+            message: None,
+        }
+    }
+
+    fn source_label(&self) -> String {
+        match &self.source_device {
+            Some(name) => format!("tu instrumento ({name})"),
+            None => "el teclado o el ratón".into(),
+        }
+    }
+}
+
+// ---------- configuración guiada de dispositivo ----------
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SetupTarget {
+    Pad(u8),
+    /// Nota esperada en pantalla; el golpe físico fija la transposición.
+    Key(u8),
+}
+
+struct WizardState {
+    mode: Mode,
+    taps: Vec<u8>,
+}
+
+/// Patrón sonando en la pantalla de posición (para iluminar al ritmo).
+struct ListenState {
+    started: Instant,
+    bpm: f32,
+    mode: Mode,
+    events: Vec<(f32, u8)>,
+    next: usize,
+    current: Option<(u8, Instant)>,
+}
+
+/// Configuración guiada paso a paso al conectar un dispositivo:
+/// 1) detectado, 2) comprobar en directo, 3) corregir (learn), 4) guardar.
+struct DeviceSetup {
+    device_name: String,
+    detected: DetectedDevice,
+    /// Copia de trabajo: solo se guarda al pulsar «Guardar».
+    assignment: DeviceAssignment,
+    step: u8,
+    learn_target: Option<SetupTarget>,
+    wizard: Option<WizardState>,
+    tested_pads: HashSet<u8>,
+    tested_notes: HashSet<u8>,
+    saved: bool,
+    message: Option<String>,
+}
+
+// ---------- «Mis canciones»: estado de UI ----------
+
+/// Importación en curso de confirmación (aún sin guardar).
+enum PendingImport {
+    Midi {
+        src: std::path::PathBuf,
+        title: String,
+        midi: MidiFile,
+        track: usize,
+        mode: SongMode,
+        difficulty: ChartDifficulty,
+    },
+    Audio {
+        src: std::path::PathBuf,
+        title: String,
+        wav: std::sync::Arc<WavData>,
+        mode: SongMode,
+        difficulty: ChartDifficulty,
+        sensitivity: f32,
+        analysis: Option<AudioAnalysis>,
+        error: Option<String>,
+        /// Parámetros cambiados desde el último análisis.
+        dirty: bool,
+    },
+}
+
+/// Borrador de enlace Spotify/YouTube antes de guardarlo.
+struct LinkDraft {
+    link: ParsedLink,
+    title: String,
+    author: String,
+    mode: SongMode,
+    bpm: f32,
+    offset_ms: f32,
+    /// Canción ya importada de la que copiar el chart (opcional).
+    associate: Option<String>,
+}
+
+/// Trabajo en segundo plano de «Mis canciones» (importar, analizar, oEmbed).
+enum SongJob {
+    Import(Result<PendingImport, String>),
+    Analyze(Result<AudioAnalysis, String>),
+    OEmbed {
+        link: ParsedLink,
+        result: Result<OEmbedInfo, String>,
+    },
+}
+
+/// Contra qué suena la grabación a golpes.
+#[derive(Clone)]
+enum TapSource {
+    Metronome,
+    AudioFile { path: String, offset_secs: f32 },
+    Link { url: String },
+}
+
+/// Grabación a golpes en curso (tap recording).
+struct TapUi {
+    /// Canción a la que se le pone el chart; None = canción nueva.
+    target_id: Option<String>,
+    title: String,
+    mode: SongMode,
+    bpm: f32,
+    offset_ms: f32,
+    recorder: TapRecorder,
+    started: Option<Instant>,
+    source: TapSource,
+    last_click_beat: i32,
+    quantize: bool,
+}
+
+/// Qué suena de fondo al jugar una canción importada.
+#[derive(Clone)]
+enum PlaybackKind {
+    /// El propio archivo, sincronizado con el chart.
+    Audio {
+        samples: std::sync::Arc<Vec<f32>>,
+        sample_rate: u32,
+        offset_secs: f32,
+    },
+    /// Reproductor oficial en el navegador: aquí, silencio.
+    Link { url: String },
+    /// Base generada suave (MIDI).
+    Generated,
+}
+
+struct SongPlayback {
+    entry_id: String,
+    kind: PlaybackKind,
+    /// El archivo está sonando ahora mismo.
+    sample_playing: bool,
+    last_beats: f32,
+    last_tempo_pct: f32,
+}
+
+struct SongsUi {
+    library: SongLibrary,
+    import_path: String,
+    link_input: String,
+    pending: Option<PendingImport>,
+    link_draft: Option<LinkDraft>,
+    job_rx: Option<Receiver<SongJob>>,
+    busy: Option<String>,
+    error: Option<String>,
+    notice: Option<String>,
+    rename_id: Option<String>,
+    rename_text: String,
+    delete_id: Option<String>,
+    tap: Option<TapUi>,
+}
+
+impl SongsUi {
+    fn load() -> Self {
+        Self {
+            library: SongLibrary::load(),
+            import_path: String::new(),
+            link_input: String::new(),
+            pending: None,
+            link_draft: None,
+            job_rx: None,
+            busy: None,
+            error: None,
+            notice: None,
+            rename_id: None,
+            rename_text: String::new(),
+            delete_id: None,
+            tap: None,
+        }
+    }
+}
+
 pub struct RitmiaApp {
     screen: Screen,
     profile: Profile,
@@ -393,6 +739,8 @@ pub struct RitmiaApp {
     results: Option<Results>,
     learn_pad: Option<u8>,
     held_notes: HashSet<u8>,
+    /// Tecla del piano mantenida con el ratón (para notas largas).
+    mouse_held_note: Option<u8>,
     held_pads: HashSet<u8>,
     octave_base: u8, // nota base de la fila A-K (48 = Do3)
     update_state: UpdateState,
@@ -402,7 +750,9 @@ pub struct RitmiaApp {
     status_msg: Option<String>,
     filter_genre: Option<&'static str>,
     filter_diff: u8,
-    selected_step: u8,
+    /// Paso elegido a mano por lección (solo esta sesión); si no hay
+    /// elección manual, cada lección empieza en su paso siguiente.
+    manual_steps: HashMap<String, u8>,
     selected_course: Option<&'static str>,
     last_tick: Instant,
     practice_accum: f32,
@@ -422,6 +772,18 @@ pub struct RitmiaApp {
     /// FPS suavizados (media exponencial) para Ajustes/juego.
     fps_ema: f32,
     frame_count: u64,
+    /// Asistente de calibración de latencia abierto (modal).
+    calibration: Option<Calibration>,
+    /// Reproducción del patrón en «Escucha y posición».
+    listen: Option<ListenState>,
+    /// Configuración guiada de dispositivo abierta (modal).
+    device_setup: Option<DeviceSetup>,
+    /// «Mis canciones»: biblioteca, importación, enlaces y tap recording.
+    songs: SongsUi,
+    /// Fondo de la canción importada que se está jugando (si hay).
+    song_playback: Option<SongPlayback>,
+    /// Saltar la pantalla de posición en el próximo arranque (enlaces).
+    suppress_position: bool,
 }
 
 fn demo_review() -> Vec<ReviewNote> {
@@ -445,7 +807,12 @@ fn demo_review() -> Vec<ReviewNote> {
 impl RitmiaApp {
     pub fn new() -> Self {
         let profile = Profile::load();
-        let audio = AudioEngine::new(profile.settings.volume, profile.settings.muted);
+        let mut audio = AudioEngine::new(profile.settings.volume, profile.settings.muted);
+        audio.set_music_volume(if profile.settings.music_enabled {
+            profile.settings.music_volume
+        } else {
+            0.0
+        });
         let mut midi = MidiEngine::new();
         midi.auto_connect(profile.settings.midi_port.as_deref());
         profile::log_line(&format!(
@@ -466,6 +833,7 @@ impl RitmiaApp {
             results: None,
             learn_pad: None,
             held_notes: HashSet::new(),
+            mouse_held_note: None,
             held_pads: HashSet::new(),
             octave_base: 48,
             update_state: UpdateState::Idle,
@@ -475,7 +843,7 @@ impl RitmiaApp {
             status_msg: None,
             filter_genre: None,
             filter_diff: 0,
-            selected_step: 4,
+            manual_steps: HashMap::new(),
             selected_course: None,
             last_tick: Instant::now(),
             practice_accum: 0.0,
@@ -487,8 +855,24 @@ impl RitmiaApp {
             nav_at: Instant::now(),
             fps_ema: 60.0,
             frame_count: 0,
+            calibration: None,
+            listen: None,
+            device_setup: None,
+            songs: SongsUi::load(),
+            song_playback: None,
+            suppress_position: false,
         };
         set_theme(app.profile.theme);
+        if let Some(name) = app.midi.connected.clone() {
+            // Dispositivo nuevo sin confirmar: propone la configuración guiada.
+            let confirmed = app
+                .profile
+                .device_maps
+                .get(&name)
+                .map(|a| a.confirmed)
+                .unwrap_or(false);
+            app.apply_connected_device(&name, !confirmed && !demo);
+        }
         if demo {
             app.seed_demo_profile();
             app.apply_demo(&demo_env);
@@ -530,6 +914,95 @@ impl RitmiaApp {
                 p.achievements.push(a.into());
             }
         }
+    }
+
+    /// Biblioteca de ejemplo SOLO para capturas demo (nunca se guarda:
+    /// en demo `save_songs` no escribe).
+    fn seed_demo_songs(&mut self, with_import: bool) {
+        let chart = |mode: SongMode, bpm: f32, targets: &[u8], bars: usize| {
+            let mut events = Vec::new();
+            for bar in 0..bars {
+                for (i, t) in targets.iter().enumerate() {
+                    events.push(ChartEvent {
+                        beat: bar as f32 * 4.0 + i as f32 * (4.0 / targets.len() as f32),
+                        target: *t,
+                        velocity: 100,
+                        duration_beats: 0.4,
+                    });
+                }
+            }
+            Chart::new(mode, bpm, 4, events)
+        };
+        let mut audio = SongEntry::new("Mi tema drill (propio)", SongOrigin::ArchivoAudio, SongMode::Pads, 128.0);
+        audio.path = Some("mi-tema-drill.mp3".into());
+        audio.chart = Some(chart(SongMode::Pads, 128.0, &[12, 14, 13, 14, 12, 14, 15, 14], 12));
+        audio.offset_ms = 240.0;
+        let mut midi = SongEntry::new("Melodía del faro (MIDI)", SongOrigin::ArchivoMidi, SongMode::Keys, 96.0);
+        midi.path = Some("melodia-faro.mid".into());
+        midi.chart = Some(chart(SongMode::Keys, 96.0, &[60, 64, 67, 64, 65, 64, 62, 60], 8));
+        let mut spotify = SongEntry::new("Canción de Spotify (enlace)", SongOrigin::LinkSpotify, SongMode::Pads, 122.0);
+        spotify.url = Some("https://open.spotify.com/track/0000000000000000000000".into());
+        spotify.author = Some("Artista de ejemplo".into());
+        spotify.chart = Some(chart(SongMode::Pads, 122.0, &[12, 14, 13, 14], 16));
+        let mut youtube = SongEntry::new("Vídeo de YouTube (sin chart aún)", SongOrigin::LinkYouTube, SongMode::Keys, 110.0);
+        youtube.url = Some("https://www.youtube.com/watch?v=00000000000".into());
+        youtube.author = Some("Canal de ejemplo".into());
+        self.songs.library.entries = vec![audio, midi, spotify, youtube];
+        self.songs.notice = Some("Biblioteca de ejemplo para la captura (no se guarda).".into());
+        if with_import {
+            // Panel de importación MIDI de ejemplo, sin tocar disco.
+            let mut notes = Vec::new();
+            for i in 0..64u32 {
+                notes.push(songs::MidiNote {
+                    beat: i as f32 * 0.5,
+                    seconds: i as f32 * 0.25,
+                    note: [36u8, 42, 38, 42][(i % 4) as usize],
+                    velocity: 100,
+                    channel: 9,
+                    duration_beats: 0.2,
+                });
+            }
+            let midi_file = MidiFile {
+                format: 1,
+                ticks_per_beat: 480,
+                bpm: 120.0,
+                time_signature: (4, 4),
+                tracks: vec![
+                    songs::MidiTrackInfo {
+                        index: 0,
+                        name: "Batería".into(),
+                        channels: vec![9],
+                        notes: notes.clone(),
+                        min_note: Some(36),
+                        max_note: Some(42),
+                        is_percussion: true,
+                    },
+                    songs::MidiTrackInfo {
+                        index: 1,
+                        name: "Melodía".into(),
+                        channels: vec![0],
+                        notes: notes
+                            .iter()
+                            .map(|n| songs::MidiNote { note: 60 + (n.beat as u8 % 8), channel: 0, ..*n })
+                            .collect(),
+                        min_note: Some(60),
+                        max_note: Some(67),
+                        is_percussion: false,
+                    },
+                ],
+                duration_beats: 32.0,
+                duration_secs: 16.0,
+            };
+            self.songs.pending = Some(PendingImport::Midi {
+                src: std::path::PathBuf::from("mi-tema.mid"),
+                title: "Mi tema".into(),
+                midi: midi_file,
+                track: 0,
+                mode: SongMode::Pads,
+                difficulty: ChartDifficulty::Normal,
+            });
+        }
+        self.screen = Screen::Songs;
     }
 
     fn apply_demo(&mut self, what: &str) {
@@ -574,6 +1047,7 @@ impl RitmiaApp {
                     late: 1,
                     miss: 1,
                     wrong: 0,
+                    hold_failures: 1,
                     max_combo: 24,
                     xp_gained: 507,
                     new_achievements: vec!["Perfección".into(), "Combo x20".into()],
@@ -615,12 +1089,101 @@ impl RitmiaApp {
                 self.selected_course = Some("curso-finger-drumming");
                 self.screen = Screen::CourseDetail;
             }
-            "instrumento" => {
+            "instrumento" | "asignacion" => {
+                // Demo: un MPK Mini conectado y detectado (sin hardware real).
                 self.screen = Screen::Home;
-                self.show_instrument = true;
-                self.last_midi = Some((64, 96, Instant::now()));
-                self.midi_history = vec![(60, 88), (62, 92), (64, 96), (67, 104)];
+                self.midi.ports = vec!["MPK mini mk3".into()];
+                self.midi.connected = Some("MPK mini mk3".into());
+                self.midi.status = "MIDI conectado: MPK mini mk3".into();
+                let det = device::detect("MPK mini mk3");
+                self.profile.device_maps.insert("MPK mini mk3".into(), det.assignment);
+                self.profile.settings.set_device_offset("MPK mini mk3", 38.0);
+                self.last_midi = Some((36, 112, Instant::now()));
+                self.midi_history = vec![(60, 88), (62, 92), (64, 96), (36, 112)];
                 self.held_notes.insert(64);
+                self.held_pads.insert(12);
+                if what == "asignacion" {
+                    self.open_device_setup("MPK mini mk3");
+                    if let Some(setup) = &mut self.device_setup {
+                        setup.step = 2;
+                        setup.tested_pads = [12u8, 13, 14, 8].into_iter().collect();
+                        setup.tested_notes = [60u8, 64, 67].into_iter().collect();
+                    }
+                } else {
+                    self.show_instrument = true;
+                }
+            }
+            "largas" => {
+                if let Some(lesson) = self.lessons.iter().find(|l| l.id == "keys-17").cloned() {
+                    let mut g = Game::new(lesson, false, PlayMode::Tocar, 4, None);
+                    // Congelado a mitad de un acorde largo mantenido.
+                    g.offset_beats = 2.7;
+                    g.origin = Instant::now();
+                    for (i, e) in g.lesson.events.iter().enumerate() {
+                        if e.beat < 2.0 {
+                            g.states[i] = EventState::Hit(Judgement::Perfect);
+                            g.perfect += 1;
+                            g.score += 300;
+                        } else if (e.beat - 2.0).abs() < 0.01 {
+                            g.states[i] = EventState::Hit(Judgement::Perfect);
+                            g.perfect += 1;
+                            g.combo += 1;
+                            g.score += 300;
+                            g.active_holds.push((
+                                i,
+                                e.target,
+                                e.beat + g.durations[i],
+                                Judgement::Perfect,
+                            ));
+                            self.held_notes.insert(e.target);
+                        }
+                    }
+                    g.max_combo = g.combo;
+                    g.frozen_demo = true;
+                    g.frozen_beats = 2.7;
+                    let demo_target = g.lesson.events[4].target;
+                    g.combo_at = Some(Instant::now());
+                    g.push_popup("Mantén…".into(), GREEN, demo_target, true);
+                    self.game = Some(g);
+                    self.screen = Screen::Game;
+                }
+            }
+            "posicion-pads" | "posicion-keys" => {
+                let id = if what == "posicion-pads" { "pads-01" } else { "keys-06" };
+                if let Some(lesson) = self.lessons.iter().find(|l| l.id == id).cloned() {
+                    let mut g = Game::new(lesson, false, PlayMode::Tocar, 2, None);
+                    // Paso 2 de verdad: solo los eventos de ese paso.
+                    let steps = logic::lesson_steps(&g.lesson.events);
+                    g.lesson.events = steps[1].clone();
+                    g.durations = derive_durations(&g.lesson, 2);
+                    g.phase = Phase::Position;
+                    g.frozen_beats = -4.0;
+                    self.game = Some(g);
+                    self.screen = Screen::Game;
+                }
+            }
+            "calibracion" => {
+                self.screen = Screen::Home;
+                self.midi.ports = vec!["MPK mini mk3".into()];
+                self.midi.connected = Some("MPK mini mk3".into());
+                let mut cal = Calibration::new(Some("MPK mini mk3".into()));
+                cal.phase = CalibPhase::Verify;
+                cal.estimate = Some(CalibrationEstimate {
+                    offset_ms: 38.0,
+                    used: 9,
+                    discarded: 1,
+                    spread_ms: 7.0,
+                });
+                cal.proposed_ms = 38.0;
+                cal.verify_results = vec![
+                    (4.0, Judgement::Perfect),
+                    (-12.0, Judgement::Perfect),
+                    (63.0, Judgement::Late),
+                    (9.0, Judgement::Perfect),
+                    (-58.0, Judgement::Early),
+                    (2.0, Judgement::Perfect),
+                ];
+                self.calibration = Some(cal);
             }
             "pausa" => {
                 self.apply_demo("keys");
@@ -650,6 +1213,8 @@ impl RitmiaApp {
                 self.lib_mode = Some(Mode::Pads);
                 self.screen = Screen::Lessons(Mode::Pads);
             }
+            "songs" => self.seed_demo_songs(false),
+            "songs-import" => self.seed_demo_songs(true),
             "settings" | "ajustes" => self.screen = Screen::Settings,
             "logros" | "trofeos" => self.screen = Screen::Achievements,
             "resultados" => self.apply_demo("results"),
@@ -666,6 +1231,41 @@ impl RitmiaApp {
         }
     }
 
+    /// Estrellas por paso de una lección, en orden Paso 1..4.
+    fn step_stars_for(&self, lesson_id: &str) -> [u8; 4] {
+        let mut out = [0u8; 4];
+        for (i, slot) in out.iter_mut().enumerate() {
+            *slot = self
+                .profile
+                .step_stars
+                .get(&format!("{}#{}", lesson_id, i + 1))
+                .copied()
+                .unwrap_or(0);
+        }
+        out
+    }
+
+    /// Paso con el que arranca una lección: la elección manual de esta
+    /// sesión si la hay; si no, su primer paso sin completar.
+    fn step_for(&self, lesson_id: &str) -> u8 {
+        self.manual_steps
+            .get(lesson_id)
+            .copied()
+            .unwrap_or_else(|| next_step_for_stars(self.step_stars_for(lesson_id)))
+            .clamp(1, 4)
+    }
+
+    fn apply_music_volume(&mut self) {
+        self.audio.set_music_volume(if self.profile.settings.music_enabled {
+            self.profile.settings.music_volume
+        } else {
+            0.0
+        });
+        if !self.profile.settings.music_enabled {
+            self.audio.clear_music();
+        }
+    }
+
     fn save_profile(&self) {
         if !self.demo {
             self.profile.save();
@@ -678,7 +1278,17 @@ impl RitmiaApp {
             let steps = logic::lesson_steps(&lesson.events);
             lesson.events = steps[(step - 1) as usize].clone();
         }
-        self.game = Some(Game::new(lesson, preview, play_mode, step, loop_range));
+        let mut game = Game::new(lesson, preview, play_mode, step, loop_range);
+        // Enlaces: sin pantalla de posición, para que la cuenta atrás
+        // coincida con dar al play en el navegador.
+        let suppress = std::mem::take(&mut self.suppress_position);
+        if self.profile.settings.show_position_screen && !self.demo && !suppress {
+            game.start_preview = preview;
+            game.phase = Phase::Position;
+            game.frozen_beats = -4.0;
+        }
+        self.game = Some(game);
+        self.listen = None;
         self.screen = Screen::Game;
         self.nav_at = Instant::now();
         self.show_instrument = false;
@@ -687,7 +1297,9 @@ impl RitmiaApp {
     }
 
     /// Entrada tocada (MIDI, teclado o ratón). target = nota MIDI o pad.
-    fn handle_input(&mut self, mode: Mode, target: u8, velocity: u8, at: Instant) {
+    /// `at` es el instante real del golpe (timestamp MIDI / tecla), no el
+    /// del repintado, y el juicio aplica el offset de esa fuente.
+    fn handle_input(&mut self, mode: Mode, target: u8, velocity: u8, at: Instant, source: InputSource) {
         match mode {
             Mode::Keys => {
                 self.audio.piano(target, velocity);
@@ -698,7 +1310,13 @@ impl RitmiaApp {
                 self.held_pads.insert(target);
             }
         }
-        let offset_ms = self.profile.settings.offset_ms;
+        let offset_ms = match source {
+            InputSource::Midi => self
+                .profile
+                .settings
+                .offset_for_device(self.midi.connected.as_deref()),
+            InputSource::KeyboardMouse => self.profile.settings.offset_for_keyboard(),
+        };
         if let Some(g) = &mut self.game {
             if g.lesson.mode != mode {
                 return;
@@ -777,7 +1395,10 @@ impl RitmiaApp {
             let mut best: Option<(usize, f32)> = None;
             for (i, e) in g.lesson.events.iter().enumerate() {
                 if e.target == target && g.states[i] == EventState::Pending {
-                    let delta_ms = (beats - e.beat) * g.ms_per_beat() - offset_ms;
+                    let delta_ms = latency::corrected_delta(
+                        (beats - e.beat) * g.ms_per_beat(),
+                        offset_ms,
+                    );
                     if best.map(|(_, d)| delta_ms.abs() < d.abs()).unwrap_or(true) {
                         best = Some((i, delta_ms));
                     }
@@ -785,7 +1406,8 @@ impl RitmiaApp {
             }
             match best {
                 Some((i, delta_ms)) if scoring::judge(delta_ms) != Judgement::Miss => {
-                    let j = scoring::judge(delta_ms);
+                    // delta_ms ya viene corregido con el offset de la fuente.
+                    let j = scoring::judge_with_offset(delta_ms + offset_ms, offset_ms);
                     g.states[i] = EventState::Hit(j);
                     g.deltas[i] = Some(delta_ms);
                     g.combo += 1;
@@ -808,6 +1430,17 @@ impl RitmiaApp {
                     };
                     g.flash = Some((target, j, Instant::now()));
                     g.combo_at = Some(Instant::now());
+                    // Nota larga: hay que mantenerla hasta que la línea
+                    // termine de cruzar (juicio de suelta en release_input).
+                    if g.lesson.mode == Mode::Keys && g.durations[i] >= LONG_NOTE_BEATS {
+                        g.active_holds.retain(|(_, t, _, _)| *t != target);
+                        g.active_holds.push((
+                            i,
+                            target,
+                            g.lesson.events[i].beat + g.durations[i],
+                            j,
+                        ));
+                    }
                     let big = j == Judgement::Perfect || g.combo % 10 == 0;
                     g.push_popup(format!("{label}  {delta_ms:+.0} ms"), color, target, big);
                     g.push_burst(target, color);
@@ -828,23 +1461,250 @@ impl RitmiaApp {
         }
     }
 
-    fn release_input(&mut self, mode: Mode, target: u8) {
+    /// Soltar una tecla/pad. En Keys, si había una nota larga en
+    /// mantenimiento, se juzga la suelta: soltar antes de tiempo es un
+    /// fallo parcial (pierde la mitad de los puntos del inicio, el combo
+    /// se reduce a la mitad en vez de romperse y cuenta en resultados y
+    /// revisión); mantener hasta el final da un bonus.
+    fn release_input(&mut self, mode: Mode, target: u8, at: Instant) {
         match mode {
             Mode::Keys => {
                 self.held_notes.remove(&target);
             }
             Mode::Pads => {
                 self.held_pads.remove(&target);
+                return;
             }
+        }
+        if let Some(g) = &mut self.game {
+            if g.phase != Phase::Playing {
+                g.active_holds.retain(|(_, t, _, _)| *t != target);
+                return;
+            }
+            let Some(pos) = g.active_holds.iter().position(|(_, t, _, _)| *t == target) else {
+                return;
+            };
+            let (idx, _, end_beat, start_judgement) = g.active_holds.remove(pos);
+            let beats = g.beats_at(at);
+            // Tolerancia de suelta: 0,15 pulsos o 120 ms, lo mayor.
+            let tolerance = (120.0 / g.ms_per_beat()).max(0.15);
+            if beats >= end_beat - tolerance {
+                g.score += 50;
+                if g.durations[idx] >= 1.5 {
+                    g.push_popup("¡Mantenida! +50".into(), GREEN, target, false);
+                }
+                g.feedback = Some(("Nota larga mantenida hasta el final".into(), GREEN, Instant::now()));
+            } else {
+                g.hold_failures += 1;
+                g.hold_failed[idx] = true;
+                let penalty = scoring::points(start_judgement) / 2;
+                g.score = g.score.saturating_sub(penalty);
+                g.combo /= 2;
+                if start_judgement == Judgement::Perfect {
+                    g.perfect = g.perfect.saturating_sub(1);
+                    g.late += 1;
+                }
+                g.flash = Some((target, Judgement::Late, Instant::now()));
+                g.push_popup("Suelta antes de tiempo".into(), ORANGE, target, false);
+                g.feedback = Some((
+                    "Fallo de mantenimiento: mantén la tecla hasta que la línea termine".into(),
+                    ORANGE,
+                    Instant::now(),
+                ));
+            }
+        }
+    }
+
+    /// Asignación del dispositivo conectado (guardada o detectada).
+    fn current_assignment(&self) -> Option<DeviceAssignment> {
+        let name = self.midi.connected.as_ref()?;
+        if let Some(saved) = self.profile.device_maps.get(name) {
+            return Some(saved.clone());
+        }
+        let det = device::detect(name);
+        if det.confidence != Confidence::Unknown {
+            Some(det.assignment)
+        } else {
+            None
+        }
+    }
+
+    /// Al conectar: detecta el modelo, aplica su asignación automática
+    /// (guardada por dispositivo) y, si es nuevo, propone la configuración
+    /// guiada paso a paso.
+    fn apply_connected_device(&mut self, name: &str, open_setup: bool) {
+        let det = device::detect(name);
+        if !self.profile.device_maps.contains_key(name)
+            && det.confidence != Confidence::Unknown
+        {
+            self.profile
+                .device_maps
+                .insert(name.to_string(), det.assignment.clone());
+            self.save_profile();
+        }
+        if let Some(assignment) = self.current_assignment() {
+            if let Some(low) = assignment.key_low {
+                // La fila A–K arranca en la octava grave del instrumento.
+                let base = (low as i32).clamp(36, 60);
+                self.octave_base = (base - base.rem_euclid(12)) as u8;
+            }
+            self.status_msg = Some(format!(
+                "Detectado: {} · {} · {} pads asignados. Offset {:.0} ms.",
+                assignment.model,
+                det.kind.label(),
+                assignment.assigned_pads(),
+                self.profile.settings.offset_for_device(Some(name))
+            ));
+        } else {
+            self.status_msg = Some(
+                "Dispositivo no reconocido: usa el asistente guiado para asignarlo en 4 toques."
+                    .into(),
+            );
+        }
+        if open_setup {
+            self.open_device_setup(name);
+        }
+    }
+
+    fn open_device_setup(&mut self, name: &str) {
+        let detected = device::detect(name);
+        let assignment = self
+            .profile
+            .device_maps
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| detected.assignment.clone());
+        self.device_setup = Some(DeviceSetup {
+            device_name: name.to_string(),
+            detected,
+            assignment,
+            step: 1,
+            learn_target: None,
+            wizard: None,
+            tested_pads: HashSet::new(),
+            tested_notes: HashSet::new(),
+            saved: false,
+            message: None,
+        });
+        self.show_instrument = false;
+    }
+
+    fn start_calibration(&mut self, source_device: Option<String>) {
+        self.calibration = Some(Calibration::new(source_device));
+        self.show_instrument = false;
+    }
+
+    /// Un toque dentro del asistente de calibración (MIDI o teclado/ratón).
+    fn calib_tap(&mut self, at: Instant) {
+        let mut finish_listening = false;
+        if let Some(cal) = &mut self.calibration {
+            match cal.phase {
+                CalibPhase::Listening => {
+                    if let Some(started) = cal.started {
+                        let t_ms = at.duration_since(started).as_secs_f32() * 1000.0;
+                        if cal.session.tap(t_ms).is_some() {
+                            self.audio.piano(72, 64);
+                            if cal.session.taps() >= CALIB_TARGET_TAPS {
+                                finish_listening = true;
+                            }
+                        }
+                    }
+                }
+                CalibPhase::Verify => {
+                    if let Some(started) = cal.verify_started {
+                        let t_ms = at.duration_since(started).as_secs_f32() * 1000.0;
+                        if let Some(raw) = cal.verify_session.tap(t_ms) {
+                            let (corrected, judgement) =
+                                latency::verify_judgement(raw, cal.proposed_ms);
+                            cal.verify_results.push((corrected, judgement));
+                            self.audio.piano(72, 64);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if finish_listening {
+            self.calib_finish_listening();
+        }
+    }
+
+    fn calib_finish_listening(&mut self) {
+        if let Some(cal) = &mut self.calibration {
+            match cal.session.estimate() {
+                Some(est) => {
+                    cal.proposed_ms = est.offset_ms;
+                    cal.estimate = Some(est);
+                    cal.phase = CalibPhase::Review;
+                    cal.message = None;
+                }
+                None => {
+                    cal.phase = CalibPhase::Intro;
+                    cal.message = Some(
+                        "No han llegado suficientes toques válidos. Inténtalo otra vez tocando justo con cada clic."
+                            .into(),
+                    );
+                }
+            }
+        }
+    }
+
+    /// Reloj del asistente: clics regulares y fin de la escucha por tiempo.
+    fn calib_tick(&mut self, ctx: &egui::Context) {
+        let mut clicks: Vec<bool> = Vec::new();
+        let mut finish = false;
+        if let Some(cal) = &mut self.calibration {
+            let (started, last_click, active) = match cal.phase {
+                CalibPhase::Listening => (cal.started, &mut cal.last_click_beat, true),
+                CalibPhase::Verify => (cal.verify_started, &mut cal.verify_last_click, true),
+                _ => (None, &mut cal.last_click_beat, false),
+            };
+            if active {
+                if let Some(started) = started {
+                    let elapsed_ms = started.elapsed().as_secs_f32() * 1000.0;
+                    let beat = (elapsed_ms / CALIB_INTERVAL_MS).floor() as i32;
+                    let max_beat = CALIB_COUNT_IN as i32 + CALIB_TARGET_TAPS as i32 + 3;
+                    if beat > *last_click && beat <= max_beat {
+                        for b in (*last_click + 1)..=beat {
+                            if b >= 0 {
+                                clicks.push(b.rem_euclid(4) == 0);
+                            }
+                        }
+                        *last_click = beat;
+                    }
+                    if cal.phase == CalibPhase::Listening
+                        && elapsed_ms > (CALIB_COUNT_IN as f32 + 14.0) * CALIB_INTERVAL_MS
+                    {
+                        finish = true;
+                    }
+                    ctx.request_repaint();
+                }
+            }
+        }
+        let kind = self.profile.settings.metronome_sound;
+        for accent_click in clicks {
+            self.audio.click_kind(accent_click, kind);
+        }
+        if finish {
+            self.calib_finish_listening();
         }
     }
 
     fn poll_midi(&mut self) {
         while let Ok(ev) = self.midi.rx.try_recv() {
+            let device_name = self.midi.connected.clone();
             if !ev.on {
-                self.release_input(Mode::Keys, ev.note);
-                if let Some(pad) = self.profile.pad_for_midi_note(ev.note) {
-                    self.release_input(Mode::Pads, pad);
+                let transpose = self
+                    .current_assignment()
+                    .map(|a| a.transpose)
+                    .unwrap_or(0);
+                let note = (ev.note as i16 + transpose as i16).clamp(0, 127) as u8;
+                self.held_notes.remove(&ev.note);
+                self.release_input(Mode::Keys, note, ev.at);
+                if let Some(pad) =
+                    self.profile.pad_for_device_note(device_name.as_deref(), ev.note)
+                {
+                    self.release_input(Mode::Pads, pad, ev.at);
                 }
                 continue;
             }
@@ -854,14 +1714,78 @@ impl RitmiaApp {
             if self.midi_history.len() > 8 {
                 self.midi_history.remove(0);
             }
+            self.held_notes.insert(ev.note);
+            if let Some(pad) = self.profile.pad_for_device_note(device_name.as_deref(), ev.note) {
+                self.held_pads.insert(pad);
+            }
+
+            // 1) Calibración: cualquier golpe cuenta como toque al clic.
+            if self.calibration.is_some() {
+                self.calib_tap(ev.at);
+                continue;
+            }
+
+            // 2) Configuración guiada: asistente, learn y comprobación.
+            if self.device_setup.is_some() {
+                self.setup_midi_note(ev.note, ev.velocity);
+                continue;
+            }
+
+            // 2b) Grabación a golpes en «Mis canciones»: el MIDI graba.
+            if self.screen == Screen::Songs
+                && self
+                    .songs
+                    .tap
+                    .as_ref()
+                    .map(|t| t.started.is_some())
+                    .unwrap_or(false)
+            {
+                let tap_mode = self.songs.tap.as_ref().unwrap().mode.to_mode();
+                match tap_mode {
+                    Mode::Keys => {
+                        let transpose = self
+                            .current_assignment()
+                            .map(|a| a.transpose)
+                            .unwrap_or(0);
+                        let note =
+                            (ev.note as i16 + transpose as i16).clamp(0, 127) as u8;
+                        self.tap_hit(Mode::Keys, note, ev.velocity, ev.at);
+                    }
+                    Mode::Pads => {
+                        let pad = self
+                            .profile
+                            .pad_for_device_note(device_name.as_deref(), ev.note)
+                            .or_else(|| {
+                                if ev.channel == 9 {
+                                    device::pad_for_gm_note(ev.note)
+                                } else {
+                                    None
+                                }
+                            });
+                        if let Some(pad) = pad {
+                            self.tap_hit(Mode::Pads, pad, ev.velocity, ev.at);
+                        }
+                    }
+                }
+                continue;
+            }
+
+            // 3) Learn manual de Ajustes (ajuste fino).
             if let Some(pad) = self.learn_pad.take() {
-                // Learn: asigna esta nota MIDI al pad elegido (sin duplicados).
                 for p in self.profile.pad_map.iter_mut() {
                     if *p == Some(ev.note) {
                         *p = None;
                     }
                 }
                 self.profile.pad_map[pad as usize] = Some(ev.note);
+                if let Some(name) = &device_name {
+                    let entry = self
+                        .profile
+                        .device_maps
+                        .entry(name.clone())
+                        .or_insert_with(|| device::detect(name).assignment);
+                    entry.learn_pad(pad, ev.note);
+                }
                 self.save_profile();
                 self.status_msg = Some(format!(
                     "Pad {} asignado a la nota MIDI {} ({})",
@@ -872,17 +1796,50 @@ impl RitmiaApp {
                 self.audio.drum(pad, ev.velocity);
                 continue;
             }
+
+            // 4) Juego o prueba libre. Keys aplica la transposición guardada.
+            let transpose = self
+                .current_assignment()
+                .map(|a| a.transpose)
+                .unwrap_or(0);
+            let note = (ev.note as i16 + transpose as i16).clamp(0, 127) as u8;
             match self.screen {
                 Screen::Game => {
                     if let Some(g) = &self.game {
                         match g.lesson.mode {
-                            Mode::Keys => self.handle_input(Mode::Keys, ev.note, ev.velocity, ev.at),
+                            Mode::Keys => self.handle_input(
+                                Mode::Keys,
+                                note,
+                                ev.velocity,
+                                ev.at,
+                                InputSource::Midi,
+                            ),
                             Mode::Pads => {
-                                if let Some(pad) = self.profile.pad_for_midi_note(ev.note) {
-                                    self.handle_input(Mode::Pads, pad, ev.velocity, ev.at);
+                                if let Some(pad) = self
+                                    .profile
+                                    .pad_for_device_note(device_name.as_deref(), ev.note)
+                                {
+                                    self.handle_input(
+                                        Mode::Pads,
+                                        pad,
+                                        ev.velocity,
+                                        ev.at,
+                                        InputSource::Midi,
+                                    );
+                                } else if ev.channel == 9 {
+                                    // Percusión General MIDI sin asignar.
+                                    if let Some(pad) = device::pad_for_gm_note(ev.note) {
+                                        self.handle_input(
+                                            Mode::Pads,
+                                            pad,
+                                            ev.velocity,
+                                            ev.at,
+                                            InputSource::Midi,
+                                        );
+                                    }
                                 } else {
                                     self.status_msg = Some(format!(
-                                        "Nota MIDI {} sin pad asignado: asígnala en Ajustes (Asignar).",
+                                        "Nota MIDI {} sin pad asignado: abre «Configuración guiada» en Instrumento.",
                                         ev.note
                                     ));
                                 }
@@ -892,10 +1849,89 @@ impl RitmiaApp {
                 }
                 _ => {
                     // Fuera de juego, el MIDI suena como piano (para probar).
-                    self.audio.piano(ev.note, ev.velocity);
-                    self.held_notes.insert(ev.note);
+                    self.audio.piano(note, ev.velocity);
                 }
             }
+        }
+    }
+
+    /// Nota física dentro de la configuración guiada.
+    fn setup_midi_note(&mut self, note: u8, velocity: u8) {
+        let mut sound_pad: Option<u8> = None;
+        let mut sound_note: Option<u8> = None;
+        if let Some(setup) = &mut self.device_setup {
+            setup.tested_notes.insert(note);
+            if let Some(pad) = setup.assignment.pad_for_note(note) {
+                setup.tested_pads.insert(pad);
+                sound_pad = Some(pad);
+            }
+            // Asistente guiado (desconocidos): 4 toques indicados en orden.
+            if let Some(wizard) = &mut setup.wizard {
+                wizard.taps.push(note);
+                sound_note = Some(note);
+                if wizard.taps.len() >= 4 {
+                    let taps: [u8; 4] = [
+                        wizard.taps[0],
+                        wizard.taps[1],
+                        wizard.taps[2],
+                        wizard.taps[3],
+                    ];
+                    let mode = wizard.mode;
+                    setup.wizard = None;
+                    match mode {
+                        Mode::Pads => {
+                            let (map, desc) = device::deduce_pad_map(taps);
+                            setup.assignment.pad_map = map;
+                            setup.assignment.layout = desc.clone();
+                            setup.message = Some(format!("Asistente: {desc}. Comprueba que coincide."));
+                        }
+                        Mode::Keys => {
+                            let (lo, hi, transpose, desc) = device::deduce_keys(taps);
+                            setup.assignment.key_low = lo;
+                            setup.assignment.key_high = hi;
+                            setup.assignment.transpose = transpose;
+                            setup.message = Some(format!("Asistente: {desc}. Comprueba que coincide."));
+                        }
+                    }
+                    setup.step = 2;
+                }
+            } else if let Some(target) = setup.learn_target.take() {
+                match target {
+                    SetupTarget::Pad(pad) => {
+                        setup.assignment.learn_pad(pad, note);
+                        setup.tested_pads.insert(pad);
+                        sound_pad = Some(pad);
+                        setup.message = Some(format!(
+                            "Pad {} asignado a la nota MIDI {} ({}).",
+                            pad + 1,
+                            note,
+                            lessons::note_name(note)
+                        ));
+                    }
+                    SetupTarget::Key(expected) => {
+                        let transpose =
+                            (expected as i16 - note as i16).clamp(-24, 24) as i8;
+                        setup.assignment.transpose = transpose;
+                        setup.message = Some(format!(
+                            "Tecla {} corregida: tu instrumento envía {} y se transpone {:+} semitonos.",
+                            lessons::note_name(expected),
+                            lessons::note_name(note),
+                            transpose
+                        ));
+                        sound_note = Some(expected);
+                    }
+                }
+            } else if sound_pad.is_none() {
+                sound_note = Some(
+                    (note as i16 + setup.assignment.transpose as i16).clamp(0, 127) as u8,
+                );
+            }
+        }
+        if let Some(pad) = sound_pad {
+            self.held_pads.insert(pad);
+            self.audio.drum(pad, velocity);
+        } else if let Some(n) = sound_note {
+            self.audio.piano(n, velocity);
         }
     }
 
@@ -925,15 +1961,167 @@ impl RitmiaApp {
     }
 
     fn advance_game(&mut self) {
+        // Una nota no se marca fallada hasta que ni con la latencia
+        // calibrada podría llegar el golpe que la acierta.
+        let offset_allowance_ms = self
+            .profile
+            .settings
+            .offset_for_device(self.midi.connected.as_deref())
+            .max(self.profile.settings.offset_for_keyboard())
+            .max(0.0);
         let metronome_on = self.profile.settings.metronome;
         let subdiv = self.profile.settings.metronome_subdiv.max(1) as f32;
         let metro_kind = self.profile.settings.metronome_sound;
         let mut finish = false;
         let mut clicks: Vec<bool> = Vec::new();
         let mut preview_sounds: Vec<(Mode, u8)> = Vec::new();
+        // Música de fondo programada: (kind, velocidad, dur_secs, retardo_secs)
+        let mut music_events: Vec<(BackingKind, u8, f32, f32)> = Vec::new();
+        let mut stop_music = false;
+        let music_enabled = self.profile.settings.music_enabled;
+        // Fondo de «Mis canciones»: archivo sincronizado, enlace (silencio
+        // aquí, suena el reproductor oficial) o base generada (MIDI).
+        let playback_kind = self.song_playback.as_ref().map(|p| p.kind.clone());
+        let suppress_preview = matches!(
+            playback_kind,
+            Some(PlaybackKind::Audio { .. }) | Some(PlaybackKind::Link { .. })
+        );
         if let Some(g) = &mut self.game {
-            if g.frozen_demo || g.phase == Phase::Paused || g.phase == Phase::PreviewDone || g.waiting {
+            if g.frozen_demo {
                 return;
+            }
+            if g.phase == Phase::Paused
+                || g.phase == Phase::PreviewDone
+                || g.phase == Phase::Position
+                || g.waiting
+            {
+                // Pausa / Wait Mode / posición: la música se para con el
+                // tiempo y el cursor vuelve al punto congelado para
+                // reanudar sincronizada (en Wait Mode no suena base).
+                if g.music_sounding {
+                    stop_music = true;
+                    g.music_sounding = false;
+                }
+                g.music_cursor = g.display_beats();
+                if stop_music {
+                    self.audio.clear_music();
+                }
+                // El archivo importado también se para con el tiempo;
+                // al reanudar arranca desde el pulso actual.
+                if let Some(p) = &mut self.song_playback {
+                    if p.sample_playing {
+                        self.audio.stop_sample();
+                        p.sample_playing = false;
+                    }
+                }
+                return;
+            }
+            // La música no empieza hasta que empieza el tiempo (t=0 tras
+            // la cuenta atrás), igual que el movimiento. Al reiniciar o
+            // dar la vuelta al bucle, se para y se reprograma desde el inicio.
+            {
+                let beats_now = g.beats_now();
+                let start = g.start_beat();
+                if beats_now < start {
+                    if g.music_sounding {
+                        stop_music = true;
+                        g.music_sounding = false;
+                    }
+                    g.music_cursor = start - 0.001;
+                    if let Some(p) = &mut self.song_playback {
+                        if p.sample_playing {
+                            self.audio.stop_sample();
+                            p.sample_playing = false;
+                        }
+                        p.last_beats = beats_now;
+                    }
+                } else if matches!(g.phase, Phase::Playing | Phase::Preview)
+                    && matches!(playback_kind, Some(PlaybackKind::Audio { .. }))
+                {
+                    // Archivo importado: arranca en t=0 tras la cuenta
+                    // atrás (posición = offset + pulso × segundos/pulso),
+                    // se para en pausa y al reanudar sigue desde el pulso
+                    // actual; bucle o cambio de tempo lo recolocan.
+                    if let Some(PlaybackKind::Audio { samples, sample_rate, offset_secs }) =
+                        &playback_kind
+                    {
+                        if !music_enabled {
+                            if let Some(p) = &mut self.song_playback {
+                                if p.sample_playing {
+                                    self.audio.stop_sample();
+                                    p.sample_playing = false;
+                                }
+                            }
+                        } else if let Some(p) = &mut self.song_playback {
+                            let jump_back = beats_now < p.last_beats - 0.75;
+                            let tempo_changed = (g.tempo_pct - p.last_tempo_pct).abs() > 0.5;
+                            if !p.sample_playing || jump_back || tempo_changed {
+                                let file_secs = offset_secs
+                                    + beats_now.max(0.0) * 60.0 / g.lesson.bpm.max(1.0);
+                                self.audio.play_sample(
+                                    samples.clone(),
+                                    *sample_rate,
+                                    file_secs,
+                                    0.0,
+                                    g.tempo_pct / 100.0,
+                                );
+                                p.sample_playing = true;
+                                p.last_tempo_pct = g.tempo_pct;
+                            }
+                        }
+                    }
+                    if let Some(p) = &mut self.song_playback {
+                        p.last_beats = beats_now;
+                    }
+                    g.music_sounding = music_enabled;
+                } else if matches!(playback_kind, Some(PlaybackKind::Link { .. })) {
+                    // Enlace: suena el reproductor oficial en el navegador;
+                    // aquí no se genera base que lo tape ni lo duplique.
+                    if g.music_sounding {
+                        stop_music = true;
+                        g.music_sounding = false;
+                    }
+                    g.music_cursor = beats_now;
+                } else if music_enabled
+                    && matches!(g.phase, Phase::Playing | Phase::Preview)
+                {
+                    if beats_now < g.music_cursor - 1.0 {
+                        // Salto atrás (bucle): reprogramar desde el inicio.
+                        stop_music = true;
+                        g.music_cursor = start - 0.001;
+                    }
+                    let bps = g.beats_per_sec().max(0.1);
+                    let lookahead = 0.12 * bps; // 120 ms de antelación
+                    let horizon = beats_now + lookahead;
+                    let end_beat = g
+                        .loop_range
+                        .map(|l| l.end_beat())
+                        .unwrap_or_else(|| g.lesson.total_beats());
+                    let first_bar = (g.music_cursor / 4.0).floor().max(0.0) as u32;
+                    let last_bar = (horizon / 4.0).floor().max(0.0) as u32;
+                    for bar in first_bar..=last_bar {
+                        for ev in audio::backing_pattern(
+                            g.lesson.genre,
+                            g.lesson.mode == Mode::Pads,
+                            bar,
+                        ) {
+                            let at = bar as f32 * 4.0 + ev.offset;
+                            if at > g.music_cursor && at <= horizon && at < end_beat {
+                                let delay = ((at - beats_now) / bps).max(0.0);
+                                music_events.push((
+                                    ev.kind,
+                                    ev.velocity,
+                                    ev.dur_beats / bps,
+                                    delay,
+                                ));
+                            }
+                        }
+                    }
+                    if horizon > g.music_cursor {
+                        g.music_cursor = horizon;
+                    }
+                    g.music_sounding = true;
+                }
             }
             let beats = g.beats_now();
             // Metrónomo con subdivisiones: click al cruzar cada subdivisión.
@@ -955,7 +2143,11 @@ impl RitmiaApp {
                 for (i, e) in g.lesson.events.iter().enumerate() {
                     if g.states[i] == EventState::Pending && beats >= e.beat {
                         g.states[i] = EventState::Previewed;
-                        preview_sounds.push((g.lesson.mode, e.target));
+                        // Con archivo/enlace ya suena la canción: no
+                        // dupliques sus notas con el sintetizador.
+                        if !suppress_preview {
+                            preview_sounds.push((g.lesson.mode, e.target));
+                        }
                     }
                 }
                 if beats > end_beat {
@@ -981,7 +2173,8 @@ impl RitmiaApp {
                     }
                 } else {
                     // Fallos: notas que pasaron la ventana.
-                    let window_beats = scoring::WINDOW_MS / g.ms_per_beat();
+                    let window_beats =
+                        (scoring::WINDOW_MS + offset_allowance_ms) / g.ms_per_beat();
                     let mut missed_targets: Vec<u8> = Vec::new();
                     for (i, e) in g.lesson.events.iter().enumerate() {
                         if g.states[i] == EventState::Pending && beats > e.beat + window_beats {
@@ -994,6 +2187,22 @@ impl RitmiaApp {
                     }
                     for target in missed_targets {
                         g.push_popup("Fallo".into(), RED, target, false);
+                    }
+                }
+                // Notas largas mantenidas hasta el final: bonus y fuera.
+                let mut completed_holds: Vec<(usize, u8)> = Vec::new();
+                g.active_holds.retain(|(idx, target, end_beat, _)| {
+                    if beats >= *end_beat {
+                        completed_holds.push((*idx, *target));
+                        false
+                    } else {
+                        true
+                    }
+                });
+                for (idx, target) in completed_holds {
+                    g.score += 50;
+                    if g.durations[idx] >= 1.5 {
+                        g.push_popup("¡Mantenida! +50".into(), GREEN, target, false);
                     }
                 }
                 let no_pending = !g.states.iter().any(|st| *st == EventState::Pending);
@@ -1054,6 +2263,22 @@ impl RitmiaApp {
                 }
             }
         }
+        if stop_music {
+            self.audio.clear_music();
+        }
+        for (kind, velocity, dur_secs, delay_secs) in music_events {
+            match kind {
+                BackingKind::Bass(note) => {
+                    self.audio.music_bass(note, dur_secs, velocity, delay_secs)
+                }
+                BackingKind::Chord(notes) => {
+                    self.audio.music_chord(notes, dur_secs, velocity, delay_secs)
+                }
+                BackingKind::Drum(kind) => {
+                    self.audio.music_drum(kind, velocity, delay_secs)
+                }
+            }
+        }
         for accent_click in clicks {
             self.audio.click_kind(accent_click, metro_kind);
         }
@@ -1069,10 +2294,19 @@ impl RitmiaApp {
     }
 
     fn finish_game(&mut self) {
+        self.audio.clear_music();
+        self.song_playback = None;
         let Some(g) = self.game.take() else { return };
         self.flush_practice_time();
         let precision = g.precision();
         let stars = scoring::stars(precision);
+        if stars > 0
+            && self.manual_steps.get(g.lesson.id).copied() == Some(g.step)
+        {
+            // Paso completado: el siguiente arranque propone el paso
+            // siguiente, no repite la elección manual ya cumplida.
+            self.manual_steps.remove(g.lesson.id);
+        }
         let xp_gained = (g.score / 20) as u64 + stars as u64 * 25 + 10;
         // Revisión nota a nota de la última vuelta.
         let review: Vec<ReviewNote> = g
@@ -1086,6 +2320,9 @@ impl RitmiaApp {
             })
             .map(|(i, e)| {
                 let judgement = match g.states[i] {
+                    EventState::Hit(Judgement::Perfect) if g.hold_failed[i] => {
+                        Judgement::Late
+                    }
                     EventState::Hit(j) => j,
                     _ => Judgement::Miss,
                 };
@@ -1176,6 +2413,7 @@ impl RitmiaApp {
             late: g.late,
             miss: g.miss,
             wrong: g.wrong,
+            hold_failures: g.hold_failures,
             max_combo: g.max_combo,
             xp_gained,
             new_achievements,
@@ -1245,6 +2483,7 @@ fn genre_color(genre: &str) -> Color32 {
         "R&B" => Color32::from_rgb(192, 132, 252),
         "afrobeats" => Color32::from_rgb(74, 222, 128),
         "latin" => Color32::from_rgb(45, 212, 191),
+        "mis canciones" => Color32::from_rgb(192, 132, 252),
         _ => accent(),
     }
 }
@@ -1489,6 +2728,12 @@ fn draw_icon(painter: &egui::Painter, rect: Rect, kind: &str, color: Color32) {
         "target" => {
             p.circle_stroke(rect.center(), w * 0.42, s);
             p.circle_stroke(rect.center(), w * 0.26, s);
+            p.circle_filled(rect.center(), w * 0.1, color);
+        }
+        "disc" => {
+            // Disco de vinilo: círculo, surcos y centro.
+            p.circle_stroke(rect.center(), w * 0.42, s);
+            p.circle_stroke(rect.center(), w * 0.27, Stroke::new(1.2_f32, alpha(color, 150)));
             p.circle_filled(rect.center(), w * 0.1, color);
         }
         "note" => {
@@ -1852,6 +3097,8 @@ impl RitmiaApp {
             // Salir del reproductor por la navegación cierra la partida.
             if self.screen == Screen::Game {
                 self.game = None;
+                self.song_playback = None;
+                self.audio.clear_music();
             }
         }
         self.go(screen);
@@ -1951,11 +3198,12 @@ impl RitmiaApp {
         ui.add_space(20.0);
 
         let in_library = matches!(self.screen, Screen::Lessons(_));
-        let items: [(&str, &str, bool); 8] = [
+        let items: [(&str, &str, bool); 9] = [
             ("home", "Inicio", self.screen == Screen::Home),
             ("note", "Biblioteca", in_library && self.lib_mode.is_none()),
             ("keys", "Keys", in_library && self.lib_mode == Some(Mode::Keys)),
             ("pads", "Pads", in_library && self.lib_mode == Some(Mode::Pads)),
+            ("disc", "Mis canciones", self.screen == Screen::Songs),
             ("course", "Cursos", matches!(self.screen, Screen::Courses | Screen::CourseDetail)),
             ("chart", "Progreso", self.screen == Screen::Calendar),
             ("trophy", "Trofeos", self.screen == Screen::Achievements),
@@ -2008,10 +3256,11 @@ impl RitmiaApp {
             Some(1) => self.open_library(None, None),
             Some(2) => self.open_library(Some(Mode::Keys), None),
             Some(3) => self.open_library(Some(Mode::Pads), None),
-            Some(4) => self.nav_to(Screen::Courses),
-            Some(5) => self.nav_to(Screen::Calendar),
-            Some(6) => self.nav_to(Screen::Achievements),
-            Some(7) => self.nav_to(Screen::Settings),
+            Some(4) => self.nav_to(Screen::Songs),
+            Some(5) => self.nav_to(Screen::Courses),
+            Some(6) => self.nav_to(Screen::Calendar),
+            Some(7) => self.nav_to(Screen::Achievements),
+            Some(8) => self.nav_to(Screen::Settings),
             _ => {}
         }
 
@@ -2092,6 +3341,7 @@ impl RitmiaApp {
             Screen::Calendar => ("Progreso", "Objetivo diario, semana y racha"),
             Screen::Achievements => ("Trofeos", "Rango Estrella Ritmia y desbloqueos"),
             Screen::Settings => ("Ajustes", "Instrumento, sonido y recompensas"),
+            Screen::Songs => ("Mis canciones", "Importa MIDI, audio o enlaces y tócalos"),
         };
         let today = profile::today();
         let goal = self.profile.settings.daily_goal_min;
@@ -2359,7 +3609,7 @@ impl RitmiaApp {
     fn hero(&mut self, ui: &mut egui::Ui, w: f32) {
         let Some((lesson, reason)) = self.recommended_lesson() else { return };
         let color = genre_color(lesson.genre);
-        let step = self.selected_step;
+        let step = self.step_for(lesson.id);
         let mut action: Option<&str> = None;
         egui::Frame::none()
             .fill(PANEL)
@@ -2410,7 +3660,7 @@ impl RitmiaApp {
                                 ui.label(egui::RichText::new("Paso").size(13.0).color(MUTED));
                                 for s in 1..=4u8 {
                                     if chip(ui, &s.to_string(), step == s, accent()).clicked() {
-                                        self.selected_step = s;
+                                        self.manual_steps.insert(lesson.id.to_string(), s);
                                     }
                                 }
                                 ui.label(
@@ -2729,7 +3979,8 @@ impl RitmiaApp {
             let prog = logic::course_progress(course, &self.profile.completed_lessons, &self.profile.stars);
             let next_id = prog.next_lesson_id.unwrap_or(course.lesson_ids[0]);
             if let Some(lesson) = self.lessons.iter().find(|l| l.id == next_id).cloned() {
-                self.start_lesson(lesson, false, PlayMode::Tocar, self.selected_step, None);
+                let step = self.step_for(lesson.id);
+                self.start_lesson(lesson, false, PlayMode::Tocar, step, None);
             }
         }
     }
@@ -3039,16 +4290,13 @@ impl RitmiaApp {
                         });
                     });
                 ui.add_space(10.0);
-                ui.label(egui::RichText::new("Paso").size(13.5).color(MUTED));
-                for s in 1..=4u8 {
-                    if chip(ui, &s.to_string(), app.selected_step == s, accent()).clicked() {
-                        app.selected_step = s;
-                    }
-                }
                 ui.label(
-                    egui::RichText::new(logic::STEP_NAMES[(app.selected_step - 1) as usize])
-                        .size(13.0)
-                        .color(MUTED),
+                    egui::RichText::new(
+                        "Cada lección empieza en su paso siguiente (nueva = Paso 1); \
+                         en su tarjeta puedes elegir otro paso.",
+                    )
+                    .size(13.0)
+                    .color(MUTED),
                 );
             });
             ui.add_space(12.0);
@@ -3174,7 +4422,7 @@ impl RitmiaApp {
                     ui.add_space(16.0);
                 }
                 if let Some((lesson, preview, play_mode)) = start {
-                    let step = app.selected_step;
+                    let step = app.step_for(lesson.id);
                     app.start_lesson(lesson, preview, play_mode, step, None);
                 }
             }
@@ -3285,12 +4533,33 @@ impl RitmiaApp {
                             });
                             ui.add_space(10.0);
                             // Progreso por pasos: 4 segmentos con estrellas.
+                            // Tocar un segmento elige ese paso para esta
+                            // lección (elección manual de la sesión).
+                            let chosen_step = self.step_for(lesson.id);
                             let seg_w = (w - 32.0 - 18.0) / 4.0;
                             let (rect, _) = ui.allocate_exact_size(Vec2::new(w - 32.0, 30.0), Sense::hover());
                             let painter = ui.painter_at(rect);
+                            let mut manual_pick: Option<u8> = None;
                             for (i, s) in step_stars.iter().enumerate() {
                                 let x = rect.left() + i as f32 * (seg_w + 6.0);
                                 let seg = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(seg_w, 8.0));
+                                let hit = Rect::from_min_size(
+                                    Pos2::new(x, rect.top() - 2.0),
+                                    Vec2::new(seg_w, 30.0),
+                                );
+                                let resp = ui.interact(
+                                    hit,
+                                    egui::Id::new(("lesson-step", lesson.id, i)),
+                                    Sense::click(),
+                                );
+                                if resp.clicked() {
+                                    manual_pick = Some((i + 1) as u8);
+                                }
+                                let resp = resp.on_hover_text(format!(
+                                    "Empezar en el {}",
+                                    logic::STEP_NAMES[i]
+                                ));
+                                let _ = resp;
                                 painter.rect_filled(seg, 4.0, Color32::from_rgb(38, 46, 58));
                                 if *s > 0 {
                                     painter.rect_filled(
@@ -3299,13 +4568,29 @@ impl RitmiaApp {
                                         accent(),
                                     );
                                 }
+                                if chosen_step == (i + 1) as u8 {
+                                    painter.rect_stroke(
+                                        hit.expand(1.0),
+                                        6.0,
+                                        Stroke::new(1.2_f32, alpha(accent(), 170)),
+                                    );
+                                }
                                 painter.text(
                                     Pos2::new(x + seg_w / 2.0, rect.top() + 20.0),
                                     Align2::CENTER_CENTER,
-                                    format!("P{} {}", i + 1, stars_text(*s)),
+                                    format!("Paso {} {}", i + 1, stars_text(*s)),
                                     FontId::proportional(11.0),
-                                    if *s > 0 { MUTED } else { alpha(MUTED, 130) },
+                                    if chosen_step == (i + 1) as u8 {
+                                        accent()
+                                    } else if *s > 0 {
+                                        MUTED
+                                    } else {
+                                        alpha(MUTED, 130)
+                                    },
                                 );
+                            }
+                            if let Some(pick) = manual_pick {
+                                self.manual_steps.insert(lesson.id.to_string(), pick);
                             }
                             ui.add_space(12.0);
                             ui.horizontal(|ui| {
@@ -3646,7 +4931,7 @@ impl RitmiaApp {
             }
             ui.add_space(10.0);
             if let Some((lesson, play_mode)) = start {
-                let step = app.selected_step;
+                let step = app.step_for(lesson.id);
                 app.start_lesson(lesson, false, play_mode, step, None);
             }
         });
@@ -4004,13 +5289,16 @@ impl RitmiaApp {
             let play_mode = r.play_mode;
             let step = r.step;
             let (score, precision, stars, xp) = (r.score, r.precision, r.stars, r.xp_gained);
-            let rows = [
+            let mut rows = vec![
                 ("Perfectas", r.perfect, GREEN),
                 ("Adelantadas", r.early, ORANGE),
                 ("Tardes", r.late, PURPLE),
                 ("Fallos (se pasaron)", r.miss, RED),
                 ("Notas equivocadas", r.wrong, RED),
             ];
+            if r.hold_failures > 0 {
+                rows.push(("Sueltas antes de tiempo", r.hold_failures, ORANGE));
+            }
             let max_combo = r.max_combo;
             let advice = r.advice.clone();
             let new_ach = r.new_achievements.clone();
@@ -4039,7 +5327,11 @@ impl RitmiaApp {
                 ui.label(egui::RichText::new("¡Lección terminada!").size(15.0).strong().color(accent()));
                 ui.label(egui::RichText::new(&title).size(34.0).strong().color(TEXT));
                 ui.label(
-                    egui::RichText::new(format!("Modo {} · {}", play_mode.label(), logic::STEP_NAMES[(step - 1) as usize]))
+                    egui::RichText::new(if app.songs.library.get(&lesson_id).is_some() {
+                        format!("Mis canciones · Modo {} · {}", mode.label(), play_mode.label())
+                    } else {
+                        format!("Modo {} · {}", play_mode.label(), logic::STEP_NAMES[(step - 1) as usize])
+                    })
                         .size(14.0)
                         .color(MUTED),
                 );
@@ -4191,14 +5483,25 @@ impl RitmiaApp {
             });
             ui.add_space(22.0);
 
+            // ¿Era una canción de «Mis canciones»? Su id vive en la
+            // biblioteca de canciones, no en el catálogo de lecciones.
+            let is_song = app.songs.library.get(&lesson_id).is_some();
             match action {
                 Some("repeat") => {
-                    if let Some(lesson) = app.lessons.iter().find(|l| l.id == lesson_id).cloned() {
+                    if is_song {
+                        app.start_song(&lesson_id, play_mode, false);
+                    } else if let Some(lesson) =
+                        app.lessons.iter().find(|l| l.id == lesson_id).cloned()
+                    {
                         app.start_lesson(lesson, false, play_mode, step, None);
                     }
                 }
                 Some("practice-section") => {
-                    if let Some(lesson) = app.lessons.iter().find(|l| l.id == lesson_id).cloned() {
+                    if is_song {
+                        app.start_song(&lesson_id, PlayMode::Practica, false);
+                    } else if let Some(lesson) =
+                        app.lessons.iter().find(|l| l.id == lesson_id).cloned()
+                    {
                         app.start_lesson(
                             lesson,
                             false,
@@ -4210,11 +5513,18 @@ impl RitmiaApp {
                 }
                 Some("next") => {
                     if let Some(lesson) = next_lesson {
+                        let step = app.step_for(lesson.id);
                         app.start_lesson(lesson, false, PlayMode::Tocar, step, None);
                     }
                 }
                 Some("review") => app.go(Screen::Review),
-                Some("lessons") => app.open_library(Some(mode), None),
+                Some("lessons") => {
+                    if is_song {
+                        app.nav_to(Screen::Songs);
+                    } else {
+                        app.open_library(Some(mode), None);
+                    }
+                }
                 Some("home") => app.nav_to(Screen::Home),
                 _ => {}
             }
@@ -4429,12 +5739,77 @@ impl RitmiaApp {
                     ui.add_space(10.0);
                     ui.label(
                         egui::RichText::new(
-                            "Keys usa la nota MIDI directa. Para Pads, asigna cada pad abajo (learn). \
+                            "Keys usa la nota MIDI directa. Para Pads, la asignación se detecta sola \
+                             al conectar y se guarda por dispositivo; el learn de abajo es el ajuste fino. \
                              Sin instrumento puedes tocar con el teclado del ordenador y el ratón.",
                         )
                         .size(13.0)
                         .color(MUTED),
                     );
+                    if let Some(name) = app.midi.connected.clone() {
+                        ui.add_space(12.0);
+                        let det = device::detect(&name);
+                        let assignment = app.current_assignment();
+                        egui::Frame::none()
+                            .fill(alpha(accent(), 18))
+                            .stroke(Stroke::new(1.0_f32, alpha(accent(), 90)))
+                            .rounding(12.0)
+                            .inner_margin(12.0)
+                            .show(ui, |ui| {
+                                ui.set_width(w - 60.0);
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Detectado: {} · {}",
+                                        assignment
+                                            .as_ref()
+                                            .map(|a| a.model.clone())
+                                            .unwrap_or_else(|| det.model.clone()),
+                                        det.kind.label()
+                                    ))
+                                    .size(15.0)
+                                    .strong()
+                                    .color(TEXT),
+                                );
+                                ui.label(
+                                    egui::RichText::new(match &assignment {
+                                        Some(a) => format!(
+                                            "{} · {} pads asignados{} · offset {:.0} ms",
+                                            a.layout,
+                                            a.assigned_pads(),
+                                            a.key_count()
+                                                .map(|n| format!(" · {n} teclas"))
+                                                .unwrap_or_default(),
+                                            app.profile.settings.offset_for_device(Some(&name))
+                                        ),
+                                        None => "Sin reconocer: el asistente guiado lo asigna en 4 toques.".into(),
+                                    })
+                                    .size(13.0)
+                                    .color(MUTED),
+                                );
+                                ui.add_space(10.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if primary_button(ui, "Configuración guiada", accent(), 220.0).clicked() {
+                                        app.open_device_setup(&name);
+                                    }
+                                    if ghost_button(ui, "Calibrar latencia", 200.0).clicked() {
+                                        app.start_calibration(Some(name.clone()));
+                                    }
+                                });
+                            });
+                    }
+                    ui.add_space(12.0);
+                    ui.horizontal_wrapped(|ui| {
+                        let mut show_pos = app.profile.settings.show_position_screen;
+                        if ui.checkbox(&mut show_pos, "«Escucha y posición» antes de cada lección").changed() {
+                            app.profile.settings.show_position_screen = show_pos;
+                            app.save_profile();
+                        }
+                        let mut flip = app.profile.settings.pad_flip;
+                        if ui.checkbox(&mut flip, "Distribución de pads en espejo").changed() {
+                            app.profile.settings.pad_flip = flip;
+                            app.save_profile();
+                        }
+                    });
                 });
             });
             ui.add_space(16.0);
@@ -4478,18 +5853,112 @@ impl RitmiaApp {
                     });
                     ui.add_space(10.0);
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(egui::RichText::new("Offset de calibración").size(14.0).color(TEXT));
+                        ui.label(egui::RichText::new("Música de fondo").size(14.0).color(TEXT));
+                        if chip(
+                            ui,
+                            if app.profile.settings.music_enabled { "Activada" } else { "Apagada" },
+                            app.profile.settings.music_enabled,
+                            accent(),
+                        )
+                        .clicked()
+                        {
+                            app.profile.settings.music_enabled =
+                                !app.profile.settings.music_enabled;
+                            app.apply_music_volume();
+                            changed = true;
+                        }
                         if ui
-                            .add(egui::Slider::new(&mut app.profile.settings.offset_ms, -200.0..=200.0).suffix(" ms"))
+                            .add(
+                                egui::Slider::new(
+                                    &mut app.profile.settings.music_volume,
+                                    0.0..=1.0,
+                                )
+                                .show_value(false),
+                            )
                             .changed()
                         {
+                            app.apply_music_volume();
                             changed = true;
+                        }
+                        ui.label(
+                            egui::RichText::new("base por género: batería, bajo y acordes con la lección")
+                                .size(13.0)
+                                .color(MUTED),
+                        );
+                    });
+                    ui.add_space(10.0);
+                    // Latencia mínima + calibración (sin prometer «0 delay»:
+                    // USB, audio y pantalla siempre suman algo; se mide y
+                    // se corrige con el offset de cada fuente).
+                    ui.label(
+                        egui::RichText::new("Latencia mínima + calibración")
+                            .size(15.5)
+                            .strong()
+                            .color(TEXT),
+                    );
+                    ui.label(
+                        egui::RichText::new(match app.audio.buffer_ms() {
+                            Some(ms) => format!(
+                                "Buffer de audio: {} frames ({ms:.1} ms). El juicio usa el instante real de cada golpe (timestamp MIDI / tecla), no el del repintado.",
+                                app.audio.buffer_frames.unwrap_or(0)
+                            ),
+                            None => "Buffer de audio del sistema. El juicio usa el instante real de cada golpe (timestamp MIDI / tecla), no el del repintado.".into(),
+                        })
+                        .size(13.0)
+                        .color(MUTED),
+                    );
+                    ui.add_space(10.0);
+                    if let Some(name) = app.midi.connected.clone() {
+                        let mut dev_offset = app.profile.settings.offset_for_device(Some(&name));
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                egui::RichText::new(format!("Offset de tu instrumento ({name})"))
+                                    .size(14.0)
+                                    .color(TEXT),
+                            );
+                            if ui
+                                .add(egui::Slider::new(&mut dev_offset, -200.0..=200.0).suffix(" ms"))
+                                .changed()
+                            {
+                                app.profile.settings.set_device_offset(&name, dev_offset);
+                                changed = true;
+                            }
+                            if small_button(ui, "Calibrar instrumento", false).clicked() {
+                                app.start_calibration(Some(name.clone()));
+                            }
+                        });
+                    } else {
+                        ui.label(
+                            egui::RichText::new("Conecta un instrumento para calibrar su offset propio.")
+                                .size(13.0)
+                                .color(MUTED),
+                        );
+                    }
+                    let mut kb_offset = app.profile.settings.offset_for_keyboard();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            egui::RichText::new("Offset de teclado/ratón")
+                                .size(14.0)
+                                .color(TEXT),
+                        );
+                        if ui
+                            .add(egui::Slider::new(&mut kb_offset, -200.0..=200.0).suffix(" ms"))
+                            .changed()
+                        {
+                            app.profile.settings.set_keyboard_offset(kb_offset);
+                            changed = true;
+                        }
+                        if small_button(ui, "Calibrar teclado/ratón", false).clicked() {
+                            app.start_calibration(None);
                         }
                     });
                     ui.label(
-                        egui::RichText::new("Si todo te sale «tarde» por latencia, sube el offset; si sale «adelantado», bájalo.")
-                            .size(13.0)
-                            .color(MUTED),
+                        egui::RichText::new(
+                            "Si todo te sale «tarde» por latencia, sube el offset; si sale «adelantado», bájalo. \
+                             El asistente lo mide tocando al clic y lo guarda por dispositivo.",
+                        )
+                        .size(13.0)
+                        .color(MUTED),
                     );
                     if changed {
                         app.save_profile();
@@ -4571,7 +6040,11 @@ impl RitmiaApp {
                                                 );
                                             });
                                             ui.label(
-                                                egui::RichText::new(match app.profile.pad_map[pad as usize] {
+                                                egui::RichText::new(match app
+                                                    .current_assignment()
+                                                    .and_then(|a| a.pad_map[pad as usize])
+                                                    .or(app.profile.pad_map[pad as usize])
+                                                {
                                                     Some(n) => format!("MIDI {n} ({})", lessons::note_name(n)),
                                                     None => "Sin asignar".into(),
                                                 })
@@ -4597,8 +6070,15 @@ impl RitmiaApp {
                         for (i, p) in app.profile.pad_map.iter_mut().enumerate() {
                             *p = Some(36 + i as u8);
                         }
+                        if let Some(name) = app.midi.connected.clone() {
+                            // Vuelve a la asignación automática detectada.
+                            let det = device::detect(&name);
+                            if det.confidence != Confidence::Unknown {
+                                app.profile.device_maps.insert(name, det.assignment);
+                            }
+                        }
                         app.save_profile();
-                        app.status_msg = Some("Mapeo de pads restablecido (notas MIDI 36–51).".into());
+                        app.status_msg = Some("Mapeo de pads restablecido.".into());
                     }
                 });
             });
@@ -4860,8 +6340,19 @@ impl RitmiaApp {
                 self.midi.refresh();
                 if self.midi.connected.is_none() {
                     self.midi.auto_connect(self.profile.settings.midi_port.as_deref());
+                    if let Some(name) = self.midi.connected.clone() {
+                        let confirmed = self
+                            .profile
+                            .device_maps
+                            .get(&name)
+                            .map(|a| a.confirmed)
+                            .unwrap_or(false);
+                        self.apply_connected_device(&name, !confirmed);
+                    }
                 }
-                self.status_msg = Some(friendly_midi_status(&self.midi));
+                if self.device_setup.is_none() {
+                    self.status_msg = Some(friendly_midi_status(&self.midi));
+                }
             }
             if self.midi.connected.is_some() && small_button(ui, "Desconectar", false).clicked() {
                 self.midi.disconnect();
@@ -4875,7 +6366,15 @@ impl RitmiaApp {
             Ok(()) => {
                 self.profile.settings.midi_port = Some(port.clone());
                 self.save_profile();
-                self.status_msg = Some(format!("Instrumento conectado: {port}. Toca una nota para probarlo."));
+                // Detecta y propone la asignación; si ya la confirmaste
+                // antes, entra asignado sin repetir el proceso.
+                let confirmed = self
+                    .profile
+                    .device_maps
+                    .get(&port)
+                    .map(|a| a.confirmed)
+                    .unwrap_or(false);
+                self.apply_connected_device(&port, !confirmed);
             }
             Err(e) => {
                 profile::log_line(&format!("error al conectar MIDI «{port}»: {e}"));
@@ -5012,6 +6511,64 @@ impl RitmiaApp {
                         ui.label(egui::RichText::new("Dispositivos").size(16.0).strong().color(TEXT));
                         ui.add_space(10.0);
                         self.device_list(ui, 532.0);
+                        // Detectado + asignación + latencia.
+                        if let Some(name) = self.midi.connected.clone() {
+                            ui.add_space(16.0);
+                            let det = device::detect(&name);
+                            let assignment = self.current_assignment();
+                            egui::Frame::none()
+                                .fill(alpha(accent(), 18))
+                                .stroke(Stroke::new(1.0_f32, alpha(accent(), 90)))
+                                .rounding(14.0)
+                                .inner_margin(14.0)
+                                .show(ui, |ui| {
+                                    ui.set_width(500.0);
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "Detectado: {} · {}",
+                                            assignment
+                                                .as_ref()
+                                                .map(|a| a.model.clone())
+                                                .unwrap_or_else(|| det.model.clone()),
+                                            det.kind.label()
+                                        ))
+                                        .size(16.0)
+                                        .strong()
+                                        .color(TEXT),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(match &assignment {
+                                            Some(a) => format!(
+                                                "{} · {} pads{} · offset {:.0} ms{}",
+                                                a.layout,
+                                                a.assigned_pads(),
+                                                a.key_count()
+                                                    .map(|n| format!(" · {n} teclas"))
+                                                    .unwrap_or_default(),
+                                                self.profile
+                                                    .settings
+                                                    .offset_for_device(Some(&name)),
+                                                match self.audio.buffer_ms() {
+                                                    Some(ms) => format!(" · buffer de audio {ms:.1} ms"),
+                                                    None => String::new(),
+                                                }
+                                            ),
+                                            None => "Sin reconocer todavía: el asistente guiado lo asigna en 4 toques.".into(),
+                                        })
+                                        .size(13.0)
+                                        .color(MUTED),
+                                    );
+                                    ui.add_space(10.0);
+                                    ui.horizontal_wrapped(|ui| {
+                                        if primary_button(ui, "Configuración guiada", accent(), 220.0).clicked() {
+                                            self.open_device_setup(&name);
+                                        }
+                                        if ghost_button(ui, "Calibrar latencia", 200.0).clicked() {
+                                            self.start_calibration(Some(name.clone()));
+                                        }
+                                    });
+                                });
+                        }
                         ui.add_space(18.0);
                         // Prueba en directo.
                         ui.label(egui::RichText::new("Prueba en directo").size(16.0).strong().color(TEXT));
@@ -5039,7 +6596,10 @@ impl RitmiaApp {
                                                             .size(13.5)
                                                             .color(MUTED),
                                                     );
-                                                    if let Some(pad) = self.profile.pad_for_midi_note(note) {
+                                                    if let Some(pad) = self.profile.pad_for_device_note(
+                                                        self.midi.connected.as_deref(),
+                                                        note,
+                                                    ) {
                                                         ui.label(
                                                             egui::RichText::new(format!(
                                                                 "En Pads ese golpe es el pad {} ({})",
@@ -5112,6 +6672,73 @@ impl RitmiaApp {
                                         let lit = self.held_notes.contains(&note) || last_note == Some(note);
                                         painter.rect_filled(kr, 3.0, if lit { ORANGE } else { Color32::from_rgb(24, 27, 33) });
                                     }
+                                    // Rejilla de pads que se ilumina al tocar.
+                                    ui.add_space(12.0);
+                                    ui.label(
+                                        egui::RichText::new("Pads (se iluminan al golpear tu controlador)")
+                                            .size(12.5)
+                                            .color(MUTED),
+                                    );
+                                    ui.add_space(6.0);
+                                    let (grid, _) = ui.allocate_exact_size(
+                                        Vec2::new(500.0, 118.0),
+                                        Sense::hover(),
+                                    );
+                                    let painter = ui.painter_at(grid);
+                                    let flip = self.profile.settings.pad_flip;
+                                    let assignment = self.current_assignment();
+                                    let cell = 27.0;
+                                    let origin = Pos2::new(grid.left() + 6.0, grid.top() + 2.0);
+                                    for pad in 0..16u8 {
+                                        let (col, row) = pad_display_pos(pad, flip);
+                                        let pr = Rect::from_min_size(
+                                            Pos2::new(
+                                                origin.x + col as f32 * (cell + 4.0),
+                                                origin.y + row as f32 * (cell + 4.0),
+                                            ),
+                                            Vec2::splat(cell),
+                                        );
+                                        let assigned = assignment
+                                            .as_ref()
+                                            .map(|a| a.pad_map[pad as usize].is_some())
+                                            .unwrap_or(false);
+                                        let held = self.held_pads.contains(&pad);
+                                        painter.rect_filled(
+                                            pr,
+                                            5.0,
+                                            if held {
+                                                pad_color(pad)
+                                            } else if assigned {
+                                                lerp_color(PANEL2, pad_color(pad), 0.28)
+                                            } else {
+                                                Color32::from_rgb(52, 58, 68)
+                                            },
+                                        );
+                                        painter.text(
+                                            pr.center(),
+                                            Align2::CENTER_CENTER,
+                                            format!("{}", pad + 1),
+                                            FontId::proportional(11.0),
+                                            if held { Color32::from_rgb(9, 13, 15) } else { TEXT },
+                                        );
+                                    }
+                                    painter.text(
+                                        Pos2::new(origin.x + 4.0 * (cell + 4.0) + 16.0, grid.top() + 16.0),
+                                        Align2::LEFT_CENTER,
+                                        match &assignment {
+                                            Some(a) => format!(
+                                                "{} pads asignados\n{}\nOffset {:.0} ms",
+                                                a.assigned_pads(),
+                                                a.layout,
+                                                self.profile.settings.offset_for_device(
+                                                    self.midi.connected.as_deref()
+                                                )
+                                            ),
+                                            None => "Sin asignación todavía".into(),
+                                        },
+                                        FontId::proportional(12.5),
+                                        MUTED,
+                                    );
                                 });
                             });
                         ui.add_space(16.0);
@@ -5141,7 +6768,1262 @@ impl RitmiaApp {
 }
 
 
+impl RitmiaApp {
+    /// Modal de configuración guiada: 1) detectado, 2) comprobar en
+    /// directo, 3) corregir tocando en pantalla (learn), 4) guardar por
+    /// dispositivo para que la próxima vez entre ya asignado.
+    fn device_setup_modal(&mut self, ctx: &egui::Context) {
+        let Some(setup) = &self.device_setup else { return };
+        let device_name = setup.device_name.clone();
+        let detected = setup.detected.clone();
+        let assignment = setup.assignment.clone();
+        let step = setup.step;
+        let learn_target = setup.learn_target;
+        let wizard = setup.wizard.as_ref().map(|w| (w.mode, w.taps.len()));
+        let tested_pads = setup.tested_pads.clone();
+        let tested_notes = setup.tested_notes.clone();
+        let saved = setup.saved;
+        let message = setup.message.clone();
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.device_setup = None;
+            return;
+        }
+        let screen = ctx.screen_rect();
+        let mut close = false;
+        egui::Area::new(egui::Id::new("setup-dim"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(screen.min)
+            .show(ctx, |ui| {
+                let (rect, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
+                ui.painter_at(rect).rect_filled(rect, 0.0, Color32::from_black_alpha(175));
+                if resp.clicked() {
+                    close = true;
+                }
+            });
+        if close {
+            self.device_setup = None;
+            return;
+        }
+        let offset_ms = self.profile.settings.offset_for_device(Some(&device_name));
+        let flip = self.profile.settings.pad_flip;
+        let mut action: Option<String> = None;
+        egui::Window::new("Configuración de tu instrumento")
+            .order(egui::Order::Foreground)
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .default_width(720.0)
+            .default_height(660.0)
+            .max_height(screen.height() - 30.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(PANEL)
+                    .stroke(Stroke::new(1.0_f32, LINE))
+                    .rounding(20.0)
+                    .inner_margin(24.0)
+                    .shadow(egui::epaint::Shadow {
+                        offset: Vec2::new(0.0, 16.0),
+                        blur: 40.0,
+                        spread: 0.0,
+                        color: Color32::from_black_alpha(150),
+                    }),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(672.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("setup-scroll")
+                    .max_height(screen.height() - 100.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    egui::RichText::new("Configuración de tu instrumento")
+                                        .size(23.0)
+                                        .strong()
+                                        .color(TEXT),
+                                );
+                                ui.label(
+                                    egui::RichText::new(&device_name).size(13.5).color(MUTED),
+                                );
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let (rect, resp) =
+                                    ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
+                                let painter = ui.painter_at(rect);
+                                painter.rect_filled(rect, 10.0, PANEL2);
+                                draw_icon(
+                                    &painter,
+                                    Rect::from_center_size(rect.center(), Vec2::splat(18.0)),
+                                    "x",
+                                    MUTED,
+                                );
+                                if resp.clicked() {
+                                    action = Some("close".into());
+                                }
+                            });
+                        });
+                        ui.add_space(14.0);
+                        // Indicador de pasos.
+                        ui.horizontal(|ui| {
+                            for (i, label) in
+                                ["1 · Detectado", "2 · Comprobar", "3 · Corregir", "4 · Guardar"]
+                                    .iter()
+                                    .enumerate()
+                            {
+                                let n = i as u8 + 1;
+                                let active = step == n;
+                                let done = step > n || (saved && n == 4);
+                                chip(
+                                    ui,
+                                    label,
+                                    active || done,
+                                    if done && !active { GREEN } else { accent() },
+                                );
+                                if n < 4 {
+                                    ui.label(egui::RichText::new("›").color(MUTED));
+                                }
+                            }
+                        });
+                        if let Some(msg) = &message {
+                            ui.add_space(12.0);
+                            egui::Frame::none()
+                                .fill(alpha(accent(), 22))
+                                .stroke(Stroke::new(1.0_f32, alpha(accent(), 100)))
+                                .rounding(12.0)
+                                .inner_margin(11.0)
+                                .show(ui, |ui| {
+                                    ui.set_width(648.0);
+                                    ui.label(egui::RichText::new(msg).size(13.5).color(TEXT));
+                                });
+                        }
+                        ui.add_space(16.0);
+
+                        // Asistente guiado para desconocidos (4 toques).
+                        if let Some((wmode, taps)) = wizard {
+                            let prompt = match wmode {
+                                Mode::Pads => format!(
+                                    "Toca el pad de la fila inferior, {} de 4 (de izquierda a derecha)",
+                                    taps + 1
+                                ),
+                                Mode::Keys => [
+                                    "Toca la tecla más grave de tu instrumento (1 de 4)",
+                                    "Ahora la tecla más aguda (2 de 4)",
+                                    "Ahora el Do central (3 de 4)",
+                                    "Por último, cualquier tecla negra (4 de 4)",
+                                ][taps.min(3)]
+                                .to_string(),
+                            };
+                            egui::Frame::none()
+                                .fill(alpha(ORANGE, 24))
+                                .stroke(Stroke::new(1.0_f32, alpha(ORANGE, 130)))
+                                .rounding(14.0)
+                                .inner_margin(16.0)
+                                .show(ui, |ui| {
+                                    ui.set_width(640.0);
+                                    ui.label(
+                                        egui::RichText::new("Asistente guiado")
+                                            .size(17.0)
+                                            .strong()
+                                            .color(ORANGE),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(prompt).size(15.5).color(TEXT),
+                                    );
+                                    ui.add_space(8.0);
+                                    progress_bar(ui, taps as f32 / 4.0, 420.0, ORANGE, 9.0);
+                                    ui.add_space(10.0);
+                                    if small_button(ui, "Cancelar asistente", false).clicked() {
+                                        action = Some("wizard-cancel".into());
+                                    }
+                                });
+                            ui.add_space(14.0);
+                        }
+
+                        match step {
+                            1 => {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "{} · {}",
+                                        assignment.model,
+                                        detected.kind.label()
+                                    ))
+                                    .size(20.0)
+                                    .strong()
+                                    .color(TEXT),
+                                );
+                                ui.label(
+                                    egui::RichText::new(match detected.confidence {
+                                        Confidence::Exact => {
+                                            "Modelo reconocido: esta es su asignación automática completa."
+                                        }
+                                        Confidence::Brand => {
+                                            "Marca reconocida: asignación propuesta según el tipo de controlador."
+                                        }
+                                        Confidence::Generic => {
+                                            "Asignación genérica propuesta a partir del nombre del dispositivo."
+                                        }
+                                        Confidence::Unknown => {
+                                            "No lo reconocemos todavía: el asistente guiado deduce su asignación en 4 toques."
+                                        }
+                                    })
+                                    .size(13.5)
+                                    .color(MUTED),
+                                );
+                                ui.add_space(12.0);
+                                egui::Frame::none()
+                                    .fill(PANEL2)
+                                    .stroke(Stroke::new(1.0_f32, LINE))
+                                    .rounding(14.0)
+                                    .inner_margin(16.0)
+                                    .show(ui, |ui| {
+                                        ui.set_width(640.0);
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "Pads: {} ({} asignados)",
+                                                assignment.layout,
+                                                assignment.assigned_pads()
+                                            ))
+                                            .size(14.5)
+                                            .color(TEXT),
+                                        );
+                                        ui.label(
+                                            egui::RichText::new(match (
+                                                assignment.key_low,
+                                                assignment.key_high,
+                                            ) {
+                                                (Some(lo), Some(hi)) => format!(
+                                                    "Teclas: {} ({} a {}), por número de nota{}",
+                                                    hi - lo + 1,
+                                                    lessons::note_name(lo),
+                                                    lessons::note_name(hi),
+                                                    if assignment.transpose != 0 {
+                                                        format!(
+                                                            ", transposición {:+} semitonos",
+                                                            assignment.transpose
+                                                        )
+                                                    } else {
+                                                        String::new()
+                                                    }
+                                                ),
+                                                _ => "Teclas: sin rango detectado".into(),
+                                            })
+                                            .size(14.5)
+                                            .color(TEXT),
+                                        );
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "Latencia: offset guardado {offset_ms:.0} ms para este dispositivo"
+                                            ))
+                                            .size(14.5)
+                                            .color(TEXT),
+                                        );
+                                    });
+                                ui.add_space(16.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if primary_button(ui, "Comprobar teclas y pads", accent(), 260.0)
+                                        .clicked()
+                                    {
+                                        action = Some("step2".into());
+                                    }
+                                    if ghost_button(ui, "Volver a detectar", 210.0).clicked() {
+                                        action = Some("redetect".into());
+                                    }
+                                });
+                                ui.add_space(12.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        egui::RichText::new("¿No coincide o no se reconoce?")
+                                            .size(13.5)
+                                            .color(MUTED),
+                                    );
+                                    if small_button(ui, "Asistente: asignar pads", false).clicked() {
+                                        action = Some("wizard-pads".into());
+                                    }
+                                    if small_button(ui, "Asistente: asignar teclas", false).clicked() {
+                                        action = Some("wizard-keys".into());
+                                    }
+                                });
+                            }
+                            2 | 3 => {
+                                ui.label(
+                                    egui::RichText::new(if step == 2 {
+                                        "Toca tu instrumento: cada tecla y pad debe iluminarse aquí, en su sitio."
+                                    } else {
+                                        "Toca en pantalla el pad o la tecla que quieras corregir y luego golpéalo en tu instrumento."
+                                    })
+                                    .size(15.0)
+                                    .strong()
+                                    .color(TEXT),
+                                );
+                                if let Some(target) = learn_target {
+                                    ui.add_space(8.0);
+                                    ui.label(
+                                        egui::RichText::new(match target {
+                                            SetupTarget::Pad(pad) => format!(
+                                                "Ahora toca el pad {} ({}) en tu instrumento…",
+                                                pad + 1,
+                                                lessons::pad_sound_name(pad)
+                                            ),
+                                            SetupTarget::Key(note) => format!(
+                                                "Ahora toca la tecla {} en tu instrumento…",
+                                                lessons::note_name(note)
+                                            ),
+                                        })
+                                        .size(15.0)
+                                        .strong()
+                                        .color(ORANGE),
+                                    );
+                                }
+                                ui.add_space(12.0);
+                                // Vista previa: pads + piano en directo.
+                                let (rect, _) = ui.allocate_exact_size(
+                                    Vec2::new(672.0, 238.0),
+                                    Sense::hover(),
+                                );
+                                let painter = ui.painter_at(rect);
+                                let cell = 53.0;
+                                let origin = Pos2::new(rect.left() + 4.0, rect.top() + 4.0);
+                                for pad in 0..16u8 {
+                                    let (col, row) = pad_display_pos(pad, flip);
+                                    let pr = Rect::from_min_size(
+                                        Pos2::new(
+                                            origin.x + col as f32 * (cell + 6.0),
+                                            origin.y + row as f32 * (cell + 6.0),
+                                        ),
+                                        Vec2::splat(cell),
+                                    );
+                                    let assigned = assignment.pad_map[pad as usize];
+                                    let held = self.held_pads.contains(&pad);
+                                    let tested = tested_pads.contains(&pad);
+                                    let wizard_target = wizard
+                                        .map(|(m, taps)| {
+                                            m == Mode::Pads
+                                                && device::WIZARD_PAD_ORDER[taps.min(3)] == pad
+                                        })
+                                        .unwrap_or(false);
+                                    painter.rect_filled(
+                                        pr,
+                                        9.0,
+                                        if held {
+                                            pad_color(pad)
+                                        } else if assigned.is_some() {
+                                            lerp_color(PANEL2, pad_color(pad), 0.30)
+                                        } else {
+                                            Color32::from_rgb(52, 58, 68)
+                                        },
+                                    );
+                                    if learn_target == Some(SetupTarget::Pad(pad)) || wizard_target {
+                                        let pulse = 0.5
+                                            + 0.5
+                                                * (ui.ctx().input(|i| i.time) as f32 * 3.4).sin();
+                                        painter.rect_stroke(
+                                            pr.expand(2.5),
+                                            11.0,
+                                            Stroke::new(
+                                                2.6_f32,
+                                                alpha(ORANGE, (150.0 + 100.0 * pulse) as u8),
+                                            ),
+                                        );
+                                        ui.ctx()
+                                            .request_repaint_after(Duration::from_millis(90));
+                                    } else if tested {
+                                        painter.rect_stroke(
+                                            pr,
+                                            9.0,
+                                            Stroke::new(2.0_f32, GREEN),
+                                        );
+                                    }
+                                    painter.text(
+                                        Pos2::new(pr.center().x, pr.center().y - 9.0),
+                                        Align2::CENTER_CENTER,
+                                        format!("{} · {}", pad + 1, lessons::pad_sound_name(pad)),
+                                        FontId::proportional(12.0),
+                                        if held { Color32::from_rgb(9, 13, 15) } else { TEXT },
+                                    );
+                                    painter.text(
+                                        Pos2::new(pr.center().x, pr.center().y + 11.0),
+                                        Align2::CENTER_CENTER,
+                                        match assigned {
+                                            Some(n) => format!("MIDI {n}"),
+                                            None => "sin asignar".into(),
+                                        },
+                                        FontId::proportional(11.0),
+                                        if held { Color32::from_rgb(9, 13, 15) } else { MUTED },
+                                    );
+                                    if step == 3
+                                        && pointer_just_pressed_in(ui, pr).is_some()
+                                    {
+                                        action = Some(format!("learn-pad:{pad}"));
+                                    }
+                                }
+                                // Piano del rango detectado.
+                                let (mut lo, mut hi) = (
+                                    assignment.key_low.unwrap_or(48),
+                                    assignment.key_high.unwrap_or(72),
+                                );
+                                if hi - lo > 48 {
+                                    lo = 36;
+                                    hi = 84;
+                                }
+                                let piano = Rect::from_min_max(
+                                    Pos2::new(rect.left() + 292.0, rect.top() + 30.0),
+                                    Pos2::new(rect.right() - 4.0, rect.top() + 178.0),
+                                );
+                                let whites: Vec<u8> =
+                                    (lo..=hi).filter(|n| !lessons::is_black(*n)).collect();
+                                let white_w = piano.width() / whites.len().max(1) as f32;
+                                let key_x = |note: u8| -> (f32, f32) {
+                                    if lessons::is_black(note) {
+                                        let prev = (lo..note)
+                                            .filter(|n| !lessons::is_black(*n))
+                                            .count();
+                                        let cx = piano.left() + prev as f32 * white_w;
+                                        (cx - white_w * 0.32, white_w * 0.64)
+                                    } else {
+                                        let idx =
+                                            whites.iter().position(|&n| n == note).unwrap_or(0);
+                                        (piano.left() + idx as f32 * white_w, white_w)
+                                    }
+                                };
+                                painter.text(
+                                    Pos2::new(piano.left(), rect.top() + 14.0),
+                                    Align2::LEFT_CENTER,
+                                    format!(
+                                        "Teclas {} a {}{}",
+                                        lessons::note_name(lo),
+                                        lessons::note_name(hi),
+                                        if assignment.transpose != 0 {
+                                            format!(" · transposición {:+}", assignment.transpose)
+                                        } else {
+                                            String::new()
+                                        }
+                                    ),
+                                    FontId::proportional(12.5),
+                                    MUTED,
+                                );
+                                for &note in &whites {
+                                    let (x, w) = key_x(note);
+                                    let kr = Rect::from_min_size(
+                                        Pos2::new(x + 0.7, piano.top()),
+                                        Vec2::new(w - 1.4, piano.height()),
+                                    );
+                                    let lit = self.held_notes.contains(&note)
+                                        || tested_notes.contains(&note);
+                                    painter.rect_filled(
+                                        kr,
+                                        4.0,
+                                        if self.held_notes.contains(&note) {
+                                            accent()
+                                        } else if lit {
+                                            lerp_color(
+                                                Color32::from_rgb(236, 234, 226),
+                                                accent(),
+                                                0.45,
+                                            )
+                                        } else {
+                                            Color32::from_rgb(236, 234, 226)
+                                        },
+                                    );
+                                    if note % 12 == 0 {
+                                        painter.text(
+                                            Pos2::new(kr.center().x, kr.bottom() - 11.0),
+                                            Align2::CENTER_CENTER,
+                                            lessons::note_name(note),
+                                            FontId::proportional(10.5),
+                                            Color32::from_rgb(90, 96, 106),
+                                        );
+                                    }
+                                    if step == 3
+                                        && pointer_just_pressed_in(ui, kr).is_some()
+                                    {
+                                        action = Some(format!("learn-key:{note}"));
+                                    }
+                                }
+                                for note in lo..=hi {
+                                    if !lessons::is_black(note) {
+                                        continue;
+                                    }
+                                    let (x, w) = key_x(note);
+                                    let kr = Rect::from_min_size(
+                                        Pos2::new(x, piano.top()),
+                                        Vec2::new(w, piano.height() * 0.62),
+                                    );
+                                    painter.rect_filled(
+                                        kr,
+                                        3.0,
+                                        if self.held_notes.contains(&note) {
+                                            ORANGE
+                                        } else {
+                                            Color32::from_rgb(24, 27, 33)
+                                        },
+                                    );
+                                    if step == 3
+                                        && pointer_just_pressed_in(ui, kr).is_some()
+                                    {
+                                        action = Some(format!("learn-key:{note}"));
+                                    }
+                                }
+                                painter.text(
+                                    Pos2::new(piano.left(), piano.bottom() + 18.0),
+                                    Align2::LEFT_CENTER,
+                                    format!(
+                                        "Comprobados: {} pads · {} teclas",
+                                        tested_pads.len(),
+                                        tested_notes.len()
+                                    ),
+                                    FontId::proportional(12.5),
+                                    MUTED,
+                                );
+                                ui.add_space(14.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if step == 2 {
+                                        if primary_button(ui, "Todo coincide, guardar", GREEN, 260.0)
+                                            .clicked()
+                                        {
+                                            action = Some("save".into());
+                                        }
+                                        if ghost_button(ui, "Algo no coincide: corregir", 260.0)
+                                            .clicked()
+                                        {
+                                            action = Some("step3".into());
+                                        }
+                                    } else {
+                                        if primary_button(ui, "Revisar y guardar", GREEN, 240.0)
+                                            .clicked()
+                                        {
+                                            action = Some("step4".into());
+                                        }
+                                        if ghost_button(ui, "Volver a comprobar", 220.0).clicked() {
+                                            action = Some("step2".into());
+                                        }
+                                    }
+                                    if ghost_button(ui, "Volver a detectar", 200.0).clicked() {
+                                        action = Some("redetect".into());
+                                    }
+                                });
+                            }
+                            _ => {
+                                // Paso 4: resumen y guardar.
+                                ui.label(
+                                    egui::RichText::new(if saved {
+                                        "Guardado: la próxima vez entrará ya asignado, sin repetir el proceso."
+                                    } else {
+                                        "Resumen de la asignación para este dispositivo:"
+                                    })
+                                    .size(16.0)
+                                    .strong()
+                                    .color(if saved { GREEN } else { TEXT }),
+                                );
+                                ui.add_space(12.0);
+                                egui::Frame::none()
+                                    .fill(PANEL2)
+                                    .stroke(Stroke::new(1.0_f32, LINE))
+                                    .rounding(14.0)
+                                    .inner_margin(16.0)
+                                    .show(ui, |ui| {
+                                        ui.set_width(640.0);
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "{} · {} · {} pads asignados",
+                                                assignment.model,
+                                                assignment.layout,
+                                                assignment.assigned_pads()
+                                            ))
+                                            .size(14.5)
+                                            .color(TEXT),
+                                        );
+                                        ui.label(
+                                            egui::RichText::new(match (
+                                                assignment.key_low,
+                                                assignment.key_high,
+                                            ) {
+                                                (Some(lo), Some(hi)) => format!(
+                                                    "Teclas {} a {} · transposición {:+} semitonos · offset {offset_ms:.0} ms",
+                                                    lessons::note_name(lo),
+                                                    lessons::note_name(hi),
+                                                    assignment.transpose
+                                                ),
+                                                _ => format!("Offset {offset_ms:.0} ms"),
+                                            })
+                                            .size(14.5)
+                                            .color(TEXT),
+                                        );
+                                    });
+                                ui.add_space(16.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if !saved {
+                                        if primary_button(ui, "Guardar asignación", GREEN, 250.0)
+                                            .clicked()
+                                        {
+                                            action = Some("save".into());
+                                        }
+                                        if ghost_button(ui, "Volver a comprobar", 220.0).clicked() {
+                                            action = Some("step2".into());
+                                        }
+                                    } else {
+                                        if primary_button(ui, "Calibrar latencia", accent(), 240.0)
+                                            .clicked()
+                                        {
+                                            action = Some("calibrate".into());
+                                        }
+                                        if ghost_button(ui, "Cerrar", 160.0).clicked() {
+                                            action = Some("close".into());
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                    });
+            });
+
+        match action.as_deref() {
+            Some("close") => self.device_setup = None,
+            Some("step2") => {
+                if let Some(s) = &mut self.device_setup {
+                    s.step = 2;
+                    s.learn_target = None;
+                }
+            }
+            Some("step3") => {
+                if let Some(s) = &mut self.device_setup {
+                    s.step = 3;
+                }
+            }
+            Some("step4") => {
+                if let Some(s) = &mut self.device_setup {
+                    s.step = 4;
+                    s.learn_target = None;
+                }
+            }
+            Some("redetect") => {
+                if let Some(s) = &mut self.device_setup {
+                    s.detected = device::detect(&s.device_name);
+                    s.assignment = s.detected.assignment.clone();
+                    s.tested_pads.clear();
+                    s.tested_notes.clear();
+                    s.learn_target = None;
+                    s.wizard = None;
+                    s.saved = false;
+                    s.step = 1;
+                    s.message = Some("Detección repetida: revisa la propuesta.".into());
+                }
+            }
+            Some("wizard-pads") => {
+                if let Some(s) = &mut self.device_setup {
+                    s.wizard = Some(WizardState { mode: Mode::Pads, taps: Vec::new() });
+                    s.step = 2;
+                }
+            }
+            Some("wizard-keys") => {
+                if let Some(s) = &mut self.device_setup {
+                    s.wizard = Some(WizardState { mode: Mode::Keys, taps: Vec::new() });
+                    s.step = 2;
+                }
+            }
+            Some("wizard-cancel") => {
+                if let Some(s) = &mut self.device_setup {
+                    s.wizard = None;
+                }
+            }
+            Some("save") => {
+                let mut saved_name: Option<String> = None;
+                if let Some(s) = &mut self.device_setup {
+                    s.assignment.confirmed = true;
+                    let name = s.device_name.clone();
+                    let assignment = s.assignment.clone();
+                    if assignment.assigned_pads() > 0 {
+                        self.profile.pad_map = assignment.pad_map;
+                    }
+                    self.profile.device_maps.insert(name.clone(), assignment);
+                    s.saved = true;
+                    s.step = 4;
+                    s.learn_target = None;
+                    saved_name = Some(name);
+                }
+                if let Some(name) = saved_name {
+                    self.save_profile();
+                    self.status_msg = Some(format!(
+                        "Asignación guardada para {name}: entrará ya asignado la próxima vez."
+                    ));
+                }
+            }
+            Some("calibrate") => {
+                self.device_setup = None;
+                self.start_calibration(Some(device_name));
+            }
+            Some(other) => {
+                if let Some(pad) = other.strip_prefix("learn-pad:") {
+                    if let Ok(pad) = pad.parse::<u8>() {
+                        if let Some(s) = &mut self.device_setup {
+                            s.learn_target = Some(SetupTarget::Pad(pad));
+                        }
+                    }
+                } else if let Some(note) = other.strip_prefix("learn-key:") {
+                    if let Ok(note) = note.parse::<u8>() {
+                        if let Some(s) = &mut self.device_setup {
+                            s.learn_target = Some(SetupTarget::Key(note));
+                        }
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Modal del asistente de calibración de latencia.
+    fn calibration_modal(&mut self, ctx: &egui::Context) {
+        let Some(cal) = &self.calibration else { return };
+        let source_device = cal.source_device.clone();
+        let phase = cal.phase;
+        let taps = cal.session.taps();
+        let estimate = cal.estimate;
+        let verify_results = cal.verify_results.clone();
+        let saved_ms = cal.saved_ms;
+        let message = cal.message.clone();
+        let started = match phase {
+            CalibPhase::Listening => cal.started,
+            CalibPhase::Verify => cal.verify_started,
+            _ => None,
+        };
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.calibration = None;
+            return;
+        }
+        let screen = ctx.screen_rect();
+        let mut close = false;
+        egui::Area::new(egui::Id::new("calib-dim"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(screen.min)
+            .show(ctx, |ui| {
+                let (rect, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
+                ui.painter_at(rect).rect_filled(rect, 0.0, Color32::from_black_alpha(175));
+                if resp.clicked() {
+                    close = true;
+                }
+            });
+        if close {
+            self.calibration = None;
+            return;
+        }
+        let current_offset = match &source_device {
+            Some(name) => self.profile.settings.offset_for_device(Some(name)),
+            None => self.profile.settings.offset_for_keyboard(),
+        };
+        let source_label = self
+            .calibration
+            .as_ref()
+            .map(|c| c.source_label())
+            .unwrap_or_default();
+        let mut action: Option<String> = None;
+        let mut proposed = self.calibration.as_ref().map(|c| c.proposed_ms).unwrap_or(0.0);
+        let mut proposed_changed = false;
+        egui::Window::new("Calibrar latencia")
+            .order(egui::Order::Foreground)
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .default_width(640.0)
+            .max_height(screen.height() - 30.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(PANEL)
+                    .stroke(Stroke::new(1.0_f32, LINE))
+                    .rounding(20.0)
+                    .inner_margin(24.0)
+                    .shadow(egui::epaint::Shadow {
+                        offset: Vec2::new(0.0, 16.0),
+                        blur: 40.0,
+                        spread: 0.0,
+                        color: Color32::from_black_alpha(150),
+                    }),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(592.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new("Calibrar latencia")
+                                .size(23.0)
+                                .strong()
+                                .color(TEXT),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Latencia mínima + calibración para {source_label}"
+                            ))
+                            .size(13.5)
+                            .color(MUTED),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
+                        let painter = ui.painter_at(rect);
+                        painter.rect_filled(rect, 10.0, PANEL2);
+                        draw_icon(
+                            &painter,
+                            Rect::from_center_size(rect.center(), Vec2::splat(18.0)),
+                            "x",
+                            MUTED,
+                        );
+                        if resp.clicked() {
+                            action = Some("close".into());
+                        }
+                    });
+                });
+                ui.add_space(14.0);
+                if let Some(msg) = &message {
+                    egui::Frame::none()
+                        .fill(alpha(ORANGE, 24))
+                        .stroke(Stroke::new(1.0_f32, alpha(ORANGE, 120)))
+                        .rounding(12.0)
+                        .inner_margin(11.0)
+                        .show(ui, |ui| {
+                            ui.set_width(568.0);
+                            ui.label(egui::RichText::new(msg).size(13.5).color(TEXT));
+                        });
+                    ui.add_space(12.0);
+                }
+
+                // Pulso visual sincronizado con el clic.
+                let pulse_ui = |ui: &mut egui::Ui| {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(592.0, 118.0), Sense::hover());
+                    let painter = ui.painter_at(rect);
+                    let c = rect.center();
+                    let frac = started
+                        .map(|t| {
+                            (t.elapsed().as_secs_f32() * 1000.0 / CALIB_INTERVAL_MS).fract()
+                        })
+                        .unwrap_or(0.0);
+                    let pulse = (1.0f32 - frac).powf(2.0);
+                    painter.circle_filled(c, 34.0 + pulse * 16.0, alpha(accent(), 50));
+                    painter.circle_filled(c, 30.0 + pulse * 8.0, accent());
+                    painter.circle_stroke(
+                        c,
+                        44.0 + frac * 26.0,
+                        Stroke::new(2.0_f32, alpha(accent(), (160.0 * (1.0 - frac)) as u8)),
+                    );
+                    ui.ctx().request_repaint();
+                };
+
+                match phase {
+                    CalibPhase::Intro => {
+                        ui.label(
+                            egui::RichText::new(
+                                "Sonará un clic regular a 100 BPM. Tras 4 clics de cuenta atrás, \
+                                 toca con cada clic (10 veces) usando la misma tecla, pad o tecla \
+                                 del ordenador que usas para jugar. Medimos el desfase de tu cadena \
+                                 (instrumento, sistema y pantalla), descartamos los toques despistados \
+                                 y te proponemos un offset. Después lo verificas antes de guardar.",
+                            )
+                            .size(14.5)
+                            .color(TEXT),
+                        );
+                        ui.add_space(12.0);
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Offset actual: {current_offset:.0} ms{}",
+                                match self.audio.buffer_ms() {
+                                    Some(ms) => format!(" · buffer de audio {ms:.1} ms"),
+                                    None => String::new(),
+                                }
+                            ))
+                            .size(13.5)
+                            .color(MUTED),
+                        );
+                        ui.add_space(18.0);
+                        if primary_button(ui, "Empezar: tocar al clic", accent(), 300.0).clicked() {
+                            action = Some("start".into());
+                        }
+                    }
+                    CalibPhase::Listening => {
+                        pulse_ui(ui);
+                        ui.vertical_centered(|ui| {
+                            ui.label(
+                                egui::RichText::new(if taps == 0 {
+                                    "Escucha la cuenta atrás… y toca justo con cada clic"
+                                } else {
+                                    "¡Eso es! Sigue tocando con cada clic"
+                                })
+                                .size(17.0)
+                                .strong()
+                                .color(TEXT),
+                            );
+                            ui.add_space(8.0);
+                            progress_bar(
+                                ui,
+                                taps as f32 / CALIB_TARGET_TAPS as f32,
+                                380.0,
+                                accent(),
+                                10.0,
+                            );
+                            ui.label(
+                                egui::RichText::new(format!("{taps} de {CALIB_TARGET_TAPS} toques"))
+                                    .size(13.5)
+                                    .color(MUTED),
+                            );
+                            if source_device.is_none() {
+                                ui.add_space(14.0);
+                                if primary_button(ui, "Tocar (o pulsa Espacio)", ORANGE, 280.0)
+                                    .clicked()
+                                {
+                                    action = Some("tap".into());
+                                }
+                            }
+                            ui.add_space(12.0);
+                            if ghost_button(ui, "Cancelar", 180.0).clicked() {
+                                action = Some("close".into());
+                            }
+                        });
+                    }
+                    CalibPhase::Review => {
+                        if let Some(est) = estimate {
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Tu cadena tarda unos {:.0} ms en registrar el golpe.",
+                                    est.offset_ms
+                                ))
+                                .size(18.0)
+                                .strong()
+                                .color(TEXT),
+                            );
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{} toques válidos, {} descartados por despiste · dispersión ±{:.0} ms",
+                                    est.used, est.discarded, est.spread_ms
+                                ))
+                                .size(13.5)
+                                .color(MUTED),
+                            );
+                        }
+                        ui.add_space(16.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                egui::RichText::new("Offset propuesto (ajuste fino)")
+                                    .size(14.0)
+                                    .color(TEXT),
+                            );
+                            if ui
+                                .add(egui::Slider::new(&mut proposed, -200.0..=200.0).suffix(" ms"))
+                                .changed()
+                            {
+                                proposed_changed = true;
+                            }
+                        });
+                        ui.add_space(18.0);
+                        ui.horizontal_wrapped(|ui| {
+                            if primary_button(ui, "Verificar tocando", accent(), 240.0).clicked() {
+                                action = Some("verify".into());
+                            }
+                            if ghost_button(ui, "Guardar sin verificar", 230.0).clicked() {
+                                action = Some("save".into());
+                            }
+                            if ghost_button(ui, "Repetir medición", 200.0).clicked() {
+                                action = Some("start".into());
+                            }
+                        });
+                    }
+                    CalibPhase::Verify => {
+                        pulse_ui(ui);
+                        ui.vertical_centered(|ui| {
+                            ui.label(
+                                egui::RichText::new(
+                                    "Verificación: toca con cada clic y mira el juicio ya corregido",
+                                )
+                                .size(16.0)
+                                .strong()
+                                .color(TEXT),
+                            );
+                            if let Some((delta, judgement)) = verify_results.last() {
+                                let (label, color) = match judgement {
+                                    Judgement::Perfect => ("¡Perfecto!", GREEN),
+                                    Judgement::Early => ("Adelantado", ORANGE),
+                                    Judgement::Late => ("Tarde", PURPLE),
+                                    Judgement::Miss => ("Fallo", RED),
+                                };
+                                ui.label(
+                                    egui::RichText::new(format!("{label}  {delta:+.0} ms"))
+                                        .size(30.0)
+                                        .strong()
+                                        .color(color),
+                                );
+                            } else {
+                                ui.label(
+                                    egui::RichText::new("Escucha la cuenta atrás…")
+                                        .size(15.0)
+                                        .color(MUTED),
+                                );
+                            }
+                        });
+                        ui.add_space(10.0);
+                        ui.horizontal_wrapped(|ui| {
+                            for (delta, judgement) in &verify_results {
+                                tag(
+                                    ui,
+                                    &format!("{delta:+.0} ms"),
+                                    judgement_color(*judgement),
+                                );
+                            }
+                        });
+                        ui.add_space(14.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                egui::RichText::new("Offset")
+                                    .size(14.0)
+                                    .color(TEXT),
+                            );
+                            if ui
+                                .add(egui::Slider::new(&mut proposed, -200.0..=200.0).suffix(" ms"))
+                                .changed()
+                            {
+                                proposed_changed = true;
+                            }
+                        });
+                        ui.add_space(16.0);
+                        ui.horizontal_wrapped(|ui| {
+                            if primary_button(
+                                ui,
+                                if verify_results.len() >= 4 {
+                                    "Guardar offset"
+                                } else {
+                                    "Toca al menos 4 veces para guardar"
+                                },
+                                GREEN,
+                                320.0,
+                            )
+                            .clicked()
+                                && verify_results.len() >= 4
+                            {
+                                action = Some("save".into());
+                            }
+                            if ghost_button(ui, "Repetir verificación", 220.0).clicked() {
+                                action = Some("verify".into());
+                            }
+                            if ghost_button(ui, "Volver", 140.0).clicked() {
+                                action = Some("review".into());
+                            }
+                        });
+                        if source_device.is_none() {
+                            ui.add_space(10.0);
+                            if primary_button(ui, "Tocar (o pulsa Espacio)", ORANGE, 280.0).clicked()
+                            {
+                                action = Some("tap".into());
+                            }
+                        }
+                    }
+                    CalibPhase::Done => {
+                        ui.vertical_centered(|ui| {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
+                            let painter = ui.painter_at(rect);
+                            painter.circle_filled(rect.center(), 30.0, alpha(GREEN, 40));
+                            draw_icon(
+                                &painter,
+                                Rect::from_center_size(rect.center(), Vec2::splat(36.0)),
+                                "check",
+                                GREEN,
+                            );
+                            ui.add_space(10.0);
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Offset guardado: {:.0} ms",
+                                    saved_ms.unwrap_or(proposed)
+                                ))
+                                .size(22.0)
+                                .strong()
+                                .color(TEXT),
+                            );
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Se aplicará a cada golpe de {source_label}. Si cambias de instrumento, calibra el suyo: cada uno guarda el propio."
+                                ))
+                                .size(14.0)
+                                .color(MUTED),
+                            );
+                            ui.add_space(18.0);
+                            ui.horizontal(|ui| {
+                                if primary_button(ui, "Cerrar", accent(), 200.0).clicked() {
+                                    action = Some("close".into());
+                                }
+                                if ghost_button(ui, "Calibrar otra vez", 220.0).clicked() {
+                                    action = Some("start".into());
+                                }
+                            });
+                        });
+                    }
+                }
+            });
+
+        if proposed_changed {
+            if let Some(cal) = &mut self.calibration {
+                cal.proposed_ms = latency::clamp_offset(proposed);
+                if cal.phase == CalibPhase::Verify {
+                    // Los juicios anteriores ya no valen con el nuevo offset.
+                    cal.verify_results.clear();
+                    cal.verify_session = TapSession::new(CALIB_INTERVAL_MS, CALIB_COUNT_IN);
+                    cal.verify_started = Some(Instant::now());
+                    cal.verify_last_click = i32::MIN;
+                }
+            }
+        }
+        match action.as_deref() {
+            Some("close") => self.calibration = None,
+            Some("start") => {
+                if let Some(cal) = &mut self.calibration {
+                    cal.session = TapSession::new(CALIB_INTERVAL_MS, CALIB_COUNT_IN);
+                    cal.started = Some(Instant::now());
+                    cal.last_click_beat = i32::MIN;
+                    cal.estimate = None;
+                    cal.verify_results.clear();
+                    cal.message = None;
+                    cal.phase = CalibPhase::Listening;
+                }
+            }
+            Some("verify") => {
+                if let Some(cal) = &mut self.calibration {
+                    cal.verify_session = TapSession::new(CALIB_INTERVAL_MS, CALIB_COUNT_IN);
+                    cal.verify_started = Some(Instant::now());
+                    cal.verify_last_click = i32::MIN;
+                    cal.verify_results.clear();
+                    cal.phase = CalibPhase::Verify;
+                }
+            }
+            Some("review") => {
+                if let Some(cal) = &mut self.calibration {
+                    cal.phase = CalibPhase::Review;
+                }
+            }
+            Some("tap") => self.calib_tap(Instant::now()),
+            Some("save") => {
+                let proposed = self
+                    .calibration
+                    .as_ref()
+                    .map(|c| c.proposed_ms)
+                    .unwrap_or(0.0);
+                match &source_device {
+                    Some(name) => self.profile.settings.set_device_offset(name, proposed),
+                    None => self.profile.settings.set_keyboard_offset(proposed),
+                }
+                self.save_profile();
+                if let Some(cal) = &mut self.calibration {
+                    cal.saved_ms = Some(latency::clamp_offset(proposed));
+                    cal.phase = CalibPhase::Done;
+                }
+                self.status_msg = Some(format!(
+                    "Calibración guardada: offset {proposed:.0} ms para {source_label}."
+                ));
+            }
+            _ => {}
+        }
+    }
+
+
+}
+
 // ---------- reproductor ----------
+
+
+/// Objetivos usados en el paso, en orden de primera aparición.
+fn used_targets(g: &Game) -> Vec<u8> {
+    let mut used: Vec<u8> = Vec::new();
+    for e in &g.lesson.events {
+        if !used.contains(&e.target) {
+            used.push(e.target);
+        }
+    }
+    used
+}
+
+/// Guía de dedos: (objetivo, mano 0=izquierda/1=derecha, dedo 1=índice…).
+/// Pads: se alternan manos empezando por los índices (kick con el índice
+/// izquierdo, el siguiente sonido con el índice derecho, etc.).
+/// Keys: mano según la nota (grave izquierda, aguda derecha) y dedo por
+/// orden dentro de cada mano.
+fn finger_guide(used: &[u8], mode: Mode) -> Vec<(u8, u8, u8)> {
+    match mode {
+        Mode::Pads => used
+            .iter()
+            .enumerate()
+            .map(|(i, target)| {
+                let hand = (i % 2) as u8;
+                let finger = (i / 2 + 1).min(4) as u8;
+                (*target, hand, finger)
+            })
+            .collect(),
+        Mode::Keys => {
+            let mut sorted = used.to_vec();
+            sorted.sort_unstable();
+            let mut counters = [0u8; 2];
+            sorted
+                .iter()
+                .map(|note| {
+                    let hand = if *note < 60 { 0 } else { 1 };
+                    counters[hand as usize] += 1;
+                    let finger = counters[hand as usize].min(4);
+                    (*note, hand, finger)
+                })
+                .collect()
+        }
+    }
+}
+
+/// Posición (columna, fila) de un pad en pantalla, con espejo opcional.
+fn pad_display_pos(pad: u8, flip: bool) -> (u8, u8) {
+    let (col, row) = (pad % 4, pad / 4);
+    (if flip { 3 - col } else { col }, row)
+}
+
+/// Mano esquemática con dedos numerados; los dedos usados van en el color
+/// de su pad/tecla. `base` es el centro de la muñeca.
+fn draw_hand(
+    painter: &egui::Painter,
+    base: Pos2,
+    scale: f32,
+    right_hand: bool,
+    highlights: &[(u8, Color32)],
+) {
+    let grey = Color32::from_rgb(96, 103, 114);
+    let dir = if right_hand { 1.0 } else { -1.0 };
+    // Palma.
+    let palm = Rect::from_center_size(
+        Pos2::new(base.x, base.y - 26.0 * scale),
+        Vec2::new(76.0 * scale, 58.0 * scale),
+    );
+    painter.rect_filled(palm, 22.0 * scale, grey);
+    // Dedos 1..4 (índice..meñique): x desde el pulgar hacia fuera.
+    let lengths = [46.0f32, 56.0, 50.0, 36.0];
+    for finger in 1..=4u8 {
+        let i = (finger - 1) as usize;
+        // Índice junto al pulgar (lado interior), meñique fuera.
+        let x = base.x - dir * (24.0 - i as f32 * 16.0) * scale;
+        let top = Pos2::new(x, base.y - (44.0 + lengths[i]) * scale);
+        let bottom = Pos2::new(x, base.y - 36.0 * scale);
+        let color = highlights
+            .iter()
+            .find(|(f, _)| *f == finger)
+            .map(|(_, c)| *c)
+            .unwrap_or(grey);
+        painter.line_segment([bottom, top], Stroke::new(13.0 * scale, color));
+        painter.circle_filled(top, 6.5 * scale, color);
+        painter.circle_filled(bottom, 6.5 * scale, color);
+        if highlights.iter().any(|(f, _)| *f == finger) {
+            painter.text(
+                Pos2::new(top.x, top.y - 13.0 * scale),
+                Align2::CENTER_CENTER,
+                finger.to_string(),
+                FontId::proportional(14.0 * scale),
+                color,
+            );
+        }
+    }
+    // Pulgar, en diagonal hacia dentro.
+    let thumb_base = Pos2::new(base.x - dir * 30.0 * scale, base.y - 26.0 * scale);
+    let thumb_tip = Pos2::new(base.x - dir * 52.0 * scale, base.y - 62.0 * scale);
+    painter.line_segment([thumb_base, thumb_tip], Stroke::new(13.0 * scale, grey));
+    painter.circle_filled(thumb_tip, 6.5 * scale, grey);
+}
 
 const KEY_ROW: [(Key, i32, &str); 13] = [
     (Key::A, 0, "A"), (Key::W, 1, "W"), (Key::S, 2, "S"), (Key::E, 3, "E"),
@@ -5175,12 +8057,23 @@ fn pointer_just_pressed_in(ui: &egui::Ui, rect: Rect) -> Option<Pos2> {
 
 impl RitmiaApp {
     fn game_keyboard(&mut self, ctx: &egui::Context) {
-        if self.show_instrument {
+        if self.show_instrument || self.calibration.is_some() || self.device_setup.is_some() {
             return;
         }
         let Some(mode) = self.game.as_ref().map(|g| g.lesson.mode) else { return };
+        if self.game.as_ref().map(|g| g.phase) == Some(Phase::Position) {
+            if ctx.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Space)) {
+                self.begin_from_position();
+            } else if ctx.input(|i| i.key_pressed(Key::Escape)) {
+                self.exit_game(mode);
+            }
+            return;
+        }
         let mut inputs: Vec<(u8, bool)> = Vec::new();
         let mut octave_delta = 0i32;
+        // Instante del evento de teclado (egui no da timestamp por tecla:
+        // se fecha al procesar el evento, antes de cualquier dibujo).
+        let event_at = Instant::now();
         ctx.input(|i| {
             match mode {
                 Mode::Keys => {
@@ -5201,11 +8094,18 @@ impl RitmiaApp {
                 }
                 Mode::Pads => {
                     for (pad, (key, _)) in PAD_KEYS.iter().enumerate() {
+                        // Distribución en espejo: la tecla de la posición
+                        // espejo golpea el pad lógico.
+                        let logical = if self.profile.settings.pad_flip {
+                            (pad / 4 * 4 + (3 - pad % 4)) as u8
+                        } else {
+                            pad as u8
+                        };
                         if i.key_pressed(*key) {
-                            inputs.push((pad as u8, true));
+                            inputs.push((logical, true));
                         }
                         if i.key_released(*key) {
-                            inputs.push((pad as u8, false));
+                            inputs.push((logical, false));
                         }
                     }
                 }
@@ -5217,9 +8117,9 @@ impl RitmiaApp {
         }
         for (target, pressed) in inputs {
             if pressed {
-                self.handle_input(mode, target, 105, Instant::now());
+                self.handle_input(mode, target, 105, event_at, InputSource::KeyboardMouse);
             } else {
-                self.release_input(mode, target);
+                self.release_input(mode, target, event_at);
             }
         }
         let (esc, pause_key, restart_key, enter) = ctx.input(|i| {
@@ -5233,8 +8133,7 @@ impl RitmiaApp {
         });
         if esc {
             let mode = self.game.as_ref().map(|g| g.lesson.mode).unwrap_or(Mode::Keys);
-            self.game = None;
-            self.open_library(Some(mode), None);
+            self.exit_game(mode);
         } else if pause_key || enter {
             if let Some(g) = &mut self.game {
                 match g.phase {
@@ -5252,6 +8151,473 @@ impl RitmiaApp {
         }
     }
 
+
+    /// Sale de «Escucha y posición» y empieza (a tocar o vista previa).
+    fn begin_from_position(&mut self) {
+        self.listen = None;
+        if let Some(g) = &mut self.game {
+            let preview = g.start_preview;
+            g.restart(preview);
+        }
+    }
+
+    /// Reproduce el patrón del paso iluminando cada pad/tecla al sonar.
+    fn start_listen(&mut self) {
+        if let Some(g) = &self.game {
+            let mut events: Vec<(f32, u8)> =
+                g.lesson.events.iter().map(|e| (e.beat, e.target)).collect();
+            events.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            self.listen = Some(ListenState {
+                started: Instant::now(),
+                bpm: g.current_bpm(),
+                mode: g.lesson.mode,
+                events,
+                next: 0,
+                current: None,
+            });
+        }
+    }
+
+    fn listen_tick(&mut self, ctx: &egui::Context) {
+        let mut sounds: Vec<(Mode, u8)> = Vec::new();
+        let mut done = false;
+        if let Some(listen) = &mut self.listen {
+            let beats = listen.started.elapsed().as_secs_f32() * listen.bpm / 60.0;
+            while listen.next < listen.events.len() && listen.events[listen.next].0 <= beats {
+                let target = listen.events[listen.next].1;
+                sounds.push((listen.mode, target));
+                listen.current = Some((target, Instant::now()));
+                listen.next += 1;
+            }
+            let last_beat = listen.events.last().map(|e| e.0).unwrap_or(0.0);
+            if beats > last_beat + 1.0 {
+                done = true;
+            }
+            ctx.request_repaint();
+        }
+        for (mode, target) in sounds {
+            match mode {
+                Mode::Keys => self.audio.piano(target, 100),
+                Mode::Pads => self.audio.drum(target, 115),
+            }
+        }
+        if done {
+            self.listen = None;
+        }
+    }
+
+    /// Pantalla previa: solo los pads/teclas del paso encendidos, manos
+    /// guía con el dedo de cada uno y botón para escuchar el patrón.
+    fn position_screen(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
+        let width = ui.available_width();
+        let (title, mode, step, used, bpm) = {
+            let g = self.game.as_ref().unwrap();
+            (
+                g.display_title.clone(),
+                g.lesson.mode,
+                g.step,
+                used_targets(g),
+                g.current_bpm(),
+            )
+        };
+        let flip = self.profile.settings.pad_flip;
+        let fingers = finger_guide(&used, mode);
+        let listening = self.listen.as_ref().and_then(|l| l.current);
+        let today_min = self
+            .profile
+            .practice_secs
+            .get(&profile::today().to_string())
+            .copied()
+            .unwrap_or(0) as f32
+            / 60.0;
+
+        // Cabecera: lección/paso + tiempo de hoy, en columnas de ancho
+        // fijo para que el título nunca se solape con la barra de hoy
+        // (antes el título largo empujaba el bloque derecho encima).
+        let today_w = 220.0f32.min(width * 0.32);
+        let title_w = (width - today_w - 24.0).max(180.0);
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(title_w);
+                // Título en una línea, recortado con … si no cabe entero.
+                let max_chars = (title_w / 13.5) as usize;
+                ui.label(
+                    egui::RichText::new(truncate(&title, max_chars.max(12)))
+                        .size(24.0)
+                        .strong()
+                        .color(TEXT),
+                )
+                .on_hover_text(&title);
+                ui.label(
+                    egui::RichText::new(if step < 4 {
+                        format!("Paso {step} de 4 · {bpm:.0} BPM")
+                    } else {
+                        format!("Lección completa · {bpm:.0} BPM")
+                    })
+                    .size(13.5)
+                    .color(MUTED),
+                );
+            });
+            ui.add_space(24.0);
+            ui.vertical(|ui| {
+                ui.set_width(today_w);
+                ui.label(
+                    egui::RichText::new(format!("Hoy llevas {today_min:.1} min"))
+                        .size(15.0)
+                        .strong()
+                        .color(accent()),
+                );
+                ui.add_space(4.0);
+                progress_bar(
+                    ui,
+                    (today_min / self.profile.settings.daily_goal_min.max(1.0)).clamp(0.0, 1.0),
+                    today_w,
+                    accent(),
+                    7.0,
+                );
+            });
+        });
+        ui.add_space(14.0);
+
+        let mut action: Option<&str> = None;
+        ui.horizontal_top(|ui| {
+            // Panel izquierdo de acciones.
+            ui.vertical(|ui| {
+                ui.set_width(248.0);
+                ui.label(
+                    egui::RichText::new("Escucha y posición")
+                        .size(21.0)
+                        .strong()
+                        .color(ORANGE),
+                );
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new(match mode {
+                        Mode::Pads => format!(
+                            "En este paso solo usas {} pad(s), encendidos en su color. \
+                             Coloca los dedos como en las manos de abajo.",
+                            used.len()
+                        ),
+                        Mode::Keys => format!(
+                            "En este paso solo usas {} tecla(s), encendidas en su color. \
+                             Coloca los dedos como en las manos de abajo.",
+                            used.len()
+                        ),
+                    })
+                    .size(13.5)
+                    .color(MUTED),
+                );
+                ui.add_space(16.0);
+                if primary_button(
+                    ui,
+                    if self.listen.is_some() { "Escuchando… (repetir)" } else { "Escuchar el paso" },
+                    accent(),
+                    248.0,
+                )
+                .clicked()
+                {
+                    action = Some("listen");
+                }
+                ui.add_space(10.0);
+                if ghost_button(
+                    ui,
+                    match mode {
+                        Mode::Pads => "Editar distribución de pads",
+                        Mode::Keys => "Asignación del instrumento",
+                    },
+                    248.0,
+                )
+                .clicked()
+                {
+                    action = Some("edit-layout");
+                }
+                if mode == Mode::Pads {
+                    ui.add_space(10.0);
+                    if chip(ui, "Girar distribución (espejo)", flip, ORANGE).clicked() {
+                        action = Some("flip");
+                    }
+                }
+                ui.add_space(22.0);
+                if primary_button(ui, "Empezar a tocar", GREEN, 248.0).clicked() {
+                    action = Some("begin");
+                }
+                ui.add_space(10.0);
+                if ghost_button(ui, "Salir", 248.0).clicked() {
+                    action = Some("exit");
+                }
+                ui.add_space(16.0);
+                let mut show = self.profile.settings.show_position_screen;
+                if ui
+                    .checkbox(&mut show, "Mostrar antes de cada lección")
+                    .changed()
+                {
+                    self.profile.settings.show_position_screen = show;
+                    self.save_profile();
+                }
+                ui.label(
+                    egui::RichText::new("Intro o Espacio también empieza.")
+                        .size(12.0)
+                        .color(alpha(MUTED, 190)),
+                );
+            });
+            ui.add_space(18.0);
+
+            // Rejilla / piano + manos guía.
+            ui.vertical(|ui| {
+                let avail_w = ui.available_width();
+                let canvas_h = (ui.available_height() - 168.0).clamp(240.0, 450.0);
+                let (rect, _) =
+                    ui.allocate_exact_size(Vec2::new(avail_w, canvas_h), Sense::hover());
+                let painter = ui.painter_at(rect);
+                canvas_background(&painter, rect, genre_color(
+                    self.game.as_ref().map(|g| g.lesson.genre).unwrap_or(""),
+                ));
+                match mode {
+                    Mode::Pads => {
+                        let cell = ((rect.width() - 60.0) / 4.0)
+                            .min((rect.height() - 40.0) / 4.0)
+                            .min(118.0);
+                        let grid_w = cell * 4.0 + 30.0;
+                        let grid_h = cell * 4.0 + 30.0;
+                        let origin = Pos2::new(
+                            rect.center().x - grid_w / 2.0,
+                            rect.center().y - grid_h / 2.0,
+                        );
+                        for pad in 0..16u8 {
+                            let (col, row) = pad_display_pos(pad, flip);
+                            let pr = Rect::from_min_size(
+                                Pos2::new(
+                                    origin.x + col as f32 * (cell + 10.0),
+                                    origin.y + row as f32 * (cell + 10.0),
+                                ),
+                                Vec2::splat(cell),
+                            );
+                            let is_used = used.contains(&pad);
+                            let color = pad_color(pad);
+                            let sounding = listening
+                                .map(|(t, at)| t == pad && at.elapsed() < Duration::from_millis(420))
+                                .unwrap_or(false);
+                            if is_used {
+                                painter.rect_filled(pr.expand(4.0), 10.0, alpha(color, 60));
+                                painter.rect_filled(pr, 8.0, color);
+                                painter.rect_filled(
+                                    Rect::from_min_size(
+                                        pr.min,
+                                        Vec2::new(pr.width(), pr.height() * 0.38),
+                                    ),
+                                    8.0,
+                                    alpha(Color32::WHITE, 46),
+                                );
+                                painter.text(
+                                    Pos2::new(pr.left() + 10.0, pr.top() + 14.0),
+                                    Align2::LEFT_CENTER,
+                                    lessons::pad_sound_name(pad).to_uppercase(),
+                                    FontId::proportional(13.0),
+                                    Color32::from_rgb(9, 13, 15),
+                                );
+                                if let Some((_, _, finger)) =
+                                    fingers.iter().find(|(t, _, _)| *t == pad)
+                                {
+                                    painter.text(
+                                        Pos2::new(pr.right() - 12.0, pr.bottom() - 14.0),
+                                        Align2::CENTER_CENTER,
+                                        finger.to_string(),
+                                        FontId::proportional(17.0),
+                                        Color32::from_rgb(9, 13, 15),
+                                    );
+                                }
+                                painter.text(
+                                    Pos2::new(pr.left() + 10.0, pr.bottom() - 14.0),
+                                    Align2::LEFT_CENTER,
+                                    format!("Pad {}", pad + 1),
+                                    FontId::proportional(11.5),
+                                    alpha(Color32::from_rgb(9, 13, 15), 200),
+                                );
+                            } else {
+                                painter.rect_filled(
+                                    pr,
+                                    8.0,
+                                    Color32::from_rgb(74, 80, 90),
+                                );
+                                painter.rect_filled(
+                                    Rect::from_min_max(
+                                        Pos2::new(pr.left(), pr.bottom() - 7.0),
+                                        pr.max,
+                                    ),
+                                    4.0,
+                                    alpha(Color32::BLACK, 36),
+                                );
+                            }
+                            if sounding || self.held_pads.contains(&pad) {
+                                painter.rect_stroke(
+                                    pr.expand(3.0),
+                                    10.0,
+                                    Stroke::new(3.0_f32, Color32::WHITE),
+                                );
+                            }
+                        }
+                    }
+                    Mode::Keys => {
+                        let piano = Rect::from_min_max(
+                            Pos2::new(rect.left() + 26.0, rect.top() + 54.0),
+                            Pos2::new(rect.right() - 26.0, rect.bottom() - 54.0),
+                        );
+                        let whites: Vec<u8> = (lessons::KEYS_LOW..=72)
+                            .filter(|n| !lessons::is_black(*n))
+                            .collect();
+                        let white_w = piano.width() / whites.len() as f32;
+                        let key_x = |note: u8| -> (f32, f32) {
+                            if lessons::is_black(note) {
+                                let prev = (lessons::KEYS_LOW..note)
+                                    .filter(|n| !lessons::is_black(*n))
+                                    .count();
+                                let cx = piano.left() + prev as f32 * white_w;
+                                (cx - white_w * 0.32, white_w * 0.64)
+                            } else {
+                                let idx = whites.iter().position(|&n| n == note).unwrap_or(0);
+                                (piano.left() + idx as f32 * white_w, white_w)
+                            }
+                        };
+                        for &note in &whites {
+                            let (x, w) = key_x(note);
+                            let kr = Rect::from_min_size(
+                                Pos2::new(x + 1.0, piano.top()),
+                                Vec2::new(w - 2.0, piano.height()),
+                            );
+                            let is_used = used.contains(&note);
+                            painter.rect_filled(
+                                kr,
+                                6.0,
+                                if is_used {
+                                    accent()
+                                } else {
+                                    Color32::from_rgb(150, 154, 160)
+                                },
+                            );
+                            if is_used {
+                                painter.text(
+                                    Pos2::new(kr.center().x, kr.bottom() - 34.0),
+                                    Align2::CENTER_CENTER,
+                                    lessons::note_name(note),
+                                    FontId::proportional(13.0),
+                                    Color32::from_rgb(9, 13, 15),
+                                );
+                                if let Some((_, _, finger)) =
+                                    fingers.iter().find(|(t, _, _)| *t == note)
+                                {
+                                    painter.circle_filled(
+                                        Pos2::new(kr.center().x, kr.bottom() - 14.0),
+                                        10.0,
+                                        Color32::from_rgb(9, 13, 15),
+                                    );
+                                    painter.text(
+                                        Pos2::new(kr.center().x, kr.bottom() - 14.0),
+                                        Align2::CENTER_CENTER,
+                                        finger.to_string(),
+                                        FontId::proportional(12.0),
+                                        accent(),
+                                    );
+                                }
+                            }
+                        }
+                        for note in lessons::KEYS_LOW..=72u8 {
+                            if !lessons::is_black(note) {
+                                continue;
+                            }
+                            let (x, w) = key_x(note);
+                            let kr = Rect::from_min_size(
+                                Pos2::new(x, piano.top()),
+                                Vec2::new(w, piano.height() * 0.62),
+                            );
+                            let is_used = used.contains(&note);
+                            painter.rect_filled(
+                                kr,
+                                5.0,
+                                if is_used { ORANGE } else { Color32::from_rgb(52, 56, 64) },
+                            );
+                            if is_used {
+                                if let Some((_, _, finger)) =
+                                    fingers.iter().find(|(t, _, _)| *t == note)
+                                {
+                                    painter.text(
+                                        Pos2::new(kr.center().x, kr.bottom() - 13.0),
+                                        Align2::CENTER_CENTER,
+                                        finger.to_string(),
+                                        FontId::proportional(13.0),
+                                        Color32::from_rgb(9, 13, 15),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Manos guía con el dedo de cada pad/tecla en su color.
+                ui.add_space(8.0);
+                let (hands_rect, _) =
+                    ui.allocate_exact_size(Vec2::new(avail_w, 128.0), Sense::hover());
+                let painter = ui.painter_at(hands_rect);
+                for hand in 0..2u8 {
+                    let highlights: Vec<(u8, Color32)> = fingers
+                        .iter()
+                        .filter(|(_, h, _)| *h == hand)
+                        .map(|(target, _, finger)| {
+                            let color = match mode {
+                                Mode::Pads => pad_color(*target),
+                                Mode::Keys => {
+                                    if lessons::is_black(*target) { ORANGE } else { accent() }
+                                }
+                            };
+                            (*finger, color)
+                        })
+                        .collect();
+                    let cx = hands_rect.center().x + if hand == 0 { -120.0 } else { 120.0 };
+                    draw_hand(
+                        &painter,
+                        Pos2::new(cx, hands_rect.bottom() - 24.0),
+                        0.92,
+                        hand == 1,
+                        &highlights,
+                    );
+                    painter.text(
+                        Pos2::new(cx, hands_rect.bottom() - 8.0),
+                        Align2::CENTER_CENTER,
+                        if hand == 0 { "Mano izquierda" } else { "Mano derecha" },
+                        FontId::proportional(11.5),
+                        MUTED,
+                    );
+                }
+                painter.text(
+                    Pos2::new(hands_rect.right() - 6.0, hands_rect.top() + 10.0),
+                    Align2::RIGHT_CENTER,
+                    "Dedo 1 = índice · 2 = corazón · 3 = anular · 4 = meñique",
+                    FontId::proportional(11.5),
+                    alpha(MUTED, 200),
+                );
+            });
+        });
+
+        match action {
+            Some("listen") => self.start_listen(),
+            Some("begin") => self.begin_from_position(),
+            Some("flip") => {
+                self.profile.settings.pad_flip = !self.profile.settings.pad_flip;
+                self.save_profile();
+            }
+            Some("edit-layout") => {
+                if let Some(name) = self.midi.connected.clone() {
+                    self.open_device_setup(&name);
+                } else {
+                    self.show_instrument = true;
+                }
+            }
+            Some("exit") => {
+                self.exit_game(mode);
+            }
+            _ => {}
+        }
+    }
+
     fn game_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // Sin foco en botones: Espacio es pausa, no «pulsar el botón enfocado».
         if !self.show_instrument {
@@ -5263,11 +8629,19 @@ impl RitmiaApp {
         if self.game.is_none() {
             return;
         }
+        if self.game.as_ref().map(|g| g.phase) == Some(Phase::Position) {
+            self.position_screen(ui, ctx);
+            return;
+        }
         let mut action: Option<&str> = None;
         let mut new_bpm: Option<f32> = None;
         let mut metro_toggle: Option<bool> = None;
         let mut subdiv_change: Option<u8> = None;
         let metro_on = self.profile.settings.metronome;
+        let music_on = self.profile.settings.music_enabled;
+        let music_vol = self.profile.settings.music_volume;
+        let mut music_toggle: Option<bool> = None;
+        let mut music_vol_change: Option<f32> = None;
         let metro_subdiv = self.profile.settings.metronome_subdiv;
         let width = ui.available_width();
         let short_window = ctx.screen_rect().height() < 700.0;
@@ -5282,7 +8656,12 @@ impl RitmiaApp {
                     action = Some("exit");
                 }
                 ui.vertical(|ui| {
-                    ui.label(egui::RichText::new(&g.display_title).size(22.0).strong().color(TEXT));
+                    ui.label(
+                        egui::RichText::new(truncate(&g.display_title, 44))
+                            .size(22.0)
+                            .strong()
+                            .color(TEXT),
+                    );
                     ui.horizontal(|ui| {
                         tag(ui, g.lesson.mode.label(), accent());
                         tag(ui, g.lesson.genre, color);
@@ -5361,13 +8740,14 @@ impl RitmiaApp {
             });
             ui.add_space(10.0);
 
-            // Progreso por compases.
-            let beats = g.beats_now();
+            // Progreso por compases (quieto hasta que empieza el tiempo).
+            let beats = g.display_beats();
+            let real_beats = g.beats_now();
             let total_bars = g.total_bars();
             let current_bar = logic::bar_of(beats.max(0.0)).min(total_bars - 1);
             ui.horizontal(|ui| {
                 ui.label(
-                    egui::RichText::new(if beats < 0.0 {
+                    egui::RichText::new(if real_beats < g.start_beat() {
                         "Cuenta atrás".to_string()
                     } else {
                         format!("Compás {} de {}", current_bar + 1, total_bars)
@@ -5473,9 +8853,51 @@ impl RitmiaApp {
                 if chip(ui, "Metrónomo", metro_on, accent()).clicked() {
                     metro_toggle = Some(!metro_on);
                 }
+                if chip(ui, "Música", music_on, GREEN).clicked() {
+                    music_toggle = Some(!music_on);
+                }
+                {
+                    let mut vol = music_vol;
+                    if ui
+                        .add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false))
+                        .on_hover_text("Volumen de la música de fondo")
+                        .changed()
+                    {
+                        music_vol_change = Some(vol);
+                    }
+                }
                 for (value, name) in [(1u8, "Negras"), (2, "Corcheas"), (3, "Tresillos"), (4, "Semicorcheas")] {
                     if chip(ui, name, metro_subdiv == value, PURPLE).clicked() {
                         subdiv_change = Some(value);
+                    }
+                }
+                // Enlace: desfase manual contra el reproductor oficial.
+                if matches!(
+                    self.song_playback.as_ref().map(|p| &p.kind),
+                    Some(PlaybackKind::Link { .. })
+                ) {
+                    let offset = self
+                        .song_playback
+                        .as_ref()
+                        .and_then(|p| self.songs.library.get(&p.entry_id))
+                        .map(|e| e.offset_ms)
+                        .unwrap_or(0.0);
+                    ui.label(
+                        egui::RichText::new(format!("Desfase {offset:+.0} ms"))
+                            .size(13.0)
+                            .color(PURPLE),
+                    );
+                    if small_button(ui, "−100 ms", false)
+                        .on_hover_text("La música va adelantada: el chart se adelanta")
+                        .clicked()
+                    {
+                        action = Some("link-offset-minus");
+                    }
+                    if small_button(ui, "+100 ms", false)
+                        .on_hover_text("La música va tarde: el chart se retrasa")
+                        .clicked()
+                    {
+                        action = Some("link-offset-plus");
                     }
                 }
                 if g.phase == Phase::Playing || g.phase == Phase::Paused {
@@ -5559,10 +8981,11 @@ impl RitmiaApp {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let state = match g.phase {
+                    Phase::Position => "Escucha y posición",
                     Phase::Preview => "Vista previa: escucha y mira, sin puntuar",
                     Phase::PreviewDone => "Vista previa terminada: pulsa Intro para jugar",
                     Phase::Paused => "En pausa",
-                    Phase::Playing if beats < 0.0 => "Prepárate…",
+                    Phase::Playing if g.beats_now() < g.start_beat() => "Prepárate…",
                     Phase::Playing if g.waiting => "Wait Mode: toca la nota de la línea",
                     Phase::Playing => "Toca cuando la nota llegue a la línea",
                 };
@@ -5671,14 +9094,33 @@ impl RitmiaApp {
                     }
                 }
             }
+            Some("link-offset-plus") | Some("link-offset-minus") => {
+                let delta_ms = if action == Some("link-offset-plus") {
+                    100.0
+                } else {
+                    -100.0
+                };
+                if let Some(g) = &mut self.game {
+                    // Música tarde (+): el chart espera (pulso menor).
+                    g.offset_beats -= delta_ms / 1000.0 * g.beats_per_sec();
+                }
+                if let Some(entry_id) =
+                    self.song_playback.as_ref().map(|p| p.entry_id.clone())
+                {
+                    if let Some(entry) = self.songs.library.get_mut(&entry_id) {
+                        entry.offset_ms =
+                            (entry.offset_ms + delta_ms).clamp(-5000.0, 5000.0);
+                    }
+                    self.save_songs();
+                }
+            }
             Some("finish") => {
                 self.finish_game();
                 return;
             }
             Some("exit") => {
                 let mode = self.game.as_ref().map(|g| g.lesson.mode).unwrap_or(Mode::Keys);
-                self.game = None;
-                self.open_library(Some(mode), None);
+                self.exit_game(mode);
                 return;
             }
             _ => {}
@@ -5697,6 +9139,16 @@ impl RitmiaApp {
         }
         if let Some(sd) = subdiv_change {
             self.profile.settings.metronome_subdiv = sd;
+            self.save_profile();
+        }
+        if let Some(m) = music_toggle {
+            self.profile.settings.music_enabled = m;
+            self.apply_music_volume();
+            self.save_profile();
+        }
+        if let Some(v) = music_vol_change {
+            self.profile.settings.music_volume = v;
+            self.apply_music_volume();
             self.save_profile();
         }
 
@@ -5736,8 +9188,7 @@ impl RitmiaApp {
                 return;
             }
             Some("exit") => {
-                self.game = None;
-                self.open_library(Some(mode), None);
+                self.exit_game(mode);
                 return;
             }
             _ => {}
@@ -5747,7 +9198,7 @@ impl RitmiaApp {
         ui.label(
             egui::RichText::new(match (mode, short_window) {
                 (Mode::Keys, false) => format!(
-                    "Teclado: fila A–K desde {} (Z/X cambia de octava) · Ratón: clic en el piano · MIDI: nota directa · Espacio: pausa · R: reiniciar · Esc: salir",
+                    "Teclado: fila A–K desde {} (Z/X octava) · Las líneas largas se mantienen hasta que terminan de cruzar · Ratón/MIDI igual · Espacio: pausa · R: reiniciar · Esc: salir",
                     lessons::note_name(self.octave_base)
                 ),
                 (Mode::Keys, true) => format!(
@@ -6105,69 +9556,253 @@ impl RitmiaApp {
                 (piano_rect.left() + idx as f32 * white_w, white_w)
             }
         };
-        let beats = g.beats_now();
+        let beats = g.display_beats();
 
-        // Carriles: uno por tecla blanca, con brillo en el objetivo cercano.
+        // Carriles verticales: uno por tecla, de arriba abajo hasta su
+        // tecla. El carril se ilumina según se acerca su nota (intensidad
+        // por proximidad) y lleva el nombre de la nota arriba, para leer
+        // de un vistazo a qué tecla va cada nota que cae.
         let next_targets: Vec<u8> = g
             .lesson
             .events
             .iter()
             .enumerate()
-            .filter(|(i, e)| g.states[*i] == EventState::Pending && e.beat - beats >= -0.1 && e.beat - beats < 1.0)
+            .filter(|(i, e)| {
+                g.states[*i] == EventState::Pending && e.beat - beats >= -0.1 && e.beat - beats < 1.0
+            })
             .map(|(_, e)| e.target)
             .collect();
+        let lane_intensity = |target: u8| -> f32 {
+            g.lesson
+                .events
+                .iter()
+                .enumerate()
+                .filter(|(i, e)| {
+                    g.states[*i] == EventState::Pending
+                        && e.target == target
+                        && (-0.15..=2.0).contains(&(e.beat - beats))
+                })
+                .map(|(_, e)| (1.0 - ((e.beat - beats).max(0.0) / 2.0)).clamp(0.0, 1.0))
+                .fold(0.0f32, f32::max)
+        };
+        let draw_lane = |x: f32, w: f32, color: Color32, intensity: f32, alternate: bool| {
+            // Relleno en franjas: más luz cerca de la línea de golpeo.
+            let strips = 7;
+            for i in 0..strips {
+                let t = i as f32 / (strips - 1) as f32;
+                let y0 = rect.top() + 8.0 + (hit_y - rect.top() - 8.0) * i as f32 / strips as f32;
+                let y1 = rect.top() + 8.0 + (hit_y - rect.top() - 8.0) * (i + 1) as f32 / strips as f32;
+                let lane_rect =
+                    Rect::from_min_max(Pos2::new(x, y0), Pos2::new(x + w, y1 + 1.0));
+                if intensity > 0.02 {
+                    let a = (14.0 + 86.0 * intensity * t) as u8;
+                    painter.rect_filled(lane_rect, 0.0, alpha(color, a));
+                } else if alternate {
+                    painter.rect_filled(lane_rect, 0.0, alpha(TEXT, 6));
+                }
+            }
+            // Líneas laterales nítidas del carril.
+            for lx in [x, x + w] {
+                painter.line_segment(
+                    [Pos2::new(lx, rect.top() + 8.0), Pos2::new(lx, hit_y)],
+                    Stroke::new(
+                        if intensity > 0.4 { 1.8_f32 } else { 1.0_f32 },
+                        if intensity > 0.4 {
+                            alpha(color, (120.0 + 110.0 * intensity) as u8)
+                        } else {
+                            alpha(TEXT, 34)
+                        },
+                    ),
+                );
+            }
+        };
         for (i, note) in whites.iter().enumerate() {
             let x = piano_rect.left() + i as f32 * white_w;
-            let lane = Rect::from_min_max(Pos2::new(x, rect.top() + 10.0), Pos2::new(x + white_w, hit_y));
-            if next_targets.contains(note) {
-                let pulse = 0.5 + 0.5 * (beats * std::f32::consts::TAU).sin();
-                painter.rect_filled(lane, 0.0, alpha(accent(), (26.0 + 30.0 * pulse) as u8));
-            } else if i % 2 == 0 {
-                painter.rect_filled(lane, 0.0, alpha(TEXT, 7));
+            let intensity = lane_intensity(*note);
+            draw_lane(x, white_w, accent(), intensity, i % 2 == 0);
+            if intensity > 0.45 {
+                // Nombre de la nota que viene, arriba del carril.
+                let label = lessons::note_name(*note);
+                let pill = Rect::from_center_size(
+                    Pos2::new(x + white_w / 2.0, rect.top() + 22.0),
+                    Vec2::new((white_w - 4.0).max(30.0), 20.0),
+                );
+                painter.rect_filled(pill, 10.0, alpha(accent(), 235));
+                painter.text(
+                    pill.center(),
+                    Align2::CENTER_CENTER,
+                    label,
+                    FontId::proportional(11.5),
+                    Color32::from_rgb(9, 13, 15),
+                );
             }
-            painter.line_segment(
-                [Pos2::new(x, rect.top() + 10.0), Pos2::new(x, hit_y)],
-                Stroke::new(1.0_f32, alpha(TEXT, 22)),
-            );
         }
-        // Carriles de teclas negras (estrechos y oscuros).
+        // Carriles de teclas negras (estrechos, sobre los blancos).
         for note in lessons::KEYS_LOW..=72u8 {
             if !lessons::is_black(note) {
                 continue;
             }
             let (x, w) = key_x(note);
-            let lane = Rect::from_min_max(Pos2::new(x, rect.top() + 10.0), Pos2::new(x + w, hit_y));
-            if next_targets.contains(&note) {
-                let pulse = 0.5 + 0.5 * (beats * std::f32::consts::TAU).sin();
-                painter.rect_filled(lane, 0.0, alpha(ORANGE, (34.0 + 36.0 * pulse) as u8));
-            } else {
-                painter.rect_filled(lane, 0.0, alpha(Color32::BLACK, 52));
+            let intensity = lane_intensity(note);
+            if intensity <= 0.02 {
+                let lane = Rect::from_min_max(
+                    Pos2::new(x, rect.top() + 8.0),
+                    Pos2::new(x + w, hit_y),
+                );
+                painter.rect_filled(lane, 0.0, alpha(Color32::BLACK, 46));
+            }
+            draw_lane(x, w, ORANGE, intensity, false);
+            if intensity > 0.45 {
+                let pill = Rect::from_center_size(
+                    Pos2::new(x + w / 2.0, rect.top() + 22.0),
+                    Vec2::new(38.0, 20.0),
+                );
+                painter.rect_filled(pill, 10.0, alpha(ORANGE, 240));
+                painter.text(
+                    pill.center(),
+                    Align2::CENTER_CENTER,
+                    lessons::note_name(note),
+                    FontId::proportional(11.0),
+                    Color32::from_rgb(9, 13, 15),
+                );
             }
         }
         beat_lines(&painter, rect, hit_y, fall_h, beats);
 
-        // Notas cayendo (ventana de 4 pulsos).
+        // Notas-línea cayendo: su longitud es su duración. La cabeza
+        // (abajo) marca el ataque y la cola (arriba) el final: hay que
+        // mantener la tecla mientras la línea cruza la zona de golpeo;
+        // al cruzar, la parte ya pasada se «consume» y solo queda la
+        // que falta por mantener.
+        let px_per_beat = (fall_h - 18.0) / 4.0;
         for (i, e) in g.lesson.events.iter().enumerate() {
+            let duration = g.durations[i];
             let dt = e.beat - beats;
-            if !(-0.7..=4.0).contains(&dt) {
+            if dt > 4.0 || dt + duration < -0.7 {
                 continue;
             }
             let (x, w) = key_x(e.target);
-            let y = hit_y - (dt / 4.0) * (fall_h - 18.0);
-            let note_h = 30.0;
-            let note_rect = Rect::from_min_size(Pos2::new(x + 2.5, y - note_h), Vec2::new(w - 5.0, note_h));
+            let head_y = hit_y - dt * px_per_beat;
+            let bar_h = (duration * px_per_beat).max(28.0);
+            let is_long = duration >= LONG_NOTE_BEATS;
+            let holding = g.active_holds.iter().any(|(idx, _, _, _)| *idx == i);
             let (color, dim) = match g.states[i] {
-                EventState::Pending => (if lessons::is_black(e.target) { ORANGE } else { accent() }, 1.0),
-                EventState::Hit(j) => (judgement_color(j), (1.0 + dt * 1.4).clamp(0.0, 1.0)),
-                EventState::Missed => (Color32::from_rgb(120, 70, 70), (0.85 + dt).clamp(0.15, 0.85)),
+                EventState::Pending => {
+                    (if lessons::is_black(e.target) { ORANGE } else { accent() }, 1.0)
+                }
+                EventState::Hit(j) => {
+                    if holding {
+                        (GREEN, 1.0)
+                    } else if g.hold_failed[i] {
+                        (ORANGE, (1.0 + dt * 1.4).clamp(0.0, 1.0))
+                    } else {
+                        (judgement_color(j), (1.0 + (dt + duration) * 1.2).clamp(0.0, 1.0))
+                    }
+                }
+                EventState::Missed => {
+                    (Color32::from_rgb(120, 70, 70), (0.85 + dt + duration).clamp(0.15, 0.85))
+                }
                 EventState::Previewed => (GREEN, 0.95),
             };
-            if dim > 0.02 {
-                falling_note(&painter, note_rect, color, &lessons::note_name(e.target), dim);
+            if dim <= 0.02 {
+                continue;
+            }
+            // Parte visible: si la cabeza ya cruzó y se está manteniendo,
+            // la línea se consume hasta la línea de golpeo.
+            let bottom = if holding || (g.states[i] != EventState::Pending && head_y > hit_y && !matches!(g.states[i], EventState::Missed)) {
+                head_y.min(hit_y)
+            } else {
+                head_y
+            };
+            let top = bottom - bar_h + (head_y - bottom);
+            let note_rect = Rect::from_min_max(
+                Pos2::new(x + 2.5, top),
+                Pos2::new(x + w - 2.5, bottom),
+            );
+            if note_rect.height() < 6.0 {
+                continue;
+            }
+            let a = |v: u8| (v as f32 * dim) as u8;
+            // Resplandor y cuerpo de la línea.
+            painter.rect_filled(note_rect.expand(4.0), 9.0, alpha(color, a(46)));
+            painter.rect_filled(note_rect, 6.0, alpha(color, a(255)));
+            painter.rect_filled(
+                Rect::from_min_size(
+                    note_rect.min,
+                    Vec2::new(note_rect.width() * 0.42, note_rect.height()),
+                ),
+                6.0,
+                alpha(Color32::WHITE, a(58)),
+            );
+            if is_long {
+                // Borde claro: se lee que es de mantener.
+                painter.rect_stroke(
+                    note_rect,
+                    6.0,
+                    Stroke::new(1.8_f32, alpha(Color32::WHITE, a(190))),
+                );
+                // Marca de fin (cola) y de ataque (cabeza).
+                painter.line_segment(
+                    [
+                        Pos2::new(note_rect.left(), note_rect.top() + 2.0),
+                        Pos2::new(note_rect.right(), note_rect.top() + 2.0),
+                    ],
+                    Stroke::new(3.0_f32, alpha(Color32::WHITE, a(220))),
+                );
+            }
+            // Cabeza con el nombre de la nota.
+            let head_rect = Rect::from_min_max(
+                Pos2::new(note_rect.left(), (bottom - 30.0).max(note_rect.top())),
+                note_rect.max,
+            );
+            painter.rect_filled(
+                Rect::from_min_max(
+                    Pos2::new(head_rect.left(), head_rect.bottom() - 5.0),
+                    head_rect.max,
+                ),
+                3.0,
+                alpha(Color32::BLACK, a(70)),
+            );
+            let name = lessons::note_name(e.target);
+            let label = if note_rect.width() < 40.0 {
+                name.trim_end_matches(|c: char| c.is_ascii_digit()).to_string()
+            } else {
+                name
+            };
+            if head_rect.height() >= 24.0 && note_rect.height() >= 34.0 {
+                painter.text(
+                    head_rect.center(),
+                    Align2::CENTER_CENTER,
+                    label,
+                    FontId::proportional(12.5),
+                    alpha(Color32::from_rgb(9, 13, 15), a(255)),
+                );
+            }
+            if holding {
+                // Anillo en la línea de golpeo mientras se mantiene.
+                let c = Pos2::new(x + w / 2.0, hit_y);
+                painter.circle_stroke(c, 15.0, Stroke::new(3.0_f32, GREEN));
+                painter.circle_filled(c, 5.0, GREEN);
             }
         }
 
         hit_line(&painter, rect, hit_y, beats, g.flash);
+        for (i, note) in whites.iter().enumerate() {
+            let cx = piano_rect.left() + (i as f32 + 0.5) * white_w;
+            let intensity = lane_intensity(*note);
+            let r = 3.0 + 3.5 * intensity;
+            let c = Pos2::new(cx, hit_y);
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    Pos2::new(c.x, c.y - r),
+                    Pos2::new(c.x + r, c.y),
+                    Pos2::new(c.x, c.y + r),
+                    Pos2::new(c.x - r, c.y),
+                ],
+                if intensity > 0.4 { accent() } else { alpha(TEXT, 90) },
+                Stroke::NONE,
+            ));
+        }
         draw_bursts(&painter, g, |target| {
             let (x, w) = key_x(target);
             Pos2::new(x + w / 2.0, hit_y)
@@ -6265,7 +9900,12 @@ impl RitmiaApp {
             }
         }
 
-        // Ratón sobre el piano (respuesta inmediata al pulsar).
+        // Ratón sobre el piano: pulsar ataca y soltar suelta (notas largas).
+        if ui.ctx().input(|i| i.pointer.primary_released()) {
+            if let Some(note) = self.mouse_held_note.take() {
+                self.release_input(Mode::Keys, note, Instant::now());
+            }
+        }
         if let Some(pos) = pointer_just_pressed_in(ui, piano_rect) {
             let mut hit: Option<u8> = None;
             for note in lessons::KEYS_LOW..=72u8 {
@@ -6282,184 +9922,2080 @@ impl RitmiaApp {
                 hit = whites.get(idx.min(whites.len() - 1)).copied();
             }
             if let Some(note) = hit {
-                self.handle_input(Mode::Keys, note, 105, Instant::now());
-                self.release_input(Mode::Keys, note);
+                self.handle_input(Mode::Keys, note, 105, Instant::now(), InputSource::KeyboardMouse);
+                self.mouse_held_note = Some(note);
             }
         }
         rect
     }
 
+    /// Reproductor de Pads: línea de tiempo horizontal que se desplaza
+    /// hacia una línea vertical de golpeo fija (playhead con triángulo),
+    /// líneas verticales de compás/beat y un carril horizontal por pad
+    /// usado, con su mini-rejilla 4×4 y etiqueta a la izquierda.
     fn pads_canvas(&mut self, ui: &mut egui::Ui, height: f32) -> Rect {
         let width = ui.available_width();
-        let (rect, _response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
+        let (rect, _response) =
+            ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
         let painter = ui.painter_at(rect);
         let Some(g) = &self.game else { return rect };
         let genre_c = genre_color(g.lesson.genre);
         canvas_background(&painter, rect, genre_c);
-        let fall_h = height * if height < 340.0 { 0.44 } else { 0.52 };
-        let hit_y = rect.top() + fall_h;
-        let lanes_rect = Rect::from_min_max(Pos2::new(rect.left() + 14.0, rect.top()), Pos2::new(rect.right() - 14.0, hit_y));
-        let lane_w = lanes_rect.width() / 16.0;
-        let lane_x = |pad: u8| lanes_rect.left() + pad as f32 * lane_w;
-        let beats = g.beats_now();
+        let beats = g.display_beats();
+        let flip = self.profile.settings.pad_flip;
+
+        // Carriles: pads usados en el paso, ordenados por sonido
+        // (clap/hat arriba, kick abajo) y luego por fila.
+        let mut lanes = used_targets(g);
+        lanes.sort_by_key(|pad| {
+            let sound_rank = [3u8, 2, 1, 0][lessons::pad_sound(*pad) as usize];
+            (sound_rank, pad / 4, pad % 4)
+        });
+        if lanes.is_empty() {
+            lanes = vec![12];
+        }
+
+        // Zonas: pestañas+progreso arriba, rail de botones a la izquierda,
+        // etiquetas/mini-rejillas y la timeline.
+        let top_h = 40.0;
+        let rail_w = 64.0;
+        let label_w = 118.0;
+        let timeline = Rect::from_min_max(
+            Pos2::new(rect.left() + rail_w + label_w, rect.top() + top_h),
+            Pos2::new(rect.right() - 12.0, rect.bottom() - 12.0),
+        );
+        let playhead_x = timeline.left() + timeline.width() * 0.34;
+        // Se ven ~6 pulsos por delante y ~3 por detrás del playhead.
+        let px_per_beat = (timeline.width() * 0.66 / 6.0).max(36.0);
+        let lane_h = (timeline.height() / lanes.len() as f32).min(150.0);
+        let lanes_h = lane_h * lanes.len() as f32;
+        let lanes_top = timeline.top() + (timeline.height() - lanes_h) / 2.0;
+        let lane_y = |pad: u8| -> f32 {
+            let idx = lanes.iter().position(|p| *p == pad).unwrap_or(0);
+            lanes_top + (idx as f32 + 0.5) * lane_h
+        };
         let next_targets: Vec<u8> = g
             .lesson
             .events
             .iter()
             .enumerate()
-            .filter(|(i, e)| g.states[*i] == EventState::Pending && e.beat - beats >= -0.1 && e.beat - beats < 1.0)
+            .filter(|(i, e)| {
+                g.states[*i] == EventState::Pending && e.beat - beats >= -0.1 && e.beat - beats < 1.0
+            })
             .map(|(_, e)| e.target)
             .collect();
 
-        // Carriles por pad, agrupados de 4 en 4 con color por sonido.
-        for pad in 0..16u8 {
-            let x = lane_x(pad);
-            let color = pad_color(pad);
-            let lane = Rect::from_min_max(Pos2::new(x, rect.top() + 44.0), Pos2::new(x + lane_w, hit_y));
-            if next_targets.contains(&pad) {
-                let pulse = 0.5 + 0.5 * (beats * std::f32::consts::TAU).sin();
-                painter.rect_filled(lane, 0.0, alpha(color, (30.0 + 34.0 * pulse) as u8));
-            } else if (pad / 4) % 2 == 0 {
-                painter.rect_filled(lane, 0.0, alpha(TEXT, 6));
+        // --- Pestañas Tocar/Práctica + progreso ---
+        let tab_y = rect.top() + 8.0;
+        let mut tab_action: Option<PlayMode> = None;
+        for (i, (label, mode)) in [("Tocar", PlayMode::Tocar), ("Práctica", PlayMode::Practica)]
+            .iter()
+            .enumerate()
+        {
+            let tab = Rect::from_min_size(
+                Pos2::new(rect.left() + 12.0 + i as f32 * 118.0, tab_y),
+                Vec2::new(112.0, 26.0),
+            );
+            let active = g.play_mode == *mode;
+            painter.rect_filled(
+                tab,
+                egui::Rounding { nw: 7.0, ne: 7.0, sw: 0.0, se: 0.0 },
+                if active { accent() } else { Color32::from_rgb(58, 66, 78) },
+            );
+            painter.text(
+                tab.center(),
+                Align2::CENTER_CENTER,
+                *label,
+                FontId::proportional(13.5),
+                if active { Color32::from_rgb(9, 13, 15) } else { TEXT },
+            );
+            if pointer_just_pressed_in(ui, tab).is_some() && !active {
+                tab_action = Some(*mode);
             }
-            let group_edge = pad % 4 == 0;
-            painter.line_segment(
-                [Pos2::new(x, rect.top() + 44.0), Pos2::new(x, hit_y)],
-                Stroke::new(if group_edge { 1.8_f32 } else { 1.0_f32 }, alpha(TEXT, if group_edge { 44 } else { 20 })),
-            );
-            // Cabecera del carril: número + inicial del sonido.
-            let head = Rect::from_center_size(Pos2::new(x + lane_w / 2.0, rect.top() + 24.0), Vec2::new(lane_w - 6.0, 34.0));
-            painter.rect_filled(head, 8.0, alpha(color, if next_targets.contains(&pad) { 90 } else { 34 }));
-            painter.text(
-                Pos2::new(head.center().x, head.center().y - 7.0),
-                Align2::CENTER_CENTER,
-                format!("{}", pad + 1),
-                FontId::proportional(13.0),
-                TEXT,
-            );
-            painter.text(
-                Pos2::new(head.center().x, head.center().y + 9.0),
-                Align2::CENTER_CENTER,
-                &lessons::pad_sound_name(pad)[..1],
-                FontId::proportional(11.0),
-                color,
+        }
+        // Barra de progreso de la lección.
+        let prog = Rect::from_min_max(
+            Pos2::new(rect.left() + 262.0, tab_y + 9.0),
+            Pos2::new(rect.right() - 16.0, tab_y + 15.0),
+        );
+        painter.rect_filled(prog, 3.0, Color32::from_rgb(52, 60, 72));
+        let total = g.lesson.total_beats().max(1.0);
+        let frac = (beats.max(0.0) / total).clamp(0.0, 1.0);
+        if frac > 0.0 {
+            painter.rect_filled(
+                Rect::from_min_size(prog.min, Vec2::new((prog.width() * frac).max(6.0), 6.0)),
+                3.0,
+                accent(),
             );
         }
-        beat_lines(&painter, rect, hit_y, fall_h - 30.0, beats);
 
-        // Golpes cayendo hacia su carril.
-        for (i, e) in g.lesson.events.iter().enumerate() {
-            let dt = e.beat - beats;
-            if !(-0.7..=4.0).contains(&dt) {
+        // --- Fondo de carriles + líneas verticales de beat/compás ---
+        for (idx, pad) in lanes.iter().enumerate() {
+            let y0 = lanes_top + idx as f32 * lane_h;
+            let lane_rect = Rect::from_min_max(
+                Pos2::new(timeline.left(), y0),
+                Pos2::new(timeline.right(), y0 + lane_h),
+            );
+            if idx % 2 == 0 {
+                painter.rect_filled(lane_rect, 0.0, alpha(TEXT, 5));
+            }
+            if next_targets.contains(pad) {
+                painter.rect_filled(lane_rect, 0.0, alpha(pad_color(*pad), 16));
+            }
+            // Línea horizontal del carril.
+            painter.line_segment(
+                [
+                    Pos2::new(timeline.left(), y0 + lane_h / 2.0),
+                    Pos2::new(timeline.right(), y0 + lane_h / 2.0),
+                ],
+                Stroke::new(1.0_f32, alpha(TEXT, 42)),
+            );
+        }
+        let first_beat = (beats - (playhead_x - timeline.left()) / px_per_beat).floor() as i32;
+        let last_beat = (beats + (timeline.right() - playhead_x) / px_per_beat).ceil() as i32;
+        for b in first_beat..=last_beat {
+            let x = playhead_x + (b as f32 - beats) * px_per_beat;
+            if x < timeline.left() || x > timeline.right() {
                 continue;
             }
-            let x = lane_x(e.target);
-            let y = hit_y - (dt / 4.0) * (fall_h - 64.0);
-            let block = Rect::from_min_size(Pos2::new(x + 3.0, y - 28.0), Vec2::new(lane_w - 6.0, 28.0));
+            let is_bar = b.rem_euclid(4) == 0 && b >= 0;
+            // Subdivisión de corchea, muy discreta.
+            let sub_x = x + px_per_beat / 2.0;
+            if sub_x <= timeline.right() {
+                painter.line_segment(
+                    [Pos2::new(sub_x, lanes_top), Pos2::new(sub_x, lanes_top + lanes_h)],
+                    Stroke::new(1.0_f32, alpha(TEXT, 12)),
+                );
+            }
+            painter.line_segment(
+                [Pos2::new(x, lanes_top), Pos2::new(x, lanes_top + lanes_h)],
+                Stroke::new(
+                    if is_bar { 2.0_f32 } else { 1.0_f32 },
+                    if is_bar { alpha(TEXT, 120) } else { alpha(TEXT, 34) },
+                ),
+            );
+            if is_bar {
+                painter.text(
+                    Pos2::new(x + 6.0, lanes_top + 11.0),
+                    Align2::LEFT_CENTER,
+                    format!("Compás {}", b / 4 + 1),
+                    FontId::proportional(11.0),
+                    alpha(MUTED, 200),
+                );
+            }
+        }
+
+        // --- Notas: cuadrados del color de su pad hacia el playhead ---
+        for (i, e) in g.lesson.events.iter().enumerate() {
+            let x = playhead_x + (e.beat - beats) * px_per_beat;
+            if x < timeline.left() - 24.0 || x > timeline.right() + 24.0 {
+                continue;
+            }
+            let y = lane_y(e.target);
+            let size = (lane_h * 0.42).clamp(18.0, 34.0);
+            let note_rect = Rect::from_center_size(Pos2::new(x, y), Vec2::splat(size));
             let (color, dim) = match g.states[i] {
                 EventState::Pending => (pad_color(e.target), 1.0),
-                EventState::Hit(j) => (judgement_color(j), (1.0 + dt * 1.4).clamp(0.0, 1.0)),
-                EventState::Missed => (Color32::from_rgb(120, 70, 70), (0.85 + dt).clamp(0.15, 0.85)),
+                EventState::Hit(j) => {
+                    (judgement_color(j), (1.0 + (e.beat - beats) * 1.2).clamp(0.0, 1.0))
+                }
+                EventState::Missed => {
+                    (Color32::from_rgb(130, 76, 76), (0.85 + (e.beat - beats)).clamp(0.15, 0.85))
+                }
                 EventState::Previewed => (GREEN, 0.95),
             };
-            if dim > 0.02 {
-                falling_note(&painter, block, color, &format!("{}", e.target + 1), dim);
+            if dim <= 0.02 {
+                continue;
+            }
+            let near = (1.0 - ((e.beat - beats).abs() / 1.5)).clamp(0.0, 1.0);
+            if near > 0.3 && g.states[i] == EventState::Pending {
+                painter.rect_filled(
+                    note_rect.expand(4.0 + 4.0 * near),
+                    8.0,
+                    alpha(color, (70.0 * near) as u8),
+                );
+            }
+            painter.rect_filled(note_rect, 4.0, alpha(color, (255.0 * dim) as u8));
+            painter.rect_filled(
+                Rect::from_min_size(note_rect.min, Vec2::new(size, size * 0.4)),
+                4.0,
+                alpha(Color32::WHITE, (60.0 * dim) as u8),
+            );
+            if size >= 24.0 {
+                painter.text(
+                    note_rect.center(),
+                    Align2::CENTER_CENTER,
+                    format!("{}", e.target + 1),
+                    FontId::proportional(12.0),
+                    alpha(Color32::from_rgb(9, 13, 15), (255.0 * dim) as u8),
+                );
             }
         }
 
-        hit_line(&painter, rect, hit_y, beats, g.flash);
-
-        // Rejilla 4×4 con color por sonido y onda al acertar.
-        let grid_top = hit_y + 16.0;
-        let grid_h = rect.bottom() - 14.0 - grid_top;
-        let pad_h = ((grid_h - 18.0) / 4.0).max(26.0);
-        let pad_w = ((rect.width() - 90.0).min(720.0) - 30.0) / 4.0;
-        let grid_w = pad_w * 4.0 + 30.0;
-        let grid_left = rect.center().x - grid_w / 2.0;
-        let flash = g.flash;
-        let mut pad_rects: Vec<(u8, Rect)> = Vec::new();
-        let mut pad_centers: Vec<Pos2> = vec![Pos2::ZERO; 16];
-        for pad in 0..16u8 {
-            let (col, row) = ((pad % 4) as f32, (pad / 4) as f32);
-            let pr = Rect::from_min_size(
-                Pos2::new(grid_left + col * (pad_w + 10.0), grid_top + row * (pad_h + 6.0)),
-                Vec2::new(pad_w, pad_h),
+        // --- Playhead vertical fijo con triángulo, pulsa con el beat ---
+        let phase = beats.fract().abs();
+        let pulse = (1.0 - phase).powf(2.0);
+        let mut head_color = Color32::from_rgb(250, 224, 130);
+        if let Some((_, j, at)) = g.flash {
+            if at.elapsed() < Duration::from_millis(260) {
+                head_color = judgement_color(j);
+            }
+        }
+        for (wdt, a) in [(11.0f32, 36u8), (5.0, 80), (2.4, 255)] {
+            let alpha_v = if a == 255 { 255 } else { (a as f32 * (0.45 + 0.55 * pulse)) as u8 };
+            painter.line_segment(
+                [
+                    Pos2::new(playhead_x, lanes_top - 6.0),
+                    Pos2::new(playhead_x, lanes_top + lanes_h + 6.0),
+                ],
+                Stroke::new(wdt + pulse * 1.6, alpha(head_color, alpha_v)),
             );
-            pad_rects.push((pad, pr));
-            pad_centers[pad as usize] = pr.center();
-            let color = pad_color(pad);
-            let held = self.held_pads.contains(&pad);
-            let flash_j = match flash {
-                Some((t, j, at)) if t == pad && at.elapsed() < Duration::from_millis(380) => Some(j),
-                _ => None,
-            };
-            // Sombra + cuerpo con degradado.
-            painter.rect_filled(pr.translate(Vec2::new(0.0, 5.0)), 13.0, Color32::from_black_alpha(105));
-            let body = if let Some(j) = flash_j {
-                judgement_color(j)
-            } else if held {
-                color
+        }
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                Pos2::new(playhead_x - 9.0, lanes_top - 18.0),
+                Pos2::new(playhead_x + 9.0, lanes_top - 18.0),
+                Pos2::new(playhead_x, lanes_top - 4.0),
+            ],
+            head_color,
+            Stroke::NONE,
+        ));
+
+        // --- Etiquetas + mini-rejilla 4×4 por carril ---
+        let mut clicked_pad: Option<u8> = None;
+        for (idx, pad) in lanes.iter().enumerate() {
+            let y = lanes_top + (idx as f32 + 0.5) * lane_h;
+            let color = pad_color(*pad);
+            // Mini-rejilla marcando qué pad es (con espejo si está activo).
+            let mini = (lane_h * 0.72).clamp(22.0, 52.0);
+            let mini_rect = Rect::from_center_size(
+                Pos2::new(rect.left() + rail_w + 34.0, y),
+                Vec2::splat(mini),
+            );
+            let cell = mini / 4.0;
+            for p in 0..16u8 {
+                let (col, row) = pad_display_pos(p, flip);
+                let cr = Rect::from_min_size(
+                    Pos2::new(
+                        mini_rect.left() + col as f32 * cell + 0.7,
+                        mini_rect.top() + row as f32 * cell + 0.7,
+                    ),
+                    Vec2::splat(cell - 1.4),
+                );
+                let lit = p == *pad;
+                let held = self.held_pads.contains(&p);
+                painter.rect_filled(
+                    cr,
+                    1.5,
+                    if held {
+                        Color32::WHITE
+                    } else if lit {
+                        color
+                    } else {
+                        Color32::from_rgb(66, 73, 84)
+                    },
+                );
+            }
+            // Etiqueta principal = el sonido (KICK/CLAP/HAT/SNARE, como
+            // en la referencia); el nº de pad va pequeño y secundario,
+            // solo para distinguir filas del mismo sonido.
+            let sound = lessons::pad_sound_name(*pad).to_uppercase();
+            let label_x = rect.left() + rail_w + 64.0;
+            if lane_h >= 40.0 {
+                painter.text(
+                    Pos2::new(label_x, y - 9.0),
+                    Align2::LEFT_CENTER,
+                    &sound,
+                    FontId::proportional(13.5),
+                    if next_targets.contains(pad) { color } else { TEXT },
+                );
+                painter.text(
+                    Pos2::new(label_x, y + 10.0),
+                    Align2::LEFT_CENTER,
+                    format!("pad {} · tecla {}", pad + 1, PAD_KEYS[*pad as usize].1),
+                    FontId::proportional(10.5),
+                    alpha(MUTED, 190),
+                );
             } else {
-                lerp_color(PANEL2, color, 0.16)
-            };
-            painter.rect_filled(pr, 13.0, body);
-            painter.rect_filled(
-                Rect::from_min_size(pr.min, Vec2::new(pr.width(), pr.height() * 0.4)),
-                13.0,
-                alpha(Color32::WHITE, if held || flash_j.is_some() { 52 } else { 18 }),
-            );
-            // Franja de color del sonido arriba.
-            painter.rect_filled(
-                Rect::from_min_size(Pos2::new(pr.left() + 12.0, pr.top() + 8.0), Vec2::new(34.0, 5.0)),
-                3.0,
-                if held || flash_j.is_some() { Color32::from_rgb(9, 13, 15) } else { color },
-            );
-            painter.rect_stroke(
-                pr,
-                13.0,
-                Stroke::new(1.6_f32, if held || flash_j.is_some() { alpha(TEXT, 160) } else { alpha(color, 130) }),
-            );
-            if next_targets.contains(&pad) && flash_j.is_none() {
-                let pulse = 0.5 + 0.5 * (beats * std::f32::consts::TAU).sin();
-                painter.rect_stroke(pr.expand(2.5), 15.0, Stroke::new(2.2_f32, alpha(color, (140.0 + 100.0 * pulse) as u8)));
+                // Muchos carriles: sonido legible + nº de pad en pequeño
+                // a su derecha, en tono secundario.
+                let sound_w = painter
+                    .layout_no_wrap(sound.clone(), FontId::proportional(11.5), TEXT)
+                    .size()
+                    .x;
+                painter.text(
+                    Pos2::new(label_x, y),
+                    Align2::LEFT_CENTER,
+                    &sound,
+                    FontId::proportional(11.5),
+                    if next_targets.contains(pad) { color } else { TEXT },
+                );
+                painter.text(
+                    Pos2::new(label_x + sound_w + 4.0, y + 1.0),
+                    Align2::LEFT_CENTER,
+                    format!("{}", pad + 1),
+                    FontId::proportional(9.0),
+                    alpha(MUTED, 170),
+                );
             }
-            let ink = if held || flash_j.is_some() { Color32::from_rgb(9, 13, 15) } else { TEXT };
-            painter.text(
-                Pos2::new(pr.center().x, pr.center().y - if pad_h < 44.0 { 0.0 } else { 7.0 }),
-                Align2::CENTER_CENTER,
-                format!("{} · {}", pad + 1, lessons::pad_sound_name(pad)),
-                FontId::proportional(if pad_h < 44.0 { 12.5 } else { 14.5 }),
-                ink,
+            // Ratón: clic en el carril o su mini-rejilla golpea ese pad.
+            let lane_click = Rect::from_min_max(
+                Pos2::new(rect.left() + rail_w, y - lane_h / 2.0),
+                Pos2::new(timeline.right(), y + lane_h / 2.0),
             );
-            // Tecla del ordenador como chip (solo si el pad es alto).
-            if pad_h >= 44.0 {
-            let chip_r = Rect::from_center_size(Pos2::new(pr.center().x, pr.center().y + 13.0), Vec2::new(22.0, 17.0));
-            painter.rect_filled(chip_r, 4.0, alpha(Color32::BLACK, if held { 40 } else { 70 }));
-            painter.text(
-                chip_r.center(),
-                Align2::CENTER_CENTER,
-                PAD_KEYS[pad as usize].1,
-                FontId::proportional(11.5),
-                if held { ink } else { MUTED },
-            );
+            if pointer_just_pressed_in(ui, lane_click).is_some() {
+                clicked_pad = Some(*pad);
             }
         }
 
-        // Onda/partículas sobre el pad golpeado y juicios flotantes.
-        draw_bursts(&painter, g, |target| pad_centers[target as usize]);
-        draw_popups(&painter, g, hit_y, |target| lane_x(target) + lane_w / 2.0, rect);
+        // --- Botones circulares: atrás / pausa / reiniciar ---
+        let mut rail_action: Option<&str> = None;
+        let paused = g.phase == Phase::Paused;
+        for (i, (icon, action, color)) in [
+            ("back", "exit", ORANGE),
+            (if paused { "play" } else { "pause" }, "pause", accent()),
+            ("repeat", "restart", accent()),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let c = Pos2::new(
+                rect.left() + rail_w / 2.0,
+                rect.bottom() - 52.0 - (2 - i) as f32 * 58.0,
+            );
+            painter.circle_stroke(c, 21.0, Stroke::new(2.4_f32, *color));
+            painter.circle_filled(c, 21.0, alpha(*color, 22));
+            draw_icon(
+                &painter,
+                Rect::from_center_size(c, Vec2::splat(22.0)),
+                icon,
+                *color,
+            );
+            let hit = Rect::from_center_size(c, Vec2::splat(46.0));
+            if pointer_just_pressed_in(ui, hit).is_some() {
+                rail_action = Some(action);
+            }
+        }
 
-        // Ratón sobre la rejilla (respuesta inmediata).
-        if let Some(pos) = pointer_just_pressed_in(ui, rect) {
-            for (pad, pr) in pad_rects {
-                if pr.contains(pos) {
-                    self.handle_input(Mode::Pads, pad, 112, Instant::now());
-                    self.release_input(Mode::Pads, pad);
-                    break;
+        // Juicios y partículas sobre el playhead, sin tapar la timeline.
+        draw_bursts(&painter, g, |target| Pos2::new(playhead_x, lane_y(target)));
+        draw_popups(&painter, g, lanes_top + 64.0, |_| playhead_x, rect);
+
+        if let Some(mode) = tab_action {
+            if let Some(g) = &mut self.game {
+                g.play_mode = mode;
+                let preview = g.phase == Phase::Preview || g.phase == Phase::PreviewDone;
+                g.restart(preview);
+                g.play_mode = mode;
+            }
+        }
+        match rail_action {
+            Some("exit") => {
+                self.exit_game(Mode::Pads);
+            }
+            Some("pause") => {
+                if let Some(g) = &mut self.game {
+                    if g.phase == Phase::Paused {
+                        g.resume();
+                    } else {
+                        g.pause();
+                    }
+                }
+            }
+            Some("restart") => {
+                if let Some(g) = &mut self.game {
+                    let preview = g.phase == Phase::Preview || g.phase == Phase::PreviewDone;
+                    g.restart(preview);
+                }
+            }
+            _ => {}
+        }
+        if let Some(pad) = clicked_pad {
+            self.handle_input(Mode::Pads, pad, 112, Instant::now(), InputSource::KeyboardMouse);
+            self.release_input(Mode::Pads, pad, Instant::now());
+        }
+        rect
+    }
+
+}
+
+
+// ---------- «Mis canciones» ----------
+
+/// Abre una URL en el navegador del sistema, sin dependencias.
+fn open_external(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "start", "", url]);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(url);
+        c
+    };
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("No se pudo abrir el navegador: {e}"))
+}
+
+fn file_title(path: &std::path::Path) -> String {
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Canción importada")
+        .replace(['_', '-'], " ")
+}
+
+impl RitmiaApp {
+    fn save_songs(&mut self) {
+        if self.demo {
+            return; // capturas demo: nunca se guarda nada
+        }
+        if let Err(e) = self.songs.library.save() {
+            self.songs.error = Some(e);
+        }
+    }
+
+    /// Salir de una partida: a «Mis canciones» si era una canción
+    /// importada; si no, a la biblioteca del modo.
+    fn exit_game(&mut self, mode: Mode) {
+        self.listen = None;
+        self.game = None;
+        self.audio.clear_music();
+        if self.song_playback.take().is_some() {
+            self.nav_to(Screen::Songs);
+        } else {
+            self.open_library(Some(mode), None);
+        }
+    }
+
+    // ----- importación de archivos -----
+
+    fn start_import_path(&mut self, path: std::path::PathBuf) {
+        if self.songs.busy.is_some() {
+            self.songs.error =
+                Some("Espera a que termine la importación en curso.".into());
+            return;
+        }
+        self.songs.error = None;
+        self.songs.notice = None;
+        self.songs.busy = Some(format!(
+            "Importando «{}»…",
+            path.file_name().and_then(|n| n.to_str()).unwrap_or("archivo")
+        ));
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.songs.job_rx = Some(rx);
+        std::thread::spawn(move || {
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let title = file_title(&path);
+            let result = match ext.as_str() {
+                "mid" | "midi" => songs::parse_midi_file(&path).map(|midi| {
+                    let track = midi
+                        .tracks
+                        .iter()
+                        .enumerate()
+                        .max_by_key(|(_, t)| t.notes.len())
+                        .map(|(i, _)| i)
+                        .unwrap_or(0);
+                    let mode = midi
+                        .tracks
+                        .get(track)
+                        .map(|t| t.suggested_mode())
+                        .unwrap_or(SongMode::Keys);
+                    PendingImport::Midi {
+                        src: path,
+                        title,
+                        midi,
+                        track,
+                        mode,
+                        difficulty: ChartDifficulty::Normal,
+                    }
+                }),
+                "wav" | "wave" | "mp3" | "ogg" | "oga" | "flac" => {
+                    songs::decode_audio_file(&path).map(|wav| {
+                        let wav = std::sync::Arc::new(wav);
+                        let (analysis, error) = match songs::analyze_audio(
+                            &wav,
+                            SongMode::Pads,
+                            ChartDifficulty::Normal,
+                            0.5,
+                        ) {
+                            Ok(a) => (Some(a), None),
+                            Err(e) => (None, Some(e)),
+                        };
+                        PendingImport::Audio {
+                            src: path,
+                            title,
+                            wav,
+                            mode: SongMode::Pads,
+                            difficulty: ChartDifficulty::Normal,
+                            sensitivity: 0.5,
+                            analysis,
+                            error,
+                            dirty: false,
+                        }
+                    })
+                }
+                _ => Err(format!(
+                    "Formato .{ext} no soportado; arrastra un MIDI (.mid) o audio MP3, WAV, OGG o FLAC."
+                )),
+            };
+            let _ = tx.send(SongJob::Import(result));
+        });
+    }
+
+    fn reanalyze_pending_audio(&mut self) {
+        let Some(PendingImport::Audio { wav, mode, difficulty, sensitivity, .. }) =
+            &self.songs.pending
+        else {
+            return;
+        };
+        let (wav, mode, difficulty, sensitivity) =
+            (wav.clone(), *mode, *difficulty, *sensitivity);
+        self.songs.busy = Some("Analizando el audio…".into());
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.songs.job_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(SongJob::Analyze(songs::analyze_audio(
+                &wav, mode, difficulty, sensitivity,
+            )));
+        });
+    }
+
+    fn save_pending_import(&mut self) {
+        // Primero se construye la entrada sin consumir el borrador: si
+        // algo falla, el panel sigue ahí para corregirlo.
+        let built = match &self.songs.pending {
+            Some(PendingImport::Midi { src, title, midi, track, mode, difficulty }) => {
+                match songs::chart_from_midi(midi, Some(*track), Some(*mode), *difficulty) {
+                    Ok(chart) => {
+                        let mut entry = SongEntry::new(
+                            title.trim().to_string(),
+                            SongOrigin::ArchivoMidi,
+                            *mode,
+                            chart.bpm,
+                        );
+                        entry.difficulty = *difficulty;
+                        entry.chart = Some(chart);
+                        Ok((src.clone(), entry))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            Some(PendingImport::Audio {
+                src,
+                title,
+                mode,
+                difficulty,
+                analysis,
+                dirty,
+                ..
+            }) => {
+                if *dirty {
+                    Err("Has cambiado modo/dificultad/sensibilidad: pulsa «Volver a analizar» antes de guardar.".into())
+                } else if let Some(a) = analysis {
+                    let mut entry = SongEntry::new(
+                        title.trim().to_string(),
+                        SongOrigin::ArchivoAudio,
+                        *mode,
+                        a.bpm,
+                    );
+                    entry.difficulty = *difficulty;
+                    entry.offset_ms = a.offset_secs * 1000.0;
+                    entry.chart = Some(a.chart.clone());
+                    Ok((src.clone(), entry))
+                } else {
+                    Err("Todavía no hay chart: ajusta la sensibilidad y vuelve a analizar.".into())
+                }
+            }
+            None => return,
+        };
+        let (src, mut entry) = match built {
+            Ok(v) => v,
+            Err(e) => {
+                self.songs.error = Some(e);
+                return;
+            }
+        };
+        if entry.title.is_empty() {
+            entry.title = file_title(&src);
+        }
+        // Copia a la biblioteca: la canción no depende de la ruta original.
+        if self.demo {
+            entry.path = Some(src.display().to_string());
+        } else {
+            match songs::copy_import_to_library(&src) {
+                Ok(dest) => entry.path = Some(dest.display().to_string()),
+                Err(e) => {
+                    self.songs.error = Some(e);
+                    return;
                 }
             }
         }
-        rect
+        let title = entry.title.clone();
+        self.songs.library.add(entry);
+        self.songs.pending = None;
+        self.songs.error = None;
+        self.save_songs();
+        self.songs.notice = Some(format!(
+            "«{title}» guardada en Mis canciones (archivo copiado a tu biblioteca)."
+        ));
+    }
+
+    // ----- enlaces Spotify / YouTube -----
+
+    fn start_link_import(&mut self) {
+        if self.songs.busy.is_some() {
+            self.songs.error = Some("Espera a que termine el trabajo en curso.".into());
+            return;
+        }
+        let link = match songs::parse_link(&self.songs.link_input) {
+            Ok(l) => l,
+            Err(e) => {
+                self.songs.error = Some(e);
+                return;
+            }
+        };
+        self.songs.error = None;
+        self.songs.notice = None;
+        self.songs.busy = Some("Consultando el enlace (oEmbed oficial)…".into());
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.songs.job_rx = Some(rx);
+        std::thread::spawn(move || {
+            let result = songs::fetch_oembed(&link);
+            let _ = tx.send(SongJob::OEmbed { link, result });
+        });
+    }
+
+    fn save_link_draft(&mut self) {
+        let Some(draft) = self.songs.link_draft.take() else { return };
+        let origin = match draft.link.platform {
+            LinkPlatform::Spotify => SongOrigin::LinkSpotify,
+            LinkPlatform::YouTube => SongOrigin::LinkYouTube,
+        };
+        let mut entry = SongEntry::new(
+            if draft.title.trim().is_empty() {
+                "Canción enlazada".to_string()
+            } else {
+                draft.title.trim().to_string()
+            },
+            origin,
+            draft.mode,
+            draft.bpm,
+        );
+        entry.url = Some(draft.link.canonical_url.clone());
+        entry.platform_id = Some(draft.link.id.clone());
+        if !draft.author.trim().is_empty() {
+            entry.author = Some(draft.author.trim().to_string());
+        }
+        entry.offset_ms = draft.offset_ms;
+        if let Some(other_id) = &draft.associate {
+            if let Some(other) = self.songs.library.get(other_id) {
+                if let Some(chart) = &other.chart {
+                    entry.mode = chart.mode;
+                    entry.tempo_bpm = chart.bpm;
+                    entry.chart = Some(chart.clone());
+                }
+            }
+        }
+        let title = entry.title.clone();
+        let has_chart = entry.chart.is_some();
+        self.songs.library.add(entry);
+        self.songs.link_input.clear();
+        self.save_songs();
+        self.songs.notice = Some(if has_chart {
+            format!("«{title}» guardada con su chart. Al tocarla se abre el reproductor oficial en tu navegador.")
+        } else {
+            format!("«{title}» guardada sin chart: graba los golpes con «Grabar golpes» mientras suena.")
+        });
+    }
+
+    // ----- trabajos en segundo plano -----
+
+    fn poll_song_jobs(&mut self, ctx: &egui::Context) {
+        let mut jobs = Vec::new();
+        if let Some(rx) = &self.songs.job_rx {
+            while let Ok(job) = rx.try_recv() {
+                jobs.push(job);
+            }
+        }
+        if jobs.is_empty() {
+            if self.songs.busy.is_some() {
+                ctx.request_repaint_after(Duration::from_millis(120));
+            }
+            return;
+        }
+        for job in jobs {
+            self.songs.busy = None;
+            match job {
+                SongJob::Import(Ok(pending)) => {
+                    self.songs.pending = Some(pending);
+                    self.go(Screen::Songs);
+                }
+                SongJob::Import(Err(e)) => self.songs.error = Some(e),
+                SongJob::Analyze(result) => {
+                    if let Some(PendingImport::Audio { analysis, error, dirty, .. }) =
+                        &mut self.songs.pending
+                    {
+                        match result {
+                            Ok(a) => {
+                                *analysis = Some(a);
+                                *error = None;
+                            }
+                            Err(e) => {
+                                *analysis = None;
+                                *error = Some(e);
+                            }
+                        }
+                        *dirty = false;
+                    }
+                }
+                SongJob::OEmbed { link, result } => {
+                    let (title, author) = match result {
+                        Ok(info) => (info.title, info.author),
+                        Err(_) => {
+                            self.songs.notice = Some(
+                                "No se pudo consultar el título (¿sin conexión?): ponlo a mano y guarda igual."
+                                    .into(),
+                            );
+                            (
+                                match link.platform {
+                                    LinkPlatform::Spotify => "Canción de Spotify".into(),
+                                    LinkPlatform::YouTube => "Vídeo de YouTube".into(),
+                                },
+                                String::new(),
+                            )
+                        }
+                    };
+                    self.songs.link_draft = Some(LinkDraft {
+                        link,
+                        title,
+                        author,
+                        mode: SongMode::Pads,
+                        bpm: 120.0,
+                        offset_ms: 0.0,
+                        associate: None,
+                    });
+                }
+            }
+        }
+    }
+
+    // ----- jugar una canción -----
+
+    fn start_song(&mut self, entry_id: &str, play_mode: PlayMode, preview: bool) {
+        let Some(entry) = self.songs.library.get(entry_id).cloned() else { return };
+        let Some(chart) = entry.chart.clone().filter(|c| !c.events.is_empty()) else {
+            self.songs.error = Some(
+                "Esta canción aún no tiene chart: graba los golpes o asóciale uno al importar el enlace."
+                    .into(),
+            );
+            return;
+        };
+        self.songs.error = None;
+        let kind = match entry.origin {
+            SongOrigin::ArchivoAudio => {
+                let decoded = entry
+                    .path
+                    .as_deref()
+                    .ok_or_else(|| "La canción no tiene archivo guardado.".to_string())
+                    .and_then(|p| songs::decode_audio_file(std::path::Path::new(p)));
+                match decoded {
+                    Ok(wav) => PlaybackKind::Audio {
+                        samples: std::sync::Arc::new(wav.samples),
+                        sample_rate: wav.sample_rate,
+                        offset_secs: entry.offset_ms / 1000.0,
+                    },
+                    Err(e) => {
+                        self.songs.notice = Some(format!(
+                            "No se pudo reproducir el archivo ({e}); suena la base generada."
+                        ));
+                        PlaybackKind::Generated
+                    }
+                }
+            }
+            SongOrigin::LinkSpotify | SongOrigin::LinkYouTube => {
+                let url = entry.url.clone().unwrap_or_default();
+                if let Err(e) = open_external(&url) {
+                    self.songs.error = Some(e);
+                    return;
+                }
+                self.songs.notice = Some(
+                    "Reproductor oficial abierto en tu navegador: dale al play durante la cuenta atrás y ajusta el desfase con −100/+100 ms si hace falta."
+                        .into(),
+                );
+                // Sin pantalla de posición: la cuenta atrás manda.
+                self.suppress_position = true;
+                PlaybackKind::Link { url }
+            }
+            SongOrigin::ArchivoMidi | SongOrigin::Grabada => PlaybackKind::Generated,
+        };
+        self.song_playback = Some(SongPlayback {
+            entry_id: entry.id.clone(),
+            kind,
+            sample_playing: false,
+            last_beats: -4.0,
+            last_tempo_pct: 100.0,
+        });
+        // Lección sintética: id/título filtrados a 'static (una copia
+        // pequeña por partida, como permite el diseño de Lesson).
+        let lesson = Lesson {
+            id: Box::leak(entry.id.clone().into_boxed_str()),
+            mode: chart.mode.to_mode(),
+            title: Box::leak(entry.title.clone().into_boxed_str()),
+            desc: Box::leak(
+                format!("Mis canciones · {}", entry.origin.label()).into_boxed_str(),
+            ),
+            bpm: if chart.bpm > 0.0 { chart.bpm } else { entry.tempo_bpm },
+            difficulty: match entry.difficulty {
+                ChartDifficulty::Facil => 2,
+                ChartDifficulty::Normal => 3,
+                ChartDifficulty::Completo => 4,
+            },
+            drill: false,
+            genre: "mis canciones",
+            events: chart.to_events(),
+        };
+        let link_offset_ms = if matches!(
+            self.song_playback.as_ref().map(|p| &p.kind),
+            Some(PlaybackKind::Link { .. })
+        ) {
+            entry.offset_ms
+        } else {
+            0.0
+        };
+        self.start_lesson(lesson, preview, play_mode, 4, None);
+        if link_offset_ms != 0.0 {
+            if let Some(g) = &mut self.game {
+                g.offset_beats -= link_offset_ms / 1000.0 * g.beats_per_sec();
+            }
+        }
+    }
+
+    // ----- grabación a golpes (tap recording) -----
+
+    fn open_tap_new(&mut self) {
+        self.songs.tap = Some(TapUi {
+            target_id: None,
+            title: "Canción grabada a golpes".into(),
+            mode: SongMode::Pads,
+            bpm: 120.0,
+            offset_ms: 0.0,
+            recorder: TapRecorder::new(SongMode::Pads, 120.0),
+            started: None,
+            source: TapSource::Metronome,
+            last_click_beat: i32::MIN,
+            quantize: true,
+        });
+    }
+
+    fn open_tap_for_entry(&mut self, entry_id: &str) {
+        let Some(entry) = self.songs.library.get(entry_id).cloned() else { return };
+        let source = match entry.origin {
+            SongOrigin::ArchivoAudio => TapSource::AudioFile {
+                path: entry.path.clone().unwrap_or_default(),
+                offset_secs: entry.offset_ms / 1000.0,
+            },
+            SongOrigin::LinkSpotify | SongOrigin::LinkYouTube => TapSource::Link {
+                url: entry.url.clone().unwrap_or_default(),
+            },
+            _ => TapSource::Metronome,
+        };
+        self.songs.tap = Some(TapUi {
+            target_id: Some(entry.id.clone()),
+            title: entry.title.clone(),
+            mode: entry.mode,
+            bpm: entry.tempo_bpm.clamp(40.0, 220.0),
+            offset_ms: 0.0,
+            recorder: TapRecorder::new(entry.mode, entry.tempo_bpm),
+            started: None,
+            source,
+            last_click_beat: i32::MIN,
+            quantize: true,
+        });
+    }
+
+    fn tap_start(&mut self) {
+        let Some(tap) = &mut self.songs.tap else { return };
+        tap.recorder = TapRecorder::new(tap.mode, tap.bpm)
+            .with_offset(tap.offset_ms / 1000.0);
+        tap.last_click_beat = i32::MIN;
+        let source = tap.source.clone();
+        tap.started = Some(Instant::now());
+        match source {
+            TapSource::AudioFile { path, offset_secs } => {
+                match songs::decode_audio_file(std::path::Path::new(&path)) {
+                    Ok(wav) => {
+                        self.audio.play_sample(
+                            std::sync::Arc::new(wav.samples),
+                            wav.sample_rate,
+                            offset_secs,
+                            0.0,
+                            1.0,
+                        );
+                    }
+                    Err(e) => {
+                        self.songs.error = Some(format!(
+                            "No se pudo reproducir el archivo para grabar ({e}); suena el metrónomo."
+                        ));
+                        if let Some(tap) = &mut self.songs.tap {
+                            tap.source = TapSource::Metronome;
+                        }
+                    }
+                }
+            }
+            TapSource::Link { url } => {
+                if let Err(e) = open_external(&url) {
+                    self.songs.error = Some(e);
+                } else {
+                    self.songs.notice = Some(
+                        "Reproductor oficial abierto en tu navegador: dale al play y toca los golpes encima; ajusta el desfase si van corridos."
+                            .into(),
+                    );
+                }
+            }
+            TapSource::Metronome => {}
+        }
+    }
+
+    fn tap_stop(&mut self) {
+        if let Some(tap) = &mut self.songs.tap {
+            tap.started = None;
+        }
+        self.audio.stop_sample();
+    }
+
+    /// Golpe durante la grabación (MIDI, teclado o ratón). Suena siempre;
+    /// se graba solo si la grabación está en marcha y el modo coincide.
+    fn tap_hit(&mut self, mode: Mode, target: u8, velocity: u8, at: Instant) {
+        match mode {
+            Mode::Keys => self.audio.piano(target, velocity),
+            Mode::Pads => self.audio.drum(target, velocity),
+        }
+        if let Some(tap) = &mut self.songs.tap {
+            if tap.mode.to_mode() != mode {
+                return;
+            }
+            if let Some(started) = tap.started {
+                let secs = at.duration_since(started).as_secs_f32();
+                tap.recorder.offset_secs = tap.offset_ms / 1000.0;
+                tap.recorder.bpm = tap.bpm;
+                tap.recorder.tap_at_secs(secs, target, velocity);
+            }
+        }
+    }
+
+    fn tap_tick(&mut self, ctx: &egui::Context) {
+        let mut click: Option<bool> = None;
+        if let Some(tap) = &mut self.songs.tap {
+            if let Some(started) = tap.started {
+                ctx.request_repaint();
+                if matches!(tap.source, TapSource::Metronome) {
+                    let beats = started.elapsed().as_secs_f32() * tap.bpm / 60.0;
+                    let beat = beats.floor() as i32;
+                    if beat != tap.last_click_beat {
+                        tap.last_click_beat = beat;
+                        click = Some(beat.rem_euclid(4) == 0);
+                    }
+                }
+            }
+        }
+        if let Some(accent_click) = click {
+            self.audio.click(accent_click);
+        }
+    }
+
+    /// Teclado para grabar golpes (solo en Mis canciones, sin campo de
+    /// texto enfocado para no robar teclas al escribir).
+    fn tap_keyboard(&mut self, ctx: &egui::Context) {
+        if self.screen != Screen::Songs {
+            return;
+        }
+        let Some(tap) = &self.songs.tap else { return };
+        if tap.started.is_none() || ctx.memory(|m| m.focused().is_some()) {
+            return;
+        }
+        let mode = tap.mode.to_mode();
+        let mut hits: Vec<u8> = Vec::new();
+        ctx.input(|i| match mode {
+            Mode::Keys => {
+                for (key, semis, _) in KEY_ROW {
+                    if i.key_pressed(key) {
+                        hits.push((self.octave_base as i32 + semis) as u8);
+                    }
+                }
+            }
+            Mode::Pads => {
+                for (pad, (key, _)) in PAD_KEYS.iter().enumerate() {
+                    if i.key_pressed(*key) {
+                        let logical = if self.profile.settings.pad_flip {
+                            (pad / 4 * 4 + (3 - pad % 4)) as u8
+                        } else {
+                            pad as u8
+                        };
+                        hits.push(logical);
+                    }
+                }
+            }
+        });
+        for target in hits {
+            self.tap_hit(mode, target, 105, Instant::now());
+        }
+    }
+
+    fn save_tap(&mut self) {
+        self.tap_stop();
+        let Some(tap) = self.songs.tap.take() else { return };
+        let chart = tap
+            .recorder
+            .to_chart(if tap.quantize { Some(0.25) } else { None });
+        if chart.events.is_empty() {
+            self.songs.error =
+                Some("No grabaste ningún golpe: pulsa Empezar y toca encima de la música.".into());
+            self.songs.tap = Some(tap);
+            return;
+        }
+        let notes = chart.events.len();
+        match &tap.target_id {
+            Some(id) => {
+                if let Some(entry) = self.songs.library.get_mut(id) {
+                    entry.mode = chart.mode;
+                    entry.tempo_bpm = chart.bpm;
+                    entry.chart = Some(chart);
+                }
+                self.save_songs();
+                self.songs.notice =
+                    Some(format!("Chart guardado ({notes} golpes) en «{}».", tap.title));
+            }
+            None => {
+                let mut entry = SongEntry::new(
+                    if tap.title.trim().is_empty() {
+                        "Canción grabada a golpes".to_string()
+                    } else {
+                        tap.title.trim().to_string()
+                    },
+                    SongOrigin::Grabada,
+                    chart.mode,
+                    chart.bpm,
+                );
+                entry.chart = Some(chart);
+                self.songs.library.add(entry);
+                self.save_songs();
+                self.songs.notice =
+                    Some(format!("«{}» guardada con {notes} golpes.", tap.title));
+            }
+        }
+    }
+
+    // ----- pantalla -----
+
+    fn songs_screen(&mut self, ui: &mut egui::Ui) {
+        self.page(ui, "songs-scroll", 1180.0, |app, ui, w| {
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(
+                    "Tus canciones, jugables: importa un MIDI o un archivo de audio (MP3, WAV, OGG, FLAC), \
+                     pega un enlace de Spotify o YouTube, o graba los golpes tú. Todo gratis y en tu equipo: \
+                     de Spotify/YouTube nunca se descarga audio, suena su reproductor oficial.",
+                )
+                .size(14.5)
+                .color(MUTED),
+            );
+            ui.add_space(14.0);
+
+            if let Some(err) = app.songs.error.clone() {
+                egui::Frame::none()
+                    .fill(alpha(RED, 24))
+                    .stroke(Stroke::new(1.0_f32, alpha(RED, 120)))
+                    .rounding(12.0)
+                    .inner_margin(12.0)
+                    .show(ui, |ui| {
+                        ui.set_width(w - 24.0);
+                        ui.label(egui::RichText::new(err).size(14.0).color(RED));
+                    });
+                ui.add_space(12.0);
+            }
+            if let Some(notice) = app.songs.notice.clone() {
+                egui::Frame::none()
+                    .fill(alpha(accent(), 20))
+                    .stroke(Stroke::new(1.0_f32, alpha(accent(), 100)))
+                    .rounding(12.0)
+                    .inner_margin(12.0)
+                    .show(ui, |ui| {
+                        ui.set_width(w - 24.0);
+                        ui.label(egui::RichText::new(notice).size(14.0).color(TEXT));
+                    });
+                ui.add_space(12.0);
+            }
+            if let Some(busy) = app.songs.busy.clone() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(egui::RichText::new(busy).size(14.0).color(accent()));
+                });
+                ui.add_space(12.0);
+            }
+
+            // Importar archivo + enlace, lado a lado si caben.
+            let two = w >= 860.0;
+            let col_w = if two { (w - 16.0) / 2.0 } else { w };
+            let import_card = |app: &mut Self, ui: &mut egui::Ui| {
+                card_frame().show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(col_w - 36.0);
+                        section_title(
+                            ui,
+                            "Importar archivo",
+                            Some("MIDI (.mid) o audio MP3, WAV, OGG, FLAC. Se copia a tu biblioteca."),
+                        );
+                        // Zona de arrastre (el soltar se captura en la ventana).
+                        let (rect, _) = ui.allocate_exact_size(
+                            Vec2::new(col_w - 36.0, 64.0),
+                            Sense::hover(),
+                        );
+                        let painter = ui.painter_at(rect);
+                        painter.rect_filled(rect, 12.0, alpha(accent(), 16));
+                        painter.rect_stroke(
+                            rect,
+                            12.0,
+                            Stroke::new(1.4_f32, alpha(accent(), 130)),
+                        );
+                        painter.text(
+                            rect.center(),
+                            Align2::CENTER_CENTER,
+                            "Arrastra aquí tu archivo desde el explorador",
+                            FontId::proportional(14.5),
+                            TEXT,
+                        );
+                        ui.add_space(10.0);
+                        ui.label(
+                            egui::RichText::new("O pega la ruta del archivo:")
+                                .size(13.0)
+                                .color(MUTED),
+                        );
+                        ui.add_space(4.0);
+                        let resp = ui.add(
+                            egui::TextEdit::singleline(&mut app.songs.import_path)
+                                .hint_text("/ruta/a/tu/cancion.mp3")
+                                .desired_width(col_w - 36.0)
+                                .font(FontId::proportional(14.0)),
+                        );
+                        ui.add_space(8.0);
+                        let go = primary_button(ui, "Importar", accent(), 150.0).clicked()
+                            || (resp.lost_focus()
+                                && ui.ctx().input(|i| i.key_pressed(Key::Enter)));
+                        if go && !app.songs.import_path.trim().is_empty() {
+                            let path =
+                                std::path::PathBuf::from(app.songs.import_path.trim());
+                            app.start_import_path(path);
+                        }
+                        ui.add_space(8.0);
+                        ui.label(
+                            egui::RichText::new(
+                                "El chart de audio se genera automático y es aproximado; el de MIDI sale de las notas del archivo.",
+                            )
+                            .size(12.5)
+                            .color(MUTED),
+                        );
+                    });
+                });
+            };
+            let link_card = |app: &mut Self, ui: &mut egui::Ui| {
+                card_frame().show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(col_w - 36.0);
+                        section_title(
+                            ui,
+                            "Enlace de Spotify o YouTube",
+                            Some("Sin descargar nada: suena el reproductor oficial."),
+                        );
+                        let resp = ui.add(
+                            egui::TextEdit::singleline(&mut app.songs.link_input)
+                                .hint_text("https://open.spotify.com/track/… o youtube.com/watch?v=…")
+                                .desired_width(col_w - 36.0)
+                                .font(FontId::proportional(14.0)),
+                        );
+                        ui.add_space(8.0);
+                        let go = primary_button(ui, "Añadir enlace", PURPLE, 170.0)
+                            .clicked()
+                            || (resp.lost_focus()
+                                && ui.ctx().input(|i| i.key_pressed(Key::Enter)));
+                        if go && !app.songs.link_input.trim().is_empty() {
+                            app.start_link_import();
+                        }
+                        ui.add_space(8.0);
+                        ui.label(
+                            egui::RichText::new(
+                                "En la app, el reproductor oficial se abre en tu navegador y el chart va encima en Ritmia; en la web va incrustado en la página. El título y el autor salen del oEmbed oficial.",
+                            )
+                            .size(12.5)
+                            .color(MUTED),
+                        );
+                        ui.add_space(12.0);
+                        if ghost_button(ui, "Grabar a golpes con metrónomo", 280.0)
+                            .clicked()
+                        {
+                            app.open_tap_new();
+                        }
+                    });
+                });
+            };
+            if two {
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(col_w);
+                        import_card(app, ui);
+                    });
+                    ui.add_space(16.0);
+                    ui.vertical(|ui| {
+                        ui.set_width(col_w);
+                        link_card(app, ui);
+                    });
+                });
+            } else {
+                import_card(app, ui);
+                ui.add_space(14.0);
+                link_card(app, ui);
+            }
+            ui.add_space(16.0);
+
+            app.pending_import_panel(ui, w);
+            app.link_draft_panel(ui, w);
+            app.tap_panel(ui, w);
+            app.song_library_panel(ui, w);
+            ui.add_space(22.0);
+        });
+    }
+
+    fn pending_import_panel(&mut self, ui: &mut egui::Ui, w: f32) {
+        if self.songs.pending.is_none() {
+            return;
+        }
+        let mut action: Option<&str> = None;
+        card_frame().show(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.set_width(w - 36.0);
+                match &mut self.songs.pending {
+                    Some(PendingImport::Midi {
+                        title,
+                        midi,
+                        track,
+                        mode,
+                        difficulty,
+                        ..
+                    }) => {
+                        section_title(
+                            ui,
+                            "Importar MIDI: elige pista y modo",
+                            Some(&format!(
+                                "Tempo del archivo: {:.0} BPM · {} pista(s)",
+                                midi.bpm,
+                                midi.tracks.len()
+                            )),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Título").size(13.5).color(MUTED));
+                            ui.add(
+                                egui::TextEdit::singleline(title)
+                                    .desired_width(320.0)
+                                    .font(FontId::proportional(15.0)),
+                            );
+                        });
+                        ui.add_space(10.0);
+                        let summaries: Vec<(usize, String, usize, bool, SongMode)> = midi
+                            .tracks
+                            .iter()
+                            .map(|t| {
+                                (
+                                    t.index,
+                                    if t.name.is_empty() {
+                                        format!("Pista {}", t.index + 1)
+                                    } else {
+                                        t.name.clone()
+                                    },
+                                    t.notes.len(),
+                                    t.is_percussion,
+                                    t.suggested_mode(),
+                                )
+                            })
+                            .collect();
+                        for (index, name, notes, perc, suggested) in summaries {
+                            let active = *track == index;
+                            egui::Frame::none()
+                                .fill(if active { alpha(accent(), 26) } else { PANEL2 })
+                                .stroke(Stroke::new(
+                                    1.0_f32,
+                                    if active { accent() } else { LINE },
+                                ))
+                                .rounding(10.0)
+                                .inner_margin(10.0)
+                                .show(ui, |ui| {
+                                    ui.set_width(w - 56.0);
+                                    ui.horizontal_wrapped(|ui| {
+                                        if chip(
+                                            ui,
+                                            &truncate(&name, 34),
+                                            active,
+                                            accent(),
+                                        )
+                                        .clicked()
+                                            && notes > 0
+                                        {
+                                            *track = index;
+                                            *mode = suggested;
+                                        }
+                                        tag(
+                                            ui,
+                                            if perc { "Percusión" } else { "Melodía" },
+                                            if perc { ORANGE } else { TEAL },
+                                        );
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "{notes} notas · modo sugerido: {}",
+                                                suggested.label()
+                                            ))
+                                            .size(13.0)
+                                            .color(MUTED),
+                                        );
+                                    });
+                                });
+                            ui.add_space(6.0);
+                        }
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(egui::RichText::new("Modo").size(13.5).strong().color(MUTED));
+                            for m in [SongMode::Keys, SongMode::Pads] {
+                                if chip(ui, m.label(), *mode == m, accent()).clicked() {
+                                    *mode = m;
+                                }
+                            }
+                            ui.add_space(12.0);
+                            ui.label(
+                                egui::RichText::new("Dificultad").size(13.5).strong().color(MUTED),
+                            );
+                            for d in [
+                                ChartDifficulty::Facil,
+                                ChartDifficulty::Normal,
+                                ChartDifficulty::Completo,
+                            ] {
+                                if chip(ui, d.label(), *difficulty == d, ORANGE).clicked() {
+                                    *difficulty = d;
+                                }
+                            }
+                        });
+                    }
+                    Some(PendingImport::Audio {
+                        title,
+                        wav,
+                        mode,
+                        difficulty,
+                        sensitivity,
+                        analysis,
+                        error,
+                        dirty,
+                        ..
+                    }) => {
+                        section_title(
+                            ui,
+                            "Importar audio: chart automático",
+                            Some(&format!(
+                                "Duración {:.0} s · {} Hz. El chart es aproximado: se detectan golpes y tempo en tu equipo, sin servicios externos.",
+                                wav.duration_secs(),
+                                wav.sample_rate
+                            )),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Título").size(13.5).color(MUTED));
+                            ui.add(
+                                egui::TextEdit::singleline(title)
+                                    .desired_width(320.0)
+                                    .font(FontId::proportional(15.0)),
+                            );
+                        });
+                        ui.add_space(10.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(egui::RichText::new("Modo").size(13.5).strong().color(MUTED));
+                            for m in [SongMode::Keys, SongMode::Pads] {
+                                if chip(ui, m.label(), *mode == m, accent()).clicked()
+                                    && *mode != m
+                                {
+                                    *mode = m;
+                                    *dirty = true;
+                                }
+                            }
+                            ui.add_space(12.0);
+                            ui.label(
+                                egui::RichText::new("Dificultad").size(13.5).strong().color(MUTED),
+                            );
+                            for d in [
+                                ChartDifficulty::Facil,
+                                ChartDifficulty::Normal,
+                                ChartDifficulty::Completo,
+                            ] {
+                                if chip(ui, d.label(), *difficulty == d, ORANGE).clicked()
+                                    && *difficulty != d
+                                {
+                                    *difficulty = d;
+                                    *dirty = true;
+                                }
+                            }
+                        });
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new("Sensibilidad").size(13.5).color(MUTED),
+                            );
+                            if ui
+                                .add(
+                                    egui::Slider::new(sensitivity, 0.0..=1.0)
+                                        .show_value(false),
+                                )
+                                .on_hover_text("Más sensibilidad = más golpes detectados")
+                                .changed()
+                            {
+                                *dirty = true;
+                            }
+                            ui.label(
+                                egui::RichText::new(format!("{:.0}%", *sensitivity * 100.0))
+                                    .size(13.0)
+                                    .color(MUTED),
+                            );
+                            if *dirty
+                                && small_button(ui, "Volver a analizar", true).clicked()
+                            {
+                                action = Some("reanalyze");
+                            }
+                        });
+                        ui.add_space(8.0);
+                        if let Some(a) = analysis {
+                            ui.horizontal_wrapped(|ui| {
+                                tag(ui, &format!("{:.0} BPM detectados", a.bpm), accent());
+                                tag(
+                                    ui,
+                                    &format!("{} golpes en el chart", a.chart.events.len()),
+                                    ORANGE,
+                                );
+                                tag(
+                                    ui,
+                                    &format!("Primer pulso a {:.2} s", a.offset_secs),
+                                    PURPLE,
+                                );
+                                if a.tempo_confidence < 0.25 {
+                                    tag(ui, "Tempo poco seguro: puede ir corrido", RED);
+                                }
+                            });
+                        }
+                        if let Some(e) = error {
+                            ui.label(egui::RichText::new(e.clone()).size(13.5).color(RED));
+                        }
+                    }
+                    None => {}
+                }
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    if primary_button(ui, "Guardar en Mis canciones", GREEN, 260.0)
+                        .clicked()
+                    {
+                        action = Some("save");
+                    }
+                    if ghost_button(ui, "Cancelar", 130.0).clicked() {
+                        action = Some("cancel");
+                    }
+                });
+            });
+        });
+        ui.add_space(16.0);
+        match action {
+            Some("save") => self.save_pending_import(),
+            Some("cancel") => self.songs.pending = None,
+            Some("reanalyze") => self.reanalyze_pending_audio(),
+            _ => {}
+        }
+    }
+
+    fn link_draft_panel(&mut self, ui: &mut egui::Ui, w: f32) {
+        if self.songs.link_draft.is_none() {
+            return;
+        }
+        let with_chart: Vec<(String, String)> = self
+            .songs
+            .library
+            .entries
+            .iter()
+            .filter(|e| e.chart.as_ref().map(|c| !c.events.is_empty()).unwrap_or(false))
+            .map(|e| (e.id.clone(), e.title.clone()))
+            .collect();
+        let mut action: Option<&str> = None;
+        card_frame().show(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.set_width(w - 36.0);
+                let Some(draft) = &mut self.songs.link_draft else { return };
+                section_title(
+                    ui,
+                    match draft.link.platform {
+                        LinkPlatform::Spotify => "Enlace de Spotify",
+                        LinkPlatform::YouTube => "Enlace de YouTube",
+                    },
+                    Some(
+                        "Se guarda el enlace oficial, nunca el audio. Al tocarlo se abre el reproductor oficial en tu navegador (en la web va incrustado).",
+                    ),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new("Título").size(13.5).color(MUTED));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut draft.title)
+                            .desired_width(300.0)
+                            .font(FontId::proportional(15.0)),
+                    );
+                    ui.label(egui::RichText::new("Autor").size(13.5).color(MUTED));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut draft.author)
+                            .desired_width(220.0)
+                            .font(FontId::proportional(15.0)),
+                    );
+                });
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new("Modo").size(13.5).strong().color(MUTED));
+                    for m in [SongMode::Keys, SongMode::Pads] {
+                        if chip(ui, m.label(), draft.mode == m, accent()).clicked() {
+                            draft.mode = m;
+                        }
+                    }
+                    ui.add_space(12.0);
+                    ui.label(egui::RichText::new("Tempo").size(13.5).color(MUTED));
+                    ui.add(
+                        egui::Slider::new(&mut draft.bpm, 50.0..=200.0)
+                            .suffix(" BPM")
+                            .show_value(true),
+                    );
+                });
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        egui::RichText::new("Desfase inicial").size(13.5).color(MUTED),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut draft.offset_ms, -2000.0..=2000.0)
+                            .suffix(" ms")
+                            .show_value(true),
+                    );
+                    ui.label(
+                        egui::RichText::new(
+                            "Positivo si la música entra tarde respecto al chart; se puede ajustar jugando.",
+                        )
+                        .size(12.5)
+                        .color(MUTED),
+                    );
+                });
+                ui.add_space(10.0);
+                ui.label(
+                    egui::RichText::new(
+                        "Chart: sin chart (lo grabas a golpes después) o copiar el de una canción ya importada:",
+                    )
+                    .size(13.5)
+                    .color(MUTED),
+                );
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    if chip(ui, "Sin chart", draft.associate.is_none(), PURPLE).clicked() {
+                        draft.associate = None;
+                    }
+                    for (id, title) in &with_chart {
+                        if chip(
+                            ui,
+                            &truncate(title, 26),
+                            draft.associate.as_deref() == Some(id.as_str()),
+                            accent(),
+                        )
+                        .clicked()
+                        {
+                            draft.associate = Some(id.clone());
+                        }
+                    }
+                });
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    if primary_button(ui, "Guardar enlace", GREEN, 200.0).clicked() {
+                        action = Some("save");
+                    }
+                    if ghost_button(ui, "Cancelar", 130.0).clicked() {
+                        action = Some("cancel");
+                    }
+                });
+            });
+        });
+        ui.add_space(16.0);
+        match action {
+            Some("save") => self.save_link_draft(),
+            Some("cancel") => self.songs.link_draft = None,
+            _ => {}
+        }
+    }
+
+    fn tap_panel(&mut self, ui: &mut egui::Ui, w: f32) {
+        if self.songs.tap.is_none() {
+            return;
+        }
+        let mut action: Option<String> = None;
+        let mut hit: Option<(Mode, u8)> = None;
+        card_frame().show(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.set_width(w - 36.0);
+                let Some(tap) = &mut self.songs.tap else { return };
+                let recording = tap.started.is_some();
+                section_title(
+                    ui,
+                    if tap.target_id.is_some() {
+                        "Grabar golpes para esta canción"
+                    } else {
+                        "Grabar a golpes con metrónomo"
+                    },
+                    Some(match &tap.source {
+                        TapSource::Metronome => {
+                            "Suena el metrónomo: toca tu patrón con MIDI, teclado o ratón y se convierte en chart."
+                        }
+                        TapSource::AudioFile { .. } => {
+                            "Suena tu archivo: toca los golpes encima con MIDI, teclado o ratón."
+                        }
+                        TapSource::Link { .. } => {
+                            "Se abre el reproductor oficial en tu navegador: dale al play y toca los golpes encima."
+                        }
+                    }),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new("Título").size(13.5).color(MUTED));
+                    ui.add_enabled(
+                        tap.target_id.is_none(),
+                        egui::TextEdit::singleline(&mut tap.title)
+                            .desired_width(280.0)
+                            .font(FontId::proportional(15.0)),
+                    );
+                    ui.label(egui::RichText::new("Modo").size(13.5).strong().color(MUTED));
+                    for m in [SongMode::Keys, SongMode::Pads] {
+                        if chip(ui, m.label(), tap.mode == m, accent()).clicked()
+                            && !recording
+                            && tap.mode != m
+                        {
+                            tap.mode = m;
+                            tap.recorder = TapRecorder::new(m, tap.bpm);
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new("Tempo").size(13.5).color(MUTED));
+                    ui.add(
+                        egui::Slider::new(&mut tap.bpm, 50.0..=200.0)
+                            .suffix(" BPM")
+                            .show_value(true),
+                    );
+                    ui.label(egui::RichText::new("Desfase").size(13.5).color(MUTED));
+                    ui.add(
+                        egui::Slider::new(&mut tap.offset_ms, -1000.0..=1000.0)
+                            .suffix(" ms")
+                            .show_value(true),
+                    );
+                    ui.checkbox(&mut tap.quantize, "Ajustar a semicorchea");
+                });
+                ui.add_space(12.0);
+                ui.horizontal_wrapped(|ui| {
+                    if recording {
+                        if primary_button(ui, "Parar", RED, 140.0).clicked() {
+                            action = Some("stop".into());
+                        }
+                    } else if primary_button(ui, "Empezar a grabar", GREEN, 210.0)
+                        .clicked()
+                    {
+                        action = Some("start".into());
+                    }
+                    if small_button(ui, "Deshacer golpe", false).clicked() {
+                        action = Some("undo".into());
+                    }
+                    let elapsed = tap
+                        .started
+                        .map(|s| s.elapsed().as_secs_f32())
+                        .unwrap_or(0.0);
+                    tag(
+                        ui,
+                        &format!(
+                            "{} golpe{} grabado{}",
+                            tap.recorder.len(),
+                            if tap.recorder.len() == 1 { "" } else { "s" },
+                            if tap.recorder.len() == 1 { "" } else { "s" }
+                        ),
+                        if recording { RED } else { accent() },
+                    );
+                    if recording {
+                        ui.label(
+                            egui::RichText::new(format!("Grabando… {elapsed:.1} s"))
+                                .size(14.0)
+                                .strong()
+                                .color(RED),
+                        );
+                    }
+                });
+                ui.add_space(12.0);
+                // Ratón: pads o teclas clicables para grabar sin instrumento.
+                match tap.mode {
+                    SongMode::Pads => {
+                        for row in 0..4u8 {
+                            ui.horizontal(|ui| {
+                                for col in 0..4u8 {
+                                    let pad = row * 4 + col;
+                                    let label = format!(
+                                        "{} {}",
+                                        lessons::pad_sound_name(pad),
+                                        pad + 1
+                                    );
+                                    if small_button(ui, &label, false).clicked() {
+                                        hit = Some((Mode::Pads, pad));
+                                    }
+                                }
+                            });
+                            ui.add_space(4.0);
+                        }
+                        ui.label(
+                            egui::RichText::new(
+                                "Teclado: 1234 / QWER / ASDF / ZXCV · MIDI: tus pads asignados.",
+                            )
+                            .size(12.5)
+                            .color(MUTED),
+                        );
+                    }
+                    SongMode::Keys => {
+                        ui.horizontal_wrapped(|ui| {
+                            for (_, semis, key_label) in KEY_ROW {
+                                let note = (self.octave_base as i32 + semis) as u8;
+                                let label =
+                                    format!("{} ({})", lessons::note_name(note), key_label);
+                                if small_button(ui, &label, false).clicked() {
+                                    hit = Some((Mode::Keys, note));
+                                }
+                            }
+                        });
+                        ui.label(
+                            egui::RichText::new("Teclado: fila A–K · MIDI: tu piano.")
+                                .size(12.5)
+                                .color(MUTED),
+                        );
+                    }
+                }
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if primary_button(ui, "Guardar chart", accent(), 190.0).clicked() {
+                        action = Some("save".into());
+                    }
+                    if ghost_button(ui, "Cancelar", 130.0).clicked() {
+                        action = Some("cancel".into());
+                    }
+                });
+            });
+        });
+        ui.add_space(16.0);
+        if let Some((mode, target)) = hit {
+            self.tap_hit(mode, target, 112, Instant::now());
+            if let Some(id) = ui.ctx().memory(|m| m.focused()) {
+                ui.ctx().memory_mut(|m| m.surrender_focus(id));
+            }
+        }
+        match action.as_deref() {
+            Some("start") => {
+                if let Some(id) = ui.ctx().memory(|m| m.focused()) {
+                    ui.ctx().memory_mut(|m| m.surrender_focus(id));
+                }
+                self.tap_start()
+            }
+            Some("stop") => self.tap_stop(),
+            Some("undo") => {
+                if let Some(tap) = &mut self.songs.tap {
+                    tap.recorder.undo();
+                }
+            }
+            Some("save") => self.save_tap(),
+            Some("cancel") => {
+                self.tap_stop();
+                self.songs.tap = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn song_library_panel(&mut self, ui: &mut egui::Ui, w: f32) {
+        let entries = self.songs.library.entries.clone();
+        section_title(
+            ui,
+            "Tu biblioteca",
+            Some(&format!(
+                "{} canción{} guardada{} en tu equipo",
+                entries.len(),
+                if entries.len() == 1 { "" } else { "es" },
+                if entries.len() == 1 { "" } else { "s" }
+            )),
+        );
+        if entries.is_empty() {
+            card_frame().show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.set_width(w - 36.0);
+                    ui.add_space(18.0);
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
+                    draw_icon(&ui.painter_at(rect), rect, "disc", accent());
+                    ui.add_space(10.0);
+                    ui.label(
+                        egui::RichText::new("Todavía no hay canciones")
+                            .size(19.0)
+                            .strong()
+                            .color(TEXT),
+                    );
+                    ui.label(
+                        egui::RichText::new(
+                            "Arrastra un MIDI o un MP3 a la ventana, pega un enlace de Spotify/YouTube o graba un patrón a golpes.",
+                        )
+                        .size(14.0)
+                        .color(MUTED),
+                    );
+                    ui.add_space(18.0);
+                });
+            });
+            return;
+        }
+        enum Act {
+            Play(String, PlayMode),
+            Preview(String),
+            Tap(String),
+            OpenLink(String),
+            RenameStart(String, String),
+            RenameSave,
+            RenameCancel,
+            DeleteAsk(String),
+            DeleteConfirm(String),
+            DeleteCancel,
+            SetOffset(String, f32),
+        }
+        let mut action: Option<Act> = None;
+        for entry in &entries {
+            let notes = entry.chart.as_ref().map(|c| c.events.len()).unwrap_or(0);
+            let color = match entry.origin {
+                SongOrigin::ArchivoAudio => PURPLE,
+                SongOrigin::ArchivoMidi => TEAL,
+                SongOrigin::LinkSpotify => GREEN,
+                SongOrigin::LinkYouTube => RED,
+                SongOrigin::Grabada => ORANGE,
+            };
+            card_frame().show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(w - 36.0);
+                    if self.songs.rename_id.as_deref() == Some(entry.id.as_str()) {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.songs.rename_text)
+                                    .desired_width(340.0)
+                                    .font(FontId::proportional(16.0)),
+                            );
+                            if small_button(ui, "Guardar nombre", true).clicked() {
+                                action = Some(Act::RenameSave);
+                            }
+                            if small_button(ui, "Cancelar", false).clicked() {
+                                action = Some(Act::RenameCancel);
+                            }
+                        });
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
+                            draw_icon(&ui.painter_at(rect), rect, "disc", color);
+                            ui.label(
+                                egui::RichText::new(truncate(&entry.title, 52))
+                                    .size(19.0)
+                                    .strong()
+                                    .color(TEXT),
+                            );
+                            if let Some(author) = &entry.author {
+                                ui.label(
+                                    egui::RichText::new(format!("· {author}"))
+                                        .size(14.0)
+                                        .color(MUTED),
+                                );
+                            }
+                        });
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal_wrapped(|ui| {
+                        tag(ui, entry.origin.label(), color);
+                        tag(ui, entry.mode.label(), accent());
+                        tag(ui, &format!("{:.0} BPM", entry.tempo_bpm), MUTED);
+                        if notes > 0 {
+                            tag(ui, &format!("{notes} notas"), ORANGE);
+                            if let Some(chart) = &entry.chart {
+                                let secs = chart.duration_secs();
+                                tag(
+                                    ui,
+                                    &format!(
+                                        "{}:{:02}",
+                                        (secs / 60.0) as u32,
+                                        (secs % 60.0) as u32
+                                    ),
+                                    MUTED,
+                                );
+                            }
+                        } else {
+                            tag(ui, "Sin chart todavía", RED);
+                        }
+                        tag(ui, entry.difficulty.label(), PURPLE);
+                    });
+                    if matches!(
+                        entry.origin,
+                        SongOrigin::LinkSpotify | SongOrigin::LinkYouTube
+                    ) {
+                        ui.add_space(8.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                egui::RichText::new("Desfase").size(13.0).color(MUTED),
+                            );
+                            let mut offset = entry.offset_ms;
+                            if ui
+                                .add(
+                                    egui::Slider::new(&mut offset, -2000.0..=2000.0)
+                                        .suffix(" ms")
+                                        .show_value(true),
+                                )
+                                .changed()
+                            {
+                                action = Some(Act::SetOffset(entry.id.clone(), offset));
+                            }
+                            ui.label(
+                                egui::RichText::new(
+                                    "En la app suena en tu navegador; en la web, incrustado.",
+                                )
+                                .size(12.5)
+                                .color(MUTED),
+                            );
+                        });
+                    }
+                    ui.add_space(12.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if notes > 0 {
+                            if primary_button(ui, "Tocar", accent(), 120.0).clicked() {
+                                action = Some(Act::Play(entry.id.clone(), PlayMode::Tocar));
+                            }
+                            if ghost_button(ui, "Práctica", 120.0).clicked() {
+                                action =
+                                    Some(Act::Play(entry.id.clone(), PlayMode::Practica));
+                            }
+                            if ghost_button(ui, "Vista previa", 140.0).clicked() {
+                                action = Some(Act::Preview(entry.id.clone()));
+                            }
+                        }
+                        if ghost_button(
+                            ui,
+                            if notes > 0 { "Regrabar golpes" } else { "Grabar golpes" },
+                            160.0,
+                        )
+                        .clicked()
+                        {
+                            action = Some(Act::Tap(entry.id.clone()));
+                        }
+                        if matches!(
+                            entry.origin,
+                            SongOrigin::LinkSpotify | SongOrigin::LinkYouTube
+                        ) && ghost_button(ui, "Abrir enlace", 140.0).clicked()
+                        {
+                            action = Some(Act::OpenLink(entry.id.clone()));
+                        }
+                        if small_button(ui, "Renombrar", false).clicked() {
+                            action = Some(Act::RenameStart(
+                                entry.id.clone(),
+                                entry.title.clone(),
+                            ));
+                        }
+                        if self.songs.delete_id.as_deref() == Some(entry.id.as_str()) {
+                            if small_button(ui, "Sí, borrar", true).clicked() {
+                                action = Some(Act::DeleteConfirm(entry.id.clone()));
+                            }
+                            if small_button(ui, "No", false).clicked() {
+                                action = Some(Act::DeleteCancel);
+                            }
+                        } else if small_button(ui, "Borrar", false).clicked() {
+                            action = Some(Act::DeleteAsk(entry.id.clone()));
+                        }
+                    });
+                });
+            });
+            ui.add_space(12.0);
+        }
+        match action {
+            Some(Act::Play(id, mode)) => self.start_song(&id, mode, false),
+            Some(Act::Preview(id)) => self.start_song(&id, PlayMode::Tocar, true),
+            Some(Act::Tap(id)) => self.open_tap_for_entry(&id),
+            Some(Act::OpenLink(id)) => {
+                if let Some(url) = self
+                    .songs
+                    .library
+                    .get(&id)
+                    .and_then(|e| e.url.clone())
+                {
+                    if let Err(e) = open_external(&url) {
+                        self.songs.error = Some(e);
+                    }
+                }
+            }
+            Some(Act::RenameStart(id, title)) => {
+                self.songs.rename_id = Some(id);
+                self.songs.rename_text = title;
+            }
+            Some(Act::RenameSave) => {
+                if let Some(id) = self.songs.rename_id.take() {
+                    let title = self.songs.rename_text.trim().to_string();
+                    if !title.is_empty() {
+                        self.songs.library.rename(&id, title);
+                        self.save_songs();
+                    }
+                }
+            }
+            Some(Act::RenameCancel) => self.songs.rename_id = None,
+            Some(Act::DeleteAsk(id)) => self.songs.delete_id = Some(id),
+            Some(Act::DeleteCancel) => self.songs.delete_id = None,
+            Some(Act::DeleteConfirm(id)) => {
+                self.songs.delete_id = None;
+                // Borra también la copia importada, solo si vive dentro
+                // de la carpeta de la biblioteca (nunca rutas ajenas).
+                if !self.demo {
+                    if let Some(path) = self
+                        .songs
+                        .library
+                        .get(&id)
+                        .and_then(|e| e.path.clone())
+                    {
+                        let p = std::path::Path::new(&path);
+                        if p.starts_with(songs::songs_files_dir()) {
+                            let _ = std::fs::remove_file(p);
+                        }
+                    }
+                }
+                self.songs.library.remove(&id);
+                self.save_songs();
+                self.songs.notice = Some("Canción borrada de tu biblioteca.".into());
+            }
+            Some(Act::SetOffset(id, offset)) => {
+                if let Some(entry) = self.songs.library.get_mut(&id) {
+                    entry.offset_ms = offset;
+                }
+                self.save_songs();
+            }
+            None => {}
+        }
     }
 }
 
@@ -6470,6 +12006,52 @@ impl eframe::App for RitmiaApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_midi();
         self.poll_update(ctx);
+        self.poll_song_jobs(ctx);
+        self.calib_tick(ctx);
+        self.listen_tick(ctx);
+        self.tap_tick(ctx);
+        self.tap_keyboard(ctx);
+        // Arrastrar y soltar un archivo en cualquier pantalla lo importa
+        // en «Mis canciones» (uno a uno, para elegir pista/modo).
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        });
+        if let Some(first) = dropped.first() {
+            if dropped.len() > 1 {
+                self.songs.notice = Some(
+                    "Importo el primer archivo; suelta los demás de uno en uno para elegir pista y modo."
+                        .into(),
+                );
+            }
+            let path = first.clone();
+            self.nav_to(Screen::Songs);
+            self.start_import_path(path);
+        }
+        if self.screen != Screen::Game {
+            self.audio.clear_music();
+        }
+        // Toque de teclado en la calibración de teclado/ratón (Espacio o
+        // cualquier tecla de la fila de juego), fechado al procesar el evento.
+        let calib_keyboard_tap = self
+            .calibration
+            .as_ref()
+            .map(|c| {
+                c.source_device.is_none()
+                    && matches!(c.phase, CalibPhase::Listening | CalibPhase::Verify)
+            })
+            .unwrap_or(false);
+        if calib_keyboard_tap
+            && ctx.input(|i| {
+                i.key_pressed(Key::Space)
+                    || KEY_ROW.iter().any(|(k, _, _)| i.key_pressed(*k))
+            })
+        {
+            self.calib_tap(Instant::now());
+        }
         // Tiempo de práctica: solo tocando/practicando, no menús.
         let now = Instant::now();
         let dt = now.duration_since(self.last_tick).as_secs_f32().min(1.0);
@@ -6574,6 +12156,7 @@ impl eframe::App for RitmiaApp {
                     Screen::CourseDetail => self.course_detail_screen(ui),
                     Screen::Review => self.review_screen(ui),
                     Screen::Calendar => self.calendar_screen(ui),
+                    Screen::Songs => self.songs_screen(ui),
                 }
 
                 // Transición suave entre pantallas (fundido corto).
@@ -6590,7 +12173,113 @@ impl eframe::App for RitmiaApp {
                 }
             });
 
-        // Modal de instrumento por encima de todo.
+        // Aviso al arrastrar un archivo sobre la ventana.
+        if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+            let rect = ctx.screen_rect();
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("drop-overlay"),
+            ));
+            painter.rect_filled(rect, 0.0, alpha(BG, 170));
+            painter.rect_stroke(
+                rect.shrink(18.0),
+                18.0,
+                Stroke::new(2.4_f32, accent()),
+            );
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "Suelta para importar en Mis canciones",
+                FontId::proportional(26.0),
+                TEXT,
+            );
+            ctx.request_repaint();
+        }
+
+        // Modales por encima de todo.
         self.instrument_modal(ctx);
+        self.device_setup_modal(ctx);
+        self.calibration_modal(ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lessons::Event;
+
+    fn lesson(mode: Mode, events: Vec<(f32, u8)>) -> Lesson {
+        Lesson {
+            id: "test",
+            mode,
+            title: "Test",
+            desc: "",
+            bpm: 80.0,
+            difficulty: 1,
+            drill: false,
+            genre: "pop",
+            events: events
+                .into_iter()
+                .map(|(beat, target)| Event { beat, target })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn duraciones_derivadas_por_paso() {
+        // Melodía a negras y un acorde de 2 pulsos.
+        let l = lesson(
+            Mode::Keys,
+            vec![(0.0, 60), (1.0, 64), (2.0, 67), (4.0, 60), (4.0, 64), (6.0, 62)],
+        );
+        let paso1 = derive_durations(&l, 1);
+        assert!(paso1.iter().all(|d| *d < LONG_NOTE_BEATS), "paso 1 sin mantenimiento: {paso1:?}");
+        let paso4 = derive_durations(&l, 4);
+        // Negras: línea de 0,9 pulsos (larga, mantener legato).
+        assert!((paso4[0] - 0.9).abs() < 0.01);
+        // Acorde con 2 pulsos hasta la siguiente nota: línea larga de verdad.
+        assert!((paso4[3] - 1.8).abs() < 0.01, "acorde {}", paso4[3]);
+        assert!(paso4[3] >= LONG_NOTE_BEATS);
+        // Pads: duración fija, sin mantenimiento.
+        let p = lesson(Mode::Pads, vec![(0.0, 12), (2.0, 13)]);
+        assert_eq!(derive_durations(&p, 4), vec![0.5, 0.5]);
+    }
+
+    #[test]
+    fn nada_se_mueve_hasta_que_empieza_el_tiempo() {
+        // Cuenta atrás y vista previa: posición inicial constante.
+        assert_eq!(display_beats_for(-4.0, 0.0), 0.0);
+        assert_eq!(display_beats_for(-2.0, 0.0), 0.0);
+        assert_eq!(display_beats_for(-0.001, 0.0), 0.0);
+        // En t=0 arranca sin salto y desde ahí avanza con el tiempo.
+        assert_eq!(display_beats_for(0.0, 0.0), 0.0);
+        assert_eq!(display_beats_for(0.5, 0.0), 0.5);
+        assert_eq!(display_beats_for(3.25, 0.0), 3.25);
+        // Bucle que empieza en el compás 3 (pulso 8): quieto hasta ahí.
+        assert_eq!(display_beats_for(6.0, 8.0), 8.0);
+        assert_eq!(display_beats_for(8.0, 8.0), 8.0);
+        assert_eq!(display_beats_for(8.5, 8.0), 8.5);
+    }
+
+    #[test]
+    fn paso_siguiente_segun_estrellas() {
+        assert_eq!(next_step_for_stars([0, 0, 0, 0]), 1); // lección nueva
+        assert_eq!(next_step_for_stars([2, 0, 0, 0]), 2);
+        assert_eq!(next_step_for_stars([1, 1, 1, 0]), 4);
+        assert_eq!(next_step_for_stars([3, 3, 3, 3]), 4); // todo hecho: el 4
+        assert_eq!(next_step_for_stars([0, 3, 3, 3]), 1); // hueco al principio
+    }
+
+    #[test]
+    fn guia_de_dedos_pads_y_keys() {
+        // Kick índice izquierdo, siguiente sonido índice derecho (como la foto).
+        let pads = finger_guide(&[12, 15, 13], Mode::Pads);
+        assert_eq!(pads[0], (12, 0, 1));
+        assert_eq!(pads[1], (15, 1, 1));
+        assert_eq!(pads[2], (13, 0, 2));
+        let keys = finger_guide(&[67, 60, 64], Mode::Keys);
+        assert!(keys.iter().all(|(_, hand, _)| *hand == 1));
+        assert_eq!(pad_display_pos(12, false), (0, 3));
+        assert_eq!(pad_display_pos(12, true), (3, 3));
     }
 }

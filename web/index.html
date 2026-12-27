@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ritmia — Aprende piano y finger drumming tocando</title>
-<meta name="description" content="Ritmia 2.0 es una plataforma original para aprender Keys (piano MIDI) y Pads (finger drumming) tocando de verdad: notas que caen, feedback al instante, 48 lecciones y 8 cursos jugables en el navegador.">
+<meta name="description" content="Ritmia 3.0.0 es una plataforma original y todo gratis, sin suscripción y sin cuentas, para aprender Keys (piano MIDI) y Pads (finger drumming) tocando de verdad: notas que caen, feedback al instante, 48 lecciones y 8 cursos jugables en el navegador.">
 <meta name="theme-color" content="#101214">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23101214'/%3E%3Crect x='10' y='34' width='9' height='20' rx='2' fill='%2335d0a5'/%3E%3Crect x='23' y='22' width='9' height='32' rx='2' fill='%23f2f4f3'/%3E%3Crect x='36' y='28' width='9' height='26' rx='2' fill='%23ff9f43'/%3E%3Crect x='49' y='14' width='9' height='40' rx='2' fill='%23a78bfa'/%3E%3C/svg%3E">
 <style>
@@ -369,6 +369,141 @@ footer p{margin:.3rem 0}
   .genre-strip{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
   .learn-grid{grid-template-columns:repeat(2,1fr)}
 }
+
+/* ===== v3: gratis, Mis canciones, ajustes, calibración, setup guiado ===== */
+.free-badge{display:inline-block;background:var(--accent);color:var(--accent-ink);font-weight:900;
+  border-radius:999px;padding:.34rem .95rem;font-size:.95rem;margin:0 0 1rem;letter-spacing:.01em}
+.badge-web{display:inline-block;font-size:.71rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;
+  color:var(--gold);border:1px solid #6b5a1e;background:#1e1c12;border-radius:999px;padding:.1rem .55rem;vertical-align:2px}
+.import-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(262px,1fr));gap:1rem}
+.import-card{background:linear-gradient(180deg,var(--panel),#12151b);border:1px solid var(--line-soft);
+  border-radius:var(--radius);padding:1.2rem;display:flex;flex-direction:column;gap:.55rem;min-width:0}
+.import-card h3{margin:0;font-size:1.14rem}
+.import-card p{color:var(--muted);margin:0;font-size:.93rem}
+.import-card input[type="file"],.import-card input[type="url"],.import-card input[type="text"],
+.import-card input[type="number"],.import-card select,.settings-card input[type="number"],
+.settings-card select{background:var(--panel2);color:var(--text);border:1px solid var(--line);
+  border-radius:9px;padding:.52rem .6rem;font-family:inherit;font-size:.93rem;max-width:100%;width:100%}
+.import-card input[type="range"],.settings-card input[type="range"]{accent-color:var(--accent);width:100%}
+.import-card label,.settings-card label{font-size:.88rem;color:var(--muted);display:flex;flex-direction:column;gap:.25rem}
+.import-panel{border-top:1px solid var(--line-soft);padding-top:.7rem;display:flex;flex-direction:column;gap:.55rem}
+.row-flex{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center}
+.row-flex .btn{flex:0 1 auto}
+.status-line{font-size:.9rem;color:var(--muted);margin:.2rem 0;overflow-wrap:anywhere}
+.status-line strong{color:var(--text)}
+.song-list{display:grid;gap:.65rem;margin-top:1rem}
+.song-item{display:flex;gap:.9rem;align-items:center;background:var(--panel);border:1px solid var(--line-soft);
+  border-radius:var(--radius);padding:.85rem 1rem;flex-wrap:wrap;min-width:0}
+.song-item img.thumb{width:86px;height:52px;object-fit:cover;border-radius:9px;flex:0 0 auto;background:var(--panel3)}
+.song-txt{flex:1;min-width:180px}
+.song-txt .st{font-weight:800;display:block;overflow-wrap:anywhere}
+.song-txt .sm{color:var(--faint);font-size:.85rem;display:block;overflow-wrap:anywhere}
+.song-actions{display:flex;gap:.45rem;flex-wrap:wrap}
+.source-badge{font-size:.7rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;border-radius:999px;
+  padding:.12rem .55rem;border:1px solid var(--line);color:var(--accent);background:#12241e}
+.embed-wrap{position:relative;width:100%;max-width:640px;border-radius:12px;overflow:hidden;background:#000;border:1px solid var(--line)}
+.embed-wrap.ratio{aspect-ratio:16/9}
+.embed-wrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.embed-wrap.spotify{height:152px}
+.embed-wrap.spotify iframe{position:static;height:152px}
+#embedSlot{margin-bottom:.7rem}
+#embedSlot .embed-wrap{margin:0 auto}
+.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(288px,1fr));gap:1rem}
+.settings-card{background:linear-gradient(180deg,var(--panel),#12151b);border:1px solid var(--line-soft);
+  border-radius:var(--radius);padding:1.2rem;display:flex;flex-direction:column;gap:.6rem;min-width:0}
+.settings-card h3{margin:0}
+.settings-card p{color:var(--muted);margin:0;font-size:.93rem}
+.big-offset{font-size:1.7rem;font-weight:900;color:var(--accent)}
+.device-preview{margin:.7rem 0}
+.preview-pads{display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem;max-width:380px}
+.preview-pads button{background:var(--panel3);border:1px solid var(--line);color:var(--text);border-radius:10px;
+  padding:.7rem .2rem;cursor:pointer;font-family:inherit;font-size:.78rem;font-weight:700;min-height:52px}
+.preview-pads button small{display:block;color:var(--faint);font-weight:400;font-size:.68rem}
+.preview-pads button.lit{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.preview-pads button.lit small{color:var(--accent-ink)}
+.preview-pads button.correcting{border-color:var(--orange);background:#33241a}
+.preview-keys{display:flex;gap:2px;max-width:560px}
+.preview-keys button{flex:1;background:#eef1ef;color:#39414f;border:1px solid #b9c0bb;border-radius:0 0 5px 5px;
+  padding:.9rem 0 .35rem;cursor:pointer;font-family:inherit;font-size:.62rem;font-weight:700;min-width:0}
+.preview-keys button.black{background:#171a1e;color:#b8bfc7;border-color:#333a42}
+.preview-keys button.lit{background:var(--accent);color:var(--accent-ink)}
+.preview-keys button.correcting{outline:3px solid var(--orange)}
+.modal-backdrop{position:fixed;inset:0;background:rgba(4,6,8,.78);backdrop-filter:blur(4px);z-index:80;
+  display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:1rem}
+.modal-card{background:linear-gradient(180deg,#171c24,#12151b);border:1px solid var(--line);border-radius:18px;
+  box-shadow:var(--shadow);max-width:640px;width:100%;padding:1.35rem;margin:auto;min-width:0}
+.modal-card h3{margin:.1rem 0 .5rem;font-size:1.35rem}
+.modal-card p{color:var(--muted);margin:.35rem 0}
+.step-indicator{display:flex;gap:.4rem;flex-wrap:wrap;margin:.7rem 0 1rem}
+.step-indicator span{flex:1;min-width:104px;text-align:center;font-size:.78rem;font-weight:700;color:var(--faint);
+  border:1px solid var(--line);border-radius:9px;padding:.42rem .3rem}
+.step-indicator span.on{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
+.step-indicator span.done{color:var(--accent);border-color:var(--accent-dark);background:#12241e}
+.tap-area{width:100%;min-height:132px;border-radius:16px;border:2px dashed var(--accent-dark);
+  background:#101a15;color:var(--text);font-family:inherit;font-size:1.15rem;font-weight:800;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.35rem;padding:1rem}
+.tap-area small{color:var(--muted);font-weight:500;font-size:.88rem}
+.tap-area.flash{border-color:var(--accent);background:#173528}
+.calib-dots{display:flex;gap:.35rem;justify-content:center;margin:.7rem 0;flex-wrap:wrap}
+.calib-dots span{width:.72rem;height:.72rem;border-radius:50%;background:var(--panel3);border:1px solid var(--line)}
+.calib-dots span.hit{background:var(--accent);border-color:var(--accent)}
+.calib-dots span.early{background:var(--orange);border-color:var(--orange)}
+.calib-dots span.late{background:var(--purple);border-color:var(--purple)}
+@media (max-width:620px){
+  .modal-card{padding:1rem}
+  .step-indicator span{min-width:70px;font-size:.7rem}
+  .song-item img.thumb{width:64px;height:44px}
+  .preview-pads button{font-size:.7rem;min-height:46px}
+}
+
+/* ===== v3 visual: Escucha y posición + reproductor Pads horizontal ===== */
+.position-panel{background:linear-gradient(180deg,#2b2e35,#22252b);border:1px solid #3a3f49;
+  border-radius:var(--radius);padding:1rem 1.1rem;margin-bottom:.85rem}
+.position-head{display:flex;gap:.8rem;align-items:baseline;flex-wrap:wrap;justify-content:space-between}
+.position-head h3{margin:0;color:#facc15;font-size:1.12rem}
+.position-head .pos-step{color:#cbd5e1;font-size:.9rem}
+.position-body{display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:1.1rem;align-items:center;margin-top:.8rem}
+.position-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:.55rem;max-width:520px;margin:0 auto;width:100%}
+.position-grid .pos-pad{aspect-ratio:1.15;background:#9aa0a8;border-radius:6px;position:relative;
+  display:flex;align-items:flex-start;padding:.5rem .6rem;color:#2b2e35;font-weight:900;font-size:.82rem;
+  letter-spacing:.04em;transition:filter .12s,transform .12s}
+.position-grid .pos-pad .finger{position:absolute;right:.55rem;bottom:.4rem;font-size:.85rem}
+.position-grid .pos-pad.off{color:transparent}
+.position-grid .pos-pad.flash{filter:brightness(1.45);transform:scale(1.03)}
+.position-piano{display:flex;align-items:flex-start;gap:2px;max-width:640px;margin:0 auto;width:100%}
+.position-piano .pos-key{flex:1;height:150px;background:#6b7280;border-radius:0 0 6px 6px;position:relative;
+  display:flex;align-items:flex-end;justify-content:center;padding-bottom:.45rem;color:#111827;
+  font-weight:800;font-size:.68rem;transition:filter .12s}
+.position-piano .pos-key.black{background:#262a31;color:#cbd5e1;height:104px}
+.position-piano .pos-key.flash{filter:brightness(1.5)}
+.position-piano .pos-key .finger{position:absolute;top:.4rem;font-size:.8rem}
+.hands-guide{text-align:center;color:#cbd5e1;font-size:.82rem}
+.hands-guide svg{width:100%;max-width:190px;height:auto}
+.position-actions{display:flex;gap:.55rem;flex-wrap:wrap;margin-top:.9rem;align-items:center}
+.position-actions .link-btn{background:none;border:0;color:#22d3ee;font-family:inherit;font-weight:800;
+  font-size:.86rem;letter-spacing:.04em;text-transform:uppercase;cursor:pointer;padding:.4rem .2rem}
+.position-actions .link-btn:hover{text-decoration:underline}
+.pads-toolbar{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap;margin-bottom:.6rem}
+.pads-tabs{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.pads-tabs button{background:#343945;color:#cbd5e1;border:0;padding:.5rem 1rem;font-family:inherit;
+  font-weight:800;cursor:pointer;font-size:.9rem}
+.pads-tabs button[aria-pressed="true"]{background:#22d3ee;color:#082f3a}
+.pads-toolbar .progress-track{flex:1;min-width:110px}
+.circle-btn{width:42px;height:42px;border-radius:50%;border:2px solid #22d3ee;background:transparent;
+  color:#22d3ee;font-size:1rem;font-weight:900;cursor:pointer;font-family:inherit;flex:0 0 auto}
+.circle-btn:hover{background:rgba(34,211,238,.14)}
+.circle-btn.back{border-color:#fb923c;color:#fb923c}
+@media (max-width:760px){
+  .position-body{grid-template-columns:1fr}
+  .hands-guide svg{max-width:150px}
+  .position-piano .pos-key{height:118px}
+  .position-piano .pos-key.black{height:84px}
+}
+
+.recording-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:1rem;z-index:70;
+  background:#2b1414;border:1px solid var(--red);border-radius:999px;padding:.55rem .7rem .55rem 1.1rem;
+  display:flex;gap:.8rem;align-items:center;box-shadow:var(--shadow);max-width:calc(100vw - 2rem)}
+.recording-bar span{font-weight:800;color:#ffc4c4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body>
@@ -377,11 +512,13 @@ footer p{margin:.3rem 0}
   <div class="wrap nav">
     <a class="logo" href="#inicio" aria-label="Ritmia, inicio">
       <svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="#171a1e"/><rect x="10" y="34" width="9" height="20" rx="2" fill="#35d0a5"/><rect x="23" y="22" width="9" height="32" rx="2" fill="#f2f4f3"/><rect x="36" y="28" width="9" height="26" rx="2" fill="#ff9f43"/><rect x="49" y="14" width="9" height="40" rx="2" fill="#a78bfa"/></svg>
-      Ritmia <span class="ver">2.0</span>
+      Ritmia <span class="ver">3.0.0</span>
     </a>
     <nav aria-label="Secciones">
       <a href="#jugar">Jugar</a>
       <a href="#cursos">Cursos</a>
+      <a href="#mis-canciones">Mis canciones</a>
+      <a href="#ajustes">Ajustes</a>
       <a href="#generos">Géneros</a>
       <a href="#progreso">Progreso</a>
       <a href="#descargar">Descargar</a>
@@ -397,13 +534,14 @@ footer p{margin:.3rem 0}
     <div>
       <p class="kicker">Keys · Pads · Toca de verdad</p>
       <h1>Aprende piano y finger drumming <span class="hl">tocando</span>, no mirando.</h1>
+      <p class="free-badge">Todo gratis · sin suscripción · sin cuentas</p>
       <p class="lead">Ritmia te pone notas cayendo hacia un piano o una rejilla de pads. Tú tocas en el momento exacto — con tu instrumento MIDI, con el teclado del ordenador o tocando la pantalla — y recibes feedback al instante en cada nota.</p>
       <div class="hero-actions">
         <a class="btn" href="#jugar">▶ Jugar ahora en el navegador</a>
         <a class="btn secondary" href="#descargar">Descargar la app</a>
       </div>
-      <p class="hero-note">Sin cuenta y sin instalar nada para jugar aquí. Tu progreso se guarda en este navegador.</p>
-      <div class="hero-stats" aria-label="Catálogo de Ritmia 2.0">
+      <p class="hero-note">Todo gratis, sin suscripción y sin cuentas: sin instalar nada para jugar aquí, y tu progreso se guarda en este navegador. En la v3.0.0 además calibras la latencia, tu instrumento se asigna solo y puedes tocar tus propias canciones (archivo MIDI/audio o link de Spotify/YouTube con su reproductor oficial).</p>
+      <div class="hero-stats" aria-label="Catálogo de Ritmia 3.0.0">
         <div><span class="n">48</span><span class="t">Lecciones</span></div>
         <div><span class="n">8</span><span class="t">Cursos</span></div>
         <div><span class="n">13</span><span class="t">Géneros</span></div>
@@ -413,7 +551,7 @@ footer p{margin:.3rem 0}
     <div>
       <div class="app-mock" aria-hidden="true">
         <div class="mock-bar"><span class="dotw"></span><span class="dotw"></span><span class="dotw"></span>
-          <span class="mock-title">Ritmia 2.0 — Keys · Frase de neón · 112 BPM</span></div>
+          <span class="mock-title">Ritmia 3.0.0 — Keys · Frase de neón · 112 BPM</span></div>
         <div class="mock-body">
           <div class="mock-side">
             <div class="ms-logo">Ritmia</div>
@@ -581,13 +719,33 @@ footer p{margin:.3rem 0}
               </div>
             </div>
 
+            <div class="position-panel" id="positionPanel">
+              <div class="position-head">
+                <h3>Escucha y posición</h3>
+                <span class="pos-step" id="positionStepText"></span>
+              </div>
+              <p class="status-line" id="positionText" style="color:#cbd5e1"></p>
+              <div class="position-body">
+                <div id="positionInstrument"></div>
+                <div class="hands-guide" id="handsGuide"></div>
+              </div>
+              <div class="position-actions">
+                <button class="btn small" id="listenStepBtn" type="button">🔊 Escuchar el paso</button>
+                <button class="btn small" id="positionStartBtn" type="button">▶ A tocar</button>
+                <button class="link-btn" id="editLayoutBtn" type="button">Editar distribución de pads</button>
+                <button class="link-btn" id="flipLayoutBtn" type="button">Girar distribución</button>
+              </div>
+            </div>
+
             <div class="controls">
               <button class="btn" id="startBtn" type="button">▶ Empezar</button>
               <button class="btn secondary" id="previewBtn" type="button">Vista previa</button>
               <button class="btn secondary" id="pauseBtn" type="button" disabled>Pausar</button>
               <button class="btn secondary" id="restartBtn" type="button">Reiniciar</button>
               <button class="btn secondary" id="stopPracticeBtn" type="button" hidden>Terminar práctica</button>
-              <label>Volumen <input type="range" id="volumeRange" min="0" max="100" step="5" value="80" aria-label="Volumen"></label>
+              <label>Volumen <input type="range" id="volumeRange" min="0" max="100" step="5" value="80" aria-label="Volumen del instrumento"></label>
+              <label>Música <input type="range" id="musicRange" min="0" max="100" step="5" value="55" aria-label="Volumen de la música integrada"></label>
+              <label style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" id="musicToggle" checked style="accent-color:var(--accent)"> Música integrada</label>
             </div>
 
             <div class="practice-panel" aria-label="Modo de juego y práctica">
@@ -637,6 +795,17 @@ footer p{margin:.3rem 0}
             </div>
             <div class="progress-track" aria-hidden="true"><div class="progress-fill" id="progressFill"></div></div>
 
+            <div class="pads-toolbar" id="padsToolbar" hidden>
+              <div class="pads-tabs" role="group" aria-label="Tocar o practicar">
+                <button id="padsTabTocar" type="button" aria-pressed="true">Tocar</button>
+                <button id="padsTabPractica" type="button" aria-pressed="false">Práctica</button>
+              </div>
+              <div class="progress-track" aria-hidden="true"><div class="progress-fill" id="padsProgressFill"></div></div>
+              <button class="circle-btn back" id="padsBackBtn" type="button" aria-label="Volver a Escucha y posición">←</button>
+              <button class="circle-btn" id="padsPauseBtn" type="button" aria-label="Pausar o seguir">❚❚</button>
+              <button class="circle-btn" id="padsRestartBtn" type="button" aria-label="Reiniciar">↻</button>
+            </div>
+            <div id="embedSlot" hidden></div>
             <div class="canvas-wrap">
               <canvas id="gameCanvas" tabindex="0" role="img" aria-label="Zona de juego: notas cayendo hacia el piano o los pads. Toca con tu instrumento MIDI, el teclado del ordenador, el ratón o la pantalla."></canvas>
             </div>
@@ -685,21 +854,115 @@ footer p{margin:.3rem 0}
               <h3>Tu instrumento MIDI</h3>
               <p class="midi-status" id="midiStatus">MIDI sin conectar. Puedes jugar ya con el teclado del ordenador, el ratón o la pantalla.</p>
               <p id="midiDevices"></p>
+              <p id="deviceProfileText"></p>
+              <div class="device-preview" id="devicePreview" hidden></div>
+              <p class="status-line" id="latencyLine"></p>
               <div class="controls" style="margin:.6rem 0 0">
                 <button class="btn secondary small" id="midiBtn" type="button">Conectar MIDI</button>
+                <button class="btn secondary small" id="setupBtn" type="button" hidden>Configuración guiada del instrumento</button>
+                <button class="btn secondary small" id="calibBtn" type="button">Calibrar latencia</button>
                 <button class="btn secondary small" id="learnBtn" type="button" hidden>Aprender pads (mapeo)</button>
                 <button class="btn secondary small" id="resetMapBtn" type="button" hidden>Restablecer mapeo de pads</button>
               </div>
+              <label style="display:flex;gap:.45rem;align-items:center;font-size:.9rem;color:var(--muted);margin-top:.55rem">
+                <input type="checkbox" id="foldKeysToggle" checked style="accent-color:var(--accent);width:1.05rem;height:1.05rem">
+                Ajustar mi teclado al piano en pantalla (pliega octavas: un teclado de 25 teclas juega todas las notas)
+              </label>
               <div id="learnPanel" hidden>
                 <p id="learnStatus">Elige un pad y toca una nota en tu controlador para asignarla. Se guarda en este navegador.</p>
                 <div class="learn-grid" id="learnGrid"></div>
                 <button class="btn secondary small" id="learnDoneBtn" type="button">Terminar mapeo</button>
               </div>
-              <p>En Keys, tu teclado MIDI toca las notas tal cual. En Pads viene un mapeo de batería estándar (kick, caja, hat…) y puedes cambiarlo con «Aprender pads». Web MIDI funciona en Chrome, Edge y Brave; en Safari y Firefox no está disponible y jugarás con el teclado del ordenador, sin problema.</p>
+              <p>Al conectar, Ritmia detecta tu instrumento por su nombre (Akai, Novation, Native Instruments, Arturia, Korg, Roland, Yamaha, Alesis, M-Audio, Nektar y genéricos), propone su asignación completa y te la enseña en una configuración guiada: compruebas en pantalla que cada tecla/pad se ilumina al tocarlo, corriges lo que no coincida y se guarda por dispositivo para la próxima vez. Web MIDI funciona en Chrome, Edge y Brave; en Safari y Firefox no está disponible y jugarás con el teclado del ordenador, el ratón o la pantalla, sin problema.</p>
             </div>
           </div>
         </div>
       </div>
+    </div>
+  </section>
+
+
+  <section id="mis-canciones">
+    <div class="wrap">
+      <p class="kicker">Mis canciones <span class="badge-web">Solo en esta web</span></p>
+      <h2>Tus canciones, tu chart</h2>
+      <p class="section-lead">Importa un archivo MIDI o de audio de tu equipo, pega un link de Spotify o YouTube, o graba tu propio chart tocando encima. Todo gratis y sin cuentas: los archivos <strong>no se suben a ningún servidor</strong>, se quedan en tu navegador (IndexedDB). Los links suenan con el <strong>reproductor oficial</strong> incrustado: Ritmia no descarga ni convierte el audio de nadie.</p>
+      <div class="import-grid">
+        <article class="import-card">
+          <h3>Archivo MIDI (.mid)</h3>
+          <p>Elige pista, Keys o Pads y densidad. El chart sale de las notas reales del archivo, transpuestas al rango jugable.</p>
+          <label>Archivo .mid<input type="file" id="midiFileInput" accept=".mid,.midi,audio/midi,audio/x-midi"></label>
+          <div class="import-panel" id="midiImportPanel" hidden>
+            <label>Pista<select id="midiTrackSelect"></select></label>
+            <label>Modo<select id="midiModeSelect"><option value="keys">Keys — Piano</option><option value="pads">Pads — Batería</option></select></label>
+            <label>Densidad del chart <span id="midiDensityVal"></span><input type="range" id="midiDensity" min="10" max="100" step="5" value="70"></label>
+            <p class="status-line" id="midiImportInfo"></p>
+            <div class="row-flex">
+              <button class="btn small" id="midiSaveBtn" type="button">Guardar en Mis canciones</button>
+              <button class="btn secondary small" id="midiPlayBtn" type="button">Guardar y jugar</button>
+            </div>
+          </div>
+          <p class="status-line" id="midiImportStatus"></p>
+        </article>
+
+        <article class="import-card">
+          <h3>Archivo de audio (MP3/WAV/OGG)</h3>
+          <p>Análisis local de golpes, tempo y tono para crear un chart automático que suena con tu archivo de fondo. Es una aproximación automática, no una transcripción perfecta: ajusta la densidad a tu gusto.</p>
+          <label>Archivo de audio<input type="file" id="audioFileInput" accept="audio/*,.mp3,.wav,.ogg,.m4a"></label>
+          <div class="import-panel" id="audioImportPanel" hidden>
+            <label>Modo<select id="audioModeSelect"><option value="pads">Pads — Batería</option><option value="keys">Keys — Piano</option></select></label>
+            <label>Densidad del chart <span id="audioDensityVal"></span><input type="range" id="audioDensity" min="10" max="100" step="5" value="60"></label>
+            <label>Tempo detectado (BPM, editable)<input type="number" id="audioBpmInput" min="40" max="220" step="1"></label>
+            <p class="status-line" id="audioImportInfo"></p>
+            <div class="row-flex">
+              <button class="btn small" id="audioSaveBtn" type="button">Guardar en Mis canciones</button>
+              <button class="btn secondary small" id="audioPlayBtn" type="button">Guardar y jugar</button>
+              <button class="btn secondary small" id="audioTapBtn" type="button">Grabar chart tocando encima</button>
+            </div>
+          </div>
+          <p class="status-line" id="audioImportStatus"></p>
+        </article>
+
+        <article class="import-card">
+          <h3>Link de Spotify / YouTube</h3>
+          <p>Pega el link y suena en su reproductor oficial. El chart lo pones tú: grabándolo tocando encima, usando uno de tu biblioteca o importando un MIDI para ese link.</p>
+          <label>Link<input type="url" id="linkInput" placeholder="https://www.youtube.com/watch?v=… o https://open.spotify.com/track/…"></label>
+          <div class="row-flex"><button class="btn small" id="linkLoadBtn" type="button">Cargar link</button></div>
+          <div class="import-panel" id="linkPanel" hidden>
+            <div class="row-flex" id="linkMeta"></div>
+            <div id="linkEmbedHome"></div>
+            <label>Modo del chart<select id="linkModeSelect"><option value="pads">Pads — Batería</option><option value="keys">Keys — Piano</option></select></label>
+            <label>Tempo del chart (BPM)<input type="number" id="linkBpmInput" min="40" max="220" step="1" value="100"></label>
+            <label>Desfase chart ↔ reproductor <span id="linkOffsetVal"></span><input type="range" id="linkOffset" min="-2000" max="2000" step="25" value="0"></label>
+            <label>Chart desde tu biblioteca<select id="linkChartSelect"><option value="">— elige una canción guardada —</option></select></label>
+            <label>O importa un MIDI para este link<input type="file" id="linkMidiInput" accept=".mid,.midi,audio/midi"></label>
+            <p class="status-line" id="linkChartInfo"></p>
+            <div class="row-flex">
+              <button class="btn small" id="linkTapBtn" type="button">Grabar chart tocando encima</button>
+              <button class="btn secondary small" id="linkSaveBtn" type="button">Guardar con el chart elegido</button>
+            </div>
+          </div>
+          <p class="status-line" id="linkStatus"></p>
+        </article>
+
+        <article class="import-card">
+          <h3>Grabar tocando (tap recording)</h3>
+          <p>Metrónomo y a tocar: cada golpe que des con tu instrumento, el teclado o la pantalla se convierte en nota de tu chart.</p>
+          <label>Modo<select id="tapModeSelect"><option value="pads">Pads — Batería</option><option value="keys">Keys — Piano</option></select></label>
+          <label>Tempo (BPM)<input type="number" id="tapBpmInput" min="40" max="220" step="1" value="100"></label>
+          <label>Título<input type="text" id="tapTitleInput" placeholder="Mi chart"></label>
+          <div class="row-flex">
+            <button class="btn small" id="tapStartBtn" type="button">● Grabar con metrónomo</button>
+            <button class="btn secondary small" id="tapStopBtn" type="button" hidden>Parar y guardar</button>
+          </div>
+          <p class="status-line" id="tapStatus">También puedes grabar encima de un archivo de audio o de un link, desde sus tarjetas.</p>
+        </article>
+      </div>
+
+      <h3 style="margin:1.8rem 0 .4rem">Tu biblioteca</h3>
+      <p class="status-line" id="storageLine"></p>
+      <div class="song-list" id="songList"></div>
+      <p class="mapping-help" id="songEmpty">Todavía no tienes canciones guardadas. Importa un MIDI, un audio o un link y aparecerán aquí, listas para jugar, practicar y ver resultados como cualquier lección.</p>
     </div>
   </section>
 
@@ -748,21 +1011,69 @@ footer p{margin:.3rem 0}
     </div>
   </section>
 
+
+  <section id="ajustes">
+    <div class="wrap">
+      <p class="kicker">Ajustes</p>
+      <h2>Latencia mínima, medida en tu equipo</h2>
+      <p class="section-lead">Ningún navegador da «0 delay» literal: entre tu dedo, el USB, el navegador y tus altavoces siempre hay unos milisegundos. Ritmia los minimiza (audio en modo interactivo y juicio con la hora exacta de cada golpe) y te deja calibrar el resto para que el verde sea justo en tu equipo.</p>
+      <div class="settings-grid">
+        <article class="settings-card">
+          <h3>Calibración de latencia</h3>
+          <p>Dispositivo actual: <strong id="offsetDevice" style="color:var(--text)">teclado / ratón / pantalla</strong></p>
+          <p>Desfase aplicado: <span class="big-offset" id="offsetValue">0 ms</span></p>
+          <p class="status-line" id="latencyEstimate"></p>
+          <label>Ajuste fino manual (ms)<input type="range" id="offsetRange" min="-100" max="250" step="1" value="0"></label>
+          <div class="row-flex">
+            <button class="btn small" id="calibBtn2" type="button">Calibrar tocando al ritmo</button>
+            <button class="btn secondary small" id="offsetResetBtn" type="button">Restablecer a 0</button>
+          </div>
+          <p>El desfase se guarda por dispositivo en este navegador: tu teclado MIDI y el teclado del ordenador pueden tener el suyo.</p>
+        </article>
+        <article class="settings-card">
+          <h3>Tu instrumento</h3>
+          <p id="settingsDeviceText">Sin instrumento MIDI conectado todavía. Puedes jugar ya con el teclado del ordenador, el ratón o la pantalla.</p>
+          <div class="row-flex">
+            <button class="btn secondary small" id="setupBtn2" type="button">Configuración guiada de asignación</button>
+            <button class="btn secondary small" id="calibBtn3" type="button">Calibrar latencia</button>
+          </div>
+          <p>La configuración guiada detecta tu dispositivo, propone su asignación completa, la compruebas tocando y se guarda para entrar ya asignado la próxima vez.</p>
+        </article>
+        <article class="settings-card">
+          <h3>Música integrada</h3>
+          <p>Backing original generado por género de cada lección (batería, bajo y acordes sincronizados con el tempo), sin samples. En Keys va suave para no tapar tu piano; en Pads deja hueco a tus golpes. En Mis canciones la música es tu propio archivo o el reproductor oficial del link.</p>
+          <label style="display:flex;gap:.45rem;align-items:center;font-size:.92rem;color:var(--muted)">
+            <input type="checkbox" id="musicToggle2" checked style="accent-color:var(--accent);width:1.05rem;height:1.05rem">
+            Música integrada activada
+          </label>
+          <label>Volumen de la música (separado de instrumento y metrónomo)
+            <input type="range" id="musicRange2" min="0" max="100" step="5" value="55">
+          </label>
+        </article>
+        <article class="settings-card">
+          <h3>Web y app, sin humo</h3>
+          <p><span class="badge-web">Solo en esta web</span> Mis canciones con archivos/links guardados en tu navegador y la detección Web MIDI dependen de tu navegador.</p>
+          <p>La app de escritorio (Windows zip portable y Mac Apple Silicon, abajo) es la experiencia sin navegador y se actualiza sola. Todo gratis en las dos, sin suscripción y sin cuentas.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
   <section id="descargar">
     <div class="wrap">
-      <p class="kicker">App de escritorio · v2.0.0</p>
+      <p class="kicker">App de escritorio · v3.0.0</p>
       <h2>Descarga la app de Ritmia</h2>
       <p class="section-lead">La web ya trae las 48 lecciones, los 8 cursos, Práctica con loop/Wait Mode/Auto BPM, revisión nota a nota y objetivo diario. La app de escritorio es la experiencia completa y <strong>se actualiza sola desde dentro</strong>: no tendrás que descargar versiones nuevas a mano, y tu progreso se conserva al actualizar.</p>
       <p class="section-lead" id="osHint">Dos descargas: Windows x64 (zip portable, sin instalar) y Mac con chip Apple Silicon (dmg). Ambas están siempre aquí; resaltamos la probable para tu equipo, pero eliges tú. La versión jugable en el navegador funciona en cualquier equipo.</p>
       <div class="downloads">
         <article class="dl-card" data-os="windows">
           <h3>Windows x64</h3>
-          <p>Zip portable para Windows de 64 bits, versión 2.0.0: sin instalar. Descomprime y abre Ritmia.exe. Sin firmar: SmartScreen te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
+          <p>Zip portable para Windows de 64 bits, versión 3.0.0: sin instalar. Descomprime y abre Ritmia.exe. Sin firmar: SmartScreen te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
           <a class="btn" href="https://github.com/SoyHckrcitoo/Ritmia/releases/latest/download/Ritmia-Windows-x64-portable.zip">Windows (zip portable, sin instalar)</a>
         </article>
         <article class="dl-card" data-os="mac-arm">
           <h3>Mac — Apple Silicon</h3>
-          <p>Para Mac con chip Apple Silicon (M1/M2/M3/M4), versión 2.0.0. Sin firmar: Gatekeeper te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
+          <p>Para Mac con chip Apple Silicon (M1/M2/M3/M4), versión 3.0.0. Sin firmar: Gatekeeper te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
           <a class="btn" href="https://github.com/SoyHckrcitoo/Ritmia/releases/latest/download/Ritmia-Mac-AppleSilicon.dmg">Descargar para Mac Apple Silicon</a>
         </article>
       </div>
@@ -820,9 +1131,61 @@ footer p{margin:.3rem 0}
   </section>
 </main>
 
+<div class="recording-bar" id="recordingBar" hidden>
+  <span id="recordingText">● Grabando tu chart…</span>
+  <button class="btn small" id="recordingStopBtn" type="button">Parar y guardar</button>
+</div>
+<div class="modal-backdrop" id="calibModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="calibTitle">
+    <p class="kicker">Calibración de latencia</p>
+    <h3 id="calibTitle">Toca justo con el clic</h3>
+    <div class="step-indicator" id="calibSteps">
+      <span data-step="1">1 · Escuchar y tocar</span><span data-step="2">2 · Ajuste fino</span><span data-step="3">3 · Verificar y guardar</span>
+    </div>
+    <p id="calibText">Sonará un clic regular. Toca tu instrumento, una tecla o el botón grande justo en cada clic, 10 veces. Calculamos tu desfase medio sin contar los toques raros.</p>
+    <div class="calib-dots" id="calibDots" aria-hidden="true"></div>
+    <button class="tap-area" id="calibTapBtn" type="button">Toca aquí con cada clic<small>o usa tu instrumento MIDI / teclado del ordenador</small></button>
+    <div id="calibResult" hidden>
+      <p class="status-line" id="calibResultText"></p>
+      <label style="font-size:.88rem;color:var(--muted);display:flex;flex-direction:column;gap:.25rem">Ajuste fino (ms)
+        <input type="range" id="calibFineRange" min="-100" max="250" step="1" value="0" style="accent-color:var(--accent);width:100%">
+      </label>
+      <p class="status-line" id="calibVerifyText">Verifica antes de guardar: otros 6 clics y verás Perfecto / Adelantado / Tarde ya corregido.</p>
+    </div>
+    <div class="controls" style="margin:1rem 0 0">
+      <button class="btn" id="calibStartBtn" type="button">Empezar</button>
+      <button class="btn secondary" id="calibVerifyBtn" type="button" hidden>Verificar con 6 clics</button>
+      <button class="btn" id="calibSaveBtn" type="button" hidden>Guardar desfase</button>
+      <button class="btn secondary" id="calibCancelBtn" type="button">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="setupModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+    <p class="kicker">Configuración guiada del instrumento</p>
+    <h3 id="setupTitle">Asignación automática</h3>
+    <div class="step-indicator" id="setupSteps">
+      <span data-step="1">1 · Detectado</span><span data-step="2">2 · Comprobar tocando</span><span data-step="3">3 · Corregir</span><span data-step="4">4 · Guardar</span>
+    </div>
+    <p id="setupText"></p>
+    <div class="device-preview" id="setupPreview"></div>
+    <p class="status-line" id="setupStatus"></p>
+    <div class="controls" style="margin:1rem 0 0">
+      <button class="btn" id="setupNextBtn" type="button">Comprobar tocando</button>
+      <button class="btn" id="setupSaveBtn" type="button" hidden>Todo coincide, guardar</button>
+      <button class="btn secondary" id="setupFixBtn" type="button" hidden>Algo no coincide: corregir</button>
+      <button class="btn secondary" id="setupWizardBtn" type="button" hidden>Asistente de 4 toques</button>
+      <button class="btn secondary" id="setupRedetectBtn" type="button">Volver a detectar</button>
+      <button class="btn secondary" id="setupCloseBtn" type="button">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+
 <footer>
   <div class="wrap">
-    <p><strong style="color:var(--muted)">Ritmia v2.0.0</strong> — plataforma original para aprender Keys y Pads tocando: 48 lecciones, 8 cursos por técnica, biblioteca por géneros con buscador, práctica con loop y Wait Mode, revisión nota a nota y objetivo diario. Lecciones, sonidos y diseño propios, generados en tu navegador sin samples.</p>
+    <p><strong style="color:var(--muted)">Ritmia v3.0.0</strong> — plataforma original para aprender Keys y Pads tocando, todo gratis, sin suscripción y sin cuentas: 48 lecciones, 8 cursos, carriles verticales, calibración de latencia, asignación automática de tu instrumento y Mis canciones (MIDI, audio o links con reproductor oficial). Lecciones, sonidos y diseño propios, generados en tu navegador sin samples.</p>
     <p>Sin cuentas y sin rastreo en esta página: tu progreso se guarda solo en tu navegador. El MIDI se lee en local y no sale de tu equipo.</p>
   </div>
 </footer>
@@ -830,7 +1193,7 @@ footer p{margin:.3rem 0}
 <script>
 "use strict";
 const Logic = window.RitmiaLogic;
-/* ============ Ritmia web v2.0.0 — todo en local, sin CDN ni samples ============ */
+/* ============ Ritmia web v3.0.0 — todo en local, sin CDN salvo embeds oficiales ============ */
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -987,6 +1350,7 @@ let progress = {xp:0, lessons:{}, padMap:{}, tempo:100, volume:80, mode:"keys", 
   loop:{enabled:false, start:1, end:2}, waitMode:false,
   metroSound:"click", metroSubdiv:1,
   dailyGoalMin:5, days:{}, trophies:{}, theme:"ritmia",
+  latencyOffsets:{}, deviceMaps:{}, foldKeys:true, musicOn:true, musicVolume:55,
   stats:{plays:0, perfectNotes:0, maxCombo:0, bestAccuracy:0}};
 try {
   const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
@@ -999,6 +1363,10 @@ progress.loop = Object.assign({enabled:false, start:1, end:2}, progress.loop || 
 progress.stats = Object.assign({plays:0, perfectNotes:0, maxCombo:0, bestAccuracy:0}, progress.stats || {});
 progress.days = progress.days || {}; progress.trophies = progress.trophies || {};
 progress.stepByLesson = progress.stepByLesson || {}; progress.practiceBpm = progress.practiceBpm || {};
+progress.latencyOffsets = progress.latencyOffsets || {}; progress.deviceMaps = progress.deviceMaps || {};
+progress.padFlip = !!progress.padFlip;
+if (progress.musicOn === undefined) progress.musicOn = true;
+if (progress.musicVolume === undefined) progress.musicVolume = 55;
 function saveProgress(){
   try { localStorage.setItem(STORE_KEY, JSON.stringify(progress)); } catch(e) {}
 }
@@ -1015,16 +1383,20 @@ function renderProgressPill(){
 }
 
 /* ---------- Audio sintetizado (WebAudio, sin samples) ---------- */
-let audioCtx = null, masterGain = null, noiseBuffer = null;
+let audioCtx = null, masterGain = null, musicGain = null, noiseBuffer = null;
 function ensureAudio(){
   if (!audioCtx){
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
-    audioCtx = new AC();
+    try { audioCtx = new AC({latencyHint: "interactive"}); }
+    catch(e) { audioCtx = new AC(); }
     masterGain = audioCtx.createGain();
     masterGain.gain.value = (progress.volume || 80) / 100 * 0.9;
     const comp = audioCtx.createDynamicsCompressor();
     masterGain.connect(comp); comp.connect(audioCtx.destination);
+    musicGain = audioCtx.createGain();
+    musicGain.gain.value = progress.musicOn ? (progress.musicVolume || 55) / 100 * 0.8 : 0;
+    musicGain.connect(comp);
     noiseBuffer = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate);
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -1053,7 +1425,7 @@ function playPiano(midi, velocity){
     osc.start(t); osc.stop(t + 1.7);
   });
 }
-function noiseHit(t, dur, filterType, freq, peak, q){
+function noiseHit(t, dur, filterType, freq, peak, q, dest){
   const src = audioCtx.createBufferSource(); src.buffer = noiseBuffer;
   src.loop = true;
   const filter = audioCtx.createBiquadFilter();
@@ -1061,10 +1433,10 @@ function noiseHit(t, dur, filterType, freq, peak, q){
   const gain = audioCtx.createGain();
   gain.gain.setValueAtTime(peak, t);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  src.connect(filter); filter.connect(gain); gain.connect(masterGain);
+  src.connect(filter); filter.connect(gain); gain.connect(dest || masterGain);
   src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.05);
 }
-function toneDrop(t, from, to, dur, peak, type){
+function toneDrop(t, from, to, dur, peak, type, dest){
   const osc = audioCtx.createOscillator();
   osc.type = type || "sine";
   osc.frequency.setValueAtTime(from, t);
@@ -1072,7 +1444,7 @@ function toneDrop(t, from, to, dur, peak, type){
   const gain = audioCtx.createGain();
   gain.gain.setValueAtTime(peak, t);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  osc.connect(gain); gain.connect(masterGain);
+  osc.connect(gain); gain.connect(dest || masterGain);
   osc.start(t); osc.stop(t + dur + 0.05);
 }
 function playPad(padIndex, velocity){
@@ -1092,6 +1464,68 @@ function playPad(padIndex, velocity){
     case "shaker": noiseHit(t, 0.09, "highpass", 6000, 0.22 * vel); break;
     case "perc": toneDrop(t, pad.freq || 520, (pad.freq || 520) * 0.8, 0.12, 0.3 * vel, "square"); noiseHit(t, 0.04, "bandpass", 3200, 0.15 * vel, 2); break;
   }
+}
+/* Música integrada: batería/bajo/acordes sintetizados por género. */
+function playBackingEvent(event, when, spb, mode){
+  const ctx = audioCtx; if (!ctx || !musicGain) return;
+  const soft = mode === "keys" ? 0.55 : 0.8;
+  if (event.type === "kick"){
+    toneDrop(when, 120, 42, 0.3, 0.75 * soft, "sine", musicGain);
+    noiseHit(when, 0.025, "highpass", 1200, 0.08 * soft, 0.8, musicGain);
+  } else if (event.type === "snare"){
+    noiseHit(when, 0.14, "bandpass", 1800, 0.4 * soft, 0.7, musicGain);
+    toneDrop(when, 190, 120, 0.1, 0.28 * soft, "triangle", musicGain);
+  } else if (event.type === "clap"){
+    [0, 0.012, 0.024].forEach(off =>
+      noiseHit(when + off, 0.05, "bandpass", 1100, 0.3 * soft, 1.6, musicGain));
+  } else if (event.type === "hat"){
+    noiseHit(when, 0.045, "highpass", 7600, 0.16 * soft, 0.8, musicGain);
+  } else if (event.type === "openhat"){
+    noiseHit(when, 0.34, "highpass", 7200, 0.14 * soft, 0.8, musicGain);
+  } else if (event.type === "bass" || event.type === "chord"){
+    const freq = 440 * Math.pow(2, (event.midi - 69) / 12);
+    const dur = (event.durSteps || 4) * spb / 4;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = event.type === "bass" ? 520 : 1500;
+    osc.type = event.type === "bass" ? "triangle" : "sine";
+    osc.frequency.value = freq;
+    if (event.type === "chord") osc.detune.value = (event.midi % 3 - 1) * 5;
+    const peak = event.type === "bass" ? 0.34 : 0.085;
+    gain.gain.setValueAtTime(0, when);
+    gain.gain.linearRampToValueAtTime(peak, when + (event.type === "chord" ? 0.4 : 0.015));
+    gain.gain.setValueAtTime(peak * 0.8, when + Math.max(0.05, dur - 0.12));
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+    osc.connect(filter); filter.connect(gain); gain.connect(musicGain);
+    osc.start(when); osc.stop(when + dur + 0.05);
+  }
+}
+function scheduleBacking(pos){
+  /* La música no empieza hasta t=0 y va sincronizada con el movimiento. */
+  if (!progress.musicOn || !audioCtx || !game.lesson || game.customSongId) return;
+  if (!["playing","preview"].includes(game.state) || game.waiting) return;
+  const spb = secPerBeat();
+  const stepDur = spb / 4;
+  while (game.nextMusicStep * stepDur <= pos + 0.14 &&
+         game.nextMusicStep < game.totalBeatsRun * 4){
+    const step = game.nextMusicStep;
+    const stepTime = step * stepDur;
+    if (stepTime >= 0 && stepTime >= pos - 0.05){
+      const bar = Math.floor(step / 16);
+      const stepInBar = step % 16;
+      const when = audioCtx.currentTime + Math.max(0, stepTime - pos);
+      Logic.backingEventsForBar(game.lesson.genre, game.mode, bar)
+        .filter(e => e.step === stepInBar)
+        .forEach(e => playBackingEvent(e, when, spb, game.mode));
+    }
+    game.nextMusicStep++;
+  }
+}
+function resyncMusicStep(){
+  const spb = secPerBeat();
+  game.nextMusicStep = Math.max(0, Math.ceil(songPos() / (spb / 4)));
 }
 function playClick(level, when, sound){
   /* level: 2 = inicio de compás, 1 = pulso, 0 = subdivisión */
@@ -1146,15 +1580,18 @@ const game = {
   step: 4, runBpm: 60, totalBeatsRun: 16, isPreview: false,
   notes: [],          /* {beat,originalBeat,time,value,judged,result,deltaMs} */
   startAt: 0, pausedAt: 0, pausedTotal: 0,
-  countdownBeats: 4, nextSubdiv: -4,
+  countdownBeats: 4, nextSubdiv: -4, nextMusicStep: 0,
   score: 0, combo: 0, maxCombo: 0, earned: 0,
-  counts: {perfect:0, early:0, late:0, miss:0, wrong:0},
+  counts: {perfect:0, early:0, late:0, miss:0, wrong:0, holdBreak:0},
+  heldValues: new Set(), /* teclas mantenidas ahora mismo (notas largas) */
   wrongPresses: [],
   waitTracker: null, waiting: false, waitPos: 0, waitStartedAt: 0,
   loopInfo: null, loopPass: 1,
   loopStats: {passes:0, earned:0, notes:0, bestAccuracy:0},
   lastReview: null,
   feedback: "", feedbackColor: "#f2f4f3", feedbackAt: 0,
+  externalClock: null, /* embed oficial: () -> segundos de chart */
+  customSongId: null, noLoopWait: false,
   active: new Map(),  /* value -> {until,color} destello de tecla/pad */
   floaters: [],       /* textos flotantes en el canvas */
   particles: []       /* chispas al acertar */
@@ -1165,10 +1602,10 @@ function practiceBpmFor(lesson){
     Math.round(lesson.bpm * 0.5), Math.round(lesson.bpm * 1.2));
 }
 function loopActive(){
-  return game.playMode === "practica" && progress.loop.enabled && !game.isPreview;
+  return game.playMode === "practica" && progress.loop.enabled && !game.isPreview && !game.noLoopWait;
 }
 function waitActive(){
-  return game.playMode === "practica" && progress.waitMode && !game.isPreview;
+  return game.playMode === "practica" && progress.waitMode && !game.isPreview && !game.noLoopWait;
 }
 function stepSourceNotes(){
   return Logic.stepNotes(game.lesson.notes, game.step);
@@ -1182,10 +1619,15 @@ function valueLabel(value){
 }
 function currentBpm(){ return game.runBpm || (game.lesson ? game.lesson.bpm : 60); }
 function secPerBeat(){ return 60 / currentBpm(); }
-function songPos(){
+function songPosAt(nowMs){
+  if (game.externalClock) return game.externalClock();
   if (game.state === "paused") return (game.pausedAt - game.startAt - game.pausedTotal) / 1000;
   if (game.waiting) return game.waitPos;
-  return (performance.now() - game.startAt - game.pausedTotal) / 1000;
+  return ((nowMs == null ? performance.now() : nowMs) - game.startAt - game.pausedTotal) / 1000;
+}
+function songPos(){ return songPosAt(performance.now()); }
+function currentOffsetMs(){
+  return (window.__v3 && window.__v3.currentOffsetMs) ? window.__v3.currentOffsetMs() : 0;
 }
 function leadSeconds(){ return clamp(4 * secPerBeat(), 1.5, 3.4); }
 
@@ -1213,7 +1655,8 @@ function updateHud(){
   $("startBtn").textContent = (game.state === "playing" || game.state === "countdown") ? "▶ Empezar de nuevo" : "▶ Empezar";
 }
 function resetRun(){
-  game.runBpm = game.playMode === "practica" ? practiceBpmFor(game.lesson) : game.lesson.bpm;
+  game.runBpm = (game.playMode === "practica" && !game.noLoopWait)
+    ? practiceBpmFor(game.lesson) : game.lesson.bpm;
   const spb = secPerBeat();
   const source = stepSourceNotes();
   if (loopActive()){
@@ -1222,23 +1665,29 @@ function resetRun(){
     game.totalBeatsRun = built.loop.beats;
     game.notes = built.notes.map(n => ({
       beat: n.beat, originalBeat: n.originalBeat, time: n.beat * spb, value: n.value,
+      durBeats: n.durBeats || 0.5, durSec: (n.durBeats || 0.5) * spb,
+      holdState: "pending", holdPendingPoints: 0,
       judged:false, result:null, deltaMs:null, previewPlayed:false
     }));
   } else {
     game.loopInfo = null;
     game.totalBeatsRun = stepTotalBars() * 4;
-    game.notes = source.map(([beat, value]) => ({
+    game.notes = source.map(([beat, value, durBeats]) => ({
       beat, originalBeat: beat, time: beat * spb, value,
+      durBeats: durBeats || 0.5, durSec: (durBeats || 0.5) * spb,
+      holdState: "pending", holdPendingPoints: 0,
       judged:false, result:null, deltaMs:null, previewPlayed:false
     }));
   }
   game.waitTracker = waitActive() ? Logic.createWaitMode(game.notes) : null;
   game.waiting = false;
   game.score = 0; game.combo = 0; game.maxCombo = 0; game.earned = 0;
-  game.counts = {perfect:0, early:0, late:0, miss:0, wrong:0};
+  game.counts = {perfect:0, early:0, late:0, miss:0, wrong:0, holdBreak:0};
+  game.heldValues.clear();
   game.wrongPresses = [];
   game.floaters = []; game.particles = []; game.pausedTotal = 0; game.pausedFrom = null;
   game.nextSubdiv = -game.countdownBeats * (progress.metroSubdiv || 1);
+  game.nextMusicStep = 0; /* la música arranca en t=0, ni un paso antes */
   $("progressFill").style.width = "0%";
   updateHud();
 }
@@ -1262,11 +1711,14 @@ function startRun(preview){
     : "Tocar a tempo objetivo (" + game.lesson.bpm + " BPM), paso " + game.step + ". ";
   setFeedback(preview ? "Vista previa: escucha y mira dónde cae cada nota." : modeText + "Prepárate…", "#b8bfc7");
   updateHud();
+  if (window.__v3Hooks) window.__v3Hooks.onStart(preview);
 }
 function pauseRun(){
+  if (window.__v3Hooks) window.__v3Hooks.onPauseToggle(game.state === "paused");
   if (game.state === "paused"){
     const pausedMs = performance.now() - game.pausedAt;
     game.pausedTotal += pausedMs;
+    resyncMusicStep();
     if (game.waiting) game.waitStartedAt += pausedMs;
     game.state = game.pausedFrom || "playing";
     game.pausedFrom = null;
@@ -1280,6 +1732,7 @@ function pauseRun(){
   updateHud();
 }
 function stopToIdle(message){
+  if (window.__v3Hooks) window.__v3Hooks.onStop();
   game.state = "idle"; game.pausedFrom = null; game.waiting = false; game.isPreview = false;
   resetRun();
   if (message) setFeedback(message, "#b8bfc7");
@@ -1300,7 +1753,7 @@ function renderReview(review){
     bar.notes.forEach(n => {
       const ms = n.deltaMs === null ? "" : " (" + (n.deltaMs > 0 ? "+" : "") + n.deltaMs + " ms)";
       html += "<span class=\"note-chip " + n.result + "\">" + valueLabel(n.value) + " · " +
-        labels[n.result] + ms + "</span>";
+        labels[n.result] + ms + (n.holdBroken ? " · soltó antes" : "") + "</span>";
     });
     html += "</div></div>";
   });
@@ -1329,7 +1782,8 @@ function finishRun(manual){
   game.waiting = false;
   const reviewNotes = (manual ? judgedNotes : game.notes).map(n => ({
     beat: n.originalBeat, value: n.value,
-    result: n.judged ? n.result : "miss", deltaMs: n.deltaMs
+    result: n.judged ? n.result : "miss", deltaMs: n.deltaMs,
+    holdBroken: !!n.holdBroken
   }));
   let review = Logic.buildReview(reviewNotes);
   if (manual && !review.total && game.lastLoopReview) review = game.lastLoopReview;
@@ -1346,7 +1800,7 @@ function finishRun(manual){
   if (game.playMode === "practica"){
     xpGained = 5 + Math.min(15, game.loopStats.passes * 2);
     prevStep.practiced = (prevStep.practiced || 0) + 1;
-    if (progress.autoBpm){
+    if (progress.autoBpm && !game.noLoopWait){
       const before = practiceBpmFor(game.lesson);
       const after = Logic.nextAutoBpm(before, game.lesson.bpm, accuracy, true);
       if (after !== before){
@@ -1412,11 +1866,16 @@ function finishRun(manual){
   $("resXp").textContent = "+" + xpGained + " XP";
   $("adviceText").textContent = Logic.adviceFor(review);
   $("unlockText").textContent = [autoNote,
+    game.counts.holdBreak ? "Notas largas soltadas antes: " + game.counts.holdBreak +
+      " (fallo parcial: mantén la tecla hasta que la línea termine de cruzar)." : "",
     newly.length ? "Nuevo trofeo: " + newly.join(", ") + "." : ""].filter(Boolean).join(" ");
   renderReview(review);
   const list = game.mode === "keys" ? KEYS_LESSONS : PADS_LESSONS;
   const idx = list.indexOf(game.lesson);
-  if (game.step < 4){
+  if (game.customSongId){
+    $("nextBtn").disabled = false;
+    $("nextBtn").textContent = "Volver a Mis canciones";
+  } else if (game.step < 4){
     $("nextBtn").disabled = false;
     $("nextBtn").textContent = "Siguiente paso (" + (game.step + 1) + " de 4)";
   } else {
@@ -1424,6 +1883,7 @@ function finishRun(manual){
     $("nextBtn").textContent = idx >= list.length - 1 ? "Última lección" : "Siguiente lección";
   }
   $("resultsPanel").hidden = false;
+  if (window.__v3Hooks) window.__v3Hooks.onFinish();
   setFeedback("Precisión " + Math.round(accuracy) + " % · +" + xpGained + " XP · Nivel " + levelFromXp(progress.xp), "#35d0a5");
   updateHud();
 }
@@ -1438,11 +1898,25 @@ function flashActive(value, color, ms){
     }
   });
 }
+const HOLD_MIN_BEATS = 0.75;
+function isLongNote(note){
+  return game.mode === "keys" && note.durBeats >= HOLD_MIN_BEATS && !game.waitTracker;
+}
 function awardHit(note, deltaMs, label, color){
   const result = Logic.classifyTiming(deltaMs);
   note.judged = true; note.result = result; note.deltaMs = Math.round(deltaMs);
   game.counts[result]++;
-  const points = Logic.pointsFor(deltaMs);
+  let points = Logic.pointsFor(deltaMs);
+  if (isLongNote(note)){
+    /* Nota larga: 60 % por entrar a tiempo y 40 % por mantener hasta el
+       final. Soltar antes = fallo parcial (pierdes ese 40 % y el combo). */
+    note.holdPendingPoints = Math.round(points * 0.4);
+    points -= note.holdPendingPoints;
+    note.holdState = "holding";
+    label += " · mantén…";
+  } else {
+    note.holdState = "done";
+  }
   game.combo++; game.maxCombo = Math.max(game.maxCombo, game.combo);
   game.earned += points; game.score += points;
   flashActive(note.value, color, 320);
@@ -1457,11 +1931,14 @@ function awardHit(note, deltaMs, label, color){
   setFeedback(label + (game.combo >= 8 ? " · Combo ×" + game.combo : ""), color);
   updateHud();
 }
-function pressValue(value, velocity, source){
+function pressValue(value, velocity, source, eventTimeMs){
+  if (window.__v3PressHook && window.__v3PressHook(value, velocity, source, eventTimeMs)) return;
+  if (game.mode === "keys") game.heldValues.add(value);
   /* Suena siempre, también en libre, para probar el instrumento. */
   if (game.mode === "keys") playPiano(value, velocity); else playPad(value, velocity);
   flashActive(value, "#35d0a5");
-  if (game.state !== "playing") return;
+  if (game.state !== "playing" &&
+      !(game.state === "countdown" && songPos() >= -HIT_WINDOW)) return;
   /* Wait Mode: la música está congelada esperando esta nota. */
   if (game.waiting && game.waitTracker){
     const res = game.waitTracker.press(value);
@@ -1482,6 +1959,7 @@ function pressValue(value, velocity, source){
       game.waiting = false;
       const subdiv = progress.metroSubdiv || 1;
       game.nextSubdiv = Math.floor(songPos() / secPerBeat() * subdiv) + 1;
+      resyncMusicStep();
       if (!res.done) setFeedback("Bien. La música sigue…", "#35d0a5");
       updateHud();
     } else {
@@ -1490,11 +1968,14 @@ function pressValue(value, velocity, source){
     }
     return;
   }
-  const pos = songPos();
+  /* Juicio con la hora exacta del golpe (MIDI/teclado/ratón) y el desfase
+     calibrado de tu dispositivo restado: el verde es justo en tu equipo. */
+  const pos = songPosAt(eventTimeMs == null ? performance.now() : eventTimeMs);
+  const offsetSec = currentOffsetMs() / 1000;
   let best = null, bestDelta = Infinity;
   for (const note of game.notes){
     if (note.judged || note.value !== value) continue;
-    const delta = pos - note.time;
+    const delta = pos - offsetSec - note.time;
     if (Math.abs(delta) <= HIT_WINDOW && Math.abs(delta) < Math.abs(bestDelta)){
       best = note; bestDelta = delta;
     }
@@ -1516,10 +1997,33 @@ function pressValue(value, velocity, source){
   else if (kind === "early") awardHit(best, deltaMs, "Adelantado " + ms + " ms", "#ff9f43");
   else awardHit(best, deltaMs, "Tarde " + ms + " ms", "#a78bfa");
 }
-function releaseValue(value){
+function breakHold(note){
+  note.holdState = "broken";
+  note.holdBroken = true;
+  game.counts.holdBreak++;
+  game.combo = 0;
+  game.floaters.push({value: note.value, text: "Soltaste antes", color: "#fb923c",
+    at: performance.now()});
+  setFeedback("Soltaste antes de tiempo: fallo parcial, pierdes el resto de esa nota larga.", "#fb923c");
+  updateHud();
+}
+function releaseValue(value, eventTimeMs){
+  game.heldValues.delete(value);
+  if (window.__v3ReleaseHook) window.__v3ReleaseHook(value, eventTimeMs);
   const a = game.active.get(value);
   if (a) a.until = Math.min(a.until, performance.now() + 60);
+  if (game.mode !== "keys" || game.state !== "playing") return;
+  const pos = songPosAt(eventTimeMs == null ? performance.now() : eventTimeMs);
+  for (const note of game.notes){
+    if (note.value === value && note.holdState === "holding" &&
+        pos < note.time + note.durSec - 0.18){
+      breakHold(note);
+    }
+  }
 }
+window.addEventListener("blur", () => {
+  [...game.heldValues].forEach(v => releaseValue(v));
+});
 function nextLoopPass(){
   const passAccuracy = game.notes.length ? game.earned / (game.notes.length * 300) * 100 : 0;
   game.lastLoopReview = Logic.buildReview(game.notes.map(n => ({
@@ -1593,6 +2097,7 @@ function tickEngine(){
   } else {
     game.nextSubdiv = Math.floor(pos / secPerBeat() * subdiv) + 1;
   }
+  scheduleBacking(pos);
   if (game.state === "preview"){
     for (const note of game.notes){
       if (!note.previewPlayed && pos >= note.time){
@@ -1604,7 +2109,7 @@ function tickEngine(){
   }
   if (game.state === "playing" && !game.waitTracker){
     for (const note of game.notes){
-      if (!note.judged && pos - note.time > HIT_WINDOW){
+      if (!note.judged && pos - currentOffsetMs() / 1000 - note.time > HIT_WINDOW){
         note.judged = true; note.result = "miss"; note.deltaMs = null;
         game.counts.miss++; game.combo = 0;
         flashActive(note.value, "#ff6b6b", 300);
@@ -1614,8 +2119,28 @@ function tickEngine(){
       }
     }
   }
+  if (game.state === "playing" && game.mode === "keys"){
+    for (const note of game.notes){
+      if (note.holdState !== "holding") continue;
+      const end = note.time + note.durSec;
+      if (pos >= end - 0.12){
+        note.holdState = "done";
+        game.earned += note.holdPendingPoints;
+        game.score += note.holdPendingPoints;
+        note.holdPendingPoints = 0;
+        game.floaters.push({value: note.value, text: "¡Mantenida!", color: "#22d3ee",
+          at: performance.now()});
+        flashActive(note.value, "#22d3ee", 320);
+        updateHud();
+      } else if (!game.heldValues.has(note.value) && pos > note.time + 0.08){
+        breakHold(note);
+      }
+    }
+  }
   const totalSec = game.totalBeatsRun * secPerBeat();
   $("progressFill").style.width = clamp(pos / totalSec * 100, 0, 100) + "%";
+  const padsFill = $("padsProgressFill");
+  if (padsFill) padsFill.style.width = clamp(pos / totalSec * 100, 0, 100) + "%";
   if (game.state === "playing" && loopActive() && pos >= totalSec){
     nextLoopPass();
     return;
@@ -1671,12 +2196,11 @@ function targetFor(value){
     const {hitY, whiteW} = keysLayout();
     return {x: keyCenterX(value), y: hitY, w: isBlack(value) ? whiteW * 0.62 : whiteW * 0.86};
   }
-  const {cellW} = padsLayout();
-  const c = padCenter(value);
-  return {x: c.x, y: c.y, w: Math.min(cellW * 0.72, 120)};
+  const layout = padsTimelineLayout();
+  return {x: layout.playheadX, y: layout.laneY(value), w: 34};
 }
-const PAD_COLORS = {kick:"#e8ecea", snare:"#ffd166", hat:"#35d0a5", openhat:"#7be3c3",
-  clap:"#ff9f43", tom:"#a78bfa", shaker:"#8d96a1", perc:"#f28bb4"};
+const PAD_COLORS = {kick:"#22d3ee", snare:"#fb923c", hat:"#34d399", openhat:"#6ee7b7",
+  clap:"#facc15", tom:"#a78bfa", shaker:"#94a3b8", perc:"#f472b6"};
 function roundRect(c, x, y, w, h, r){
   c.beginPath();
   c.moveTo(x + r, y);
@@ -1686,48 +2210,78 @@ function roundRect(c, x, y, w, h, r){
 }
 function drawGame(){
   const c = ctx2d, W = viewW, H = viewH;
-  const now = performance.now();
-  const pos = ["countdown","playing","preview","paused"].includes(game.state) ? songPos() : -999;
+  const rawNow = performance.now();
+  const now = game.state === "paused" ? game.pausedAt : rawNow; /* pausa congela */
+  const rawPos = ["countdown","playing","preview","paused","idle"].includes(game.state)
+    ? songPos() : -999;
+  /* Nada se mueve hasta que empieza el tiempo: en posición, vista previa
+     y cuenta atrás todo queda quieto en la posición inicial (t=0). */
+  const pos = rawPos > -900 ? Logic.frozenPos(rawPos) : rawPos;
   const lead = leadSeconds();
   const accent = window.__themeAccent || "#35d0a5";
-  /* Fondo con profundidad */
+  if (game.mode === "pads"){ drawPadsTimeline(c, pos, lead, accent, now, rawPos); return; }
+  /* Fondo gris oscuro, misma familia visual que Pads */
   const bgGrad = c.createLinearGradient(0, 0, 0, H);
-  bgGrad.addColorStop(0, "#0a0c10"); bgGrad.addColorStop(0.65, "#0d1015"); bgGrad.addColorStop(1, "#0a0c0f");
+  bgGrad.addColorStop(0, "#2e3138"); bgGrad.addColorStop(0.65, "#282b31"); bgGrad.addColorStop(1, "#23262c");
   c.fillStyle = bgGrad; c.fillRect(0, 0, W, H);
 
   const hitY = game.mode === "keys" ? keysLayout().hitY : padsLayout().gridTop;
 
-  /* Carriles con brillo alterno y luz en el destino de la próxima nota */
+  /* Carriles verticales claros: cada nota cae recta por su carril hasta su
+     tecla/pad. En Keys, carril por tecla blanca y carril estrecho oscuro
+     para las negras; en Pads, una columna por columna de pads. */
   if (game.mode === "keys"){
     const {whiteW} = keysLayout();
     WHITE_MIDIS.forEach((m, i) => {
-      if (i % 2 === 0){ c.fillStyle = "rgba(255,255,255,0.025)"; c.fillRect(i * whiteW, 0, whiteW, hitY); }
-      c.strokeStyle = "rgba(255,255,255,0.05)"; c.lineWidth = 1;
-      c.beginPath(); c.moveTo(i * whiteW, 0); c.lineTo(i * whiteW, hitY); c.stroke();
+      c.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.045)" : "rgba(255,255,255,0.012)";
+      c.fillRect(i * whiteW, 0, whiteW, hitY);
+      c.strokeStyle = "rgba(255,255,255,0.10)"; c.lineWidth = 1;
+      c.beginPath(); c.moveTo(i * whiteW + 0.5, 0); c.lineTo(i * whiteW + 0.5, hitY); c.stroke();
     });
+    for (let m = KEYS_LOW; m <= KEYS_HIGH; m++){
+      if (!isBlack(m)) continue;
+      const bx = keyCenterX(m), bw = whiteW * 0.62;
+      c.fillStyle = "rgba(0,0,0,0.42)";
+      c.fillRect(bx - bw / 2, 0, bw, hitY);
+      c.strokeStyle = "rgba(53,208,165,0.16)";
+      c.strokeRect(bx - bw / 2 + 0.5, -1, bw - 1, hitY + 1);
+    }
     [60, 72].forEach(m => {
-      c.fillStyle = "rgba(53,208,165,0.55)";
+      c.fillStyle = "rgba(53,208,165,0.65)";
       c.font = "700 11px system-ui"; c.textAlign = "center";
       c.fillText(midiNameEs(m), keyCenterX(m), 16);
     });
   } else {
-    const {cellW} = padsLayout();
+    const {cellW, gridTop, cellH} = padsLayout();
     for (let i = 0; i < 4; i++){
-      if (i % 2 === 0){ c.fillStyle = "rgba(255,255,255,0.025)"; c.fillRect(i * cellW, 0, cellW, hitY); }
-      c.strokeStyle = "rgba(255,255,255,0.05)"; c.lineWidth = 1;
-      c.beginPath(); c.moveTo(i * cellW, 0); c.lineTo(i * cellW, hitY); c.stroke();
+      c.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.045)" : "rgba(255,255,255,0.012)";
+      c.fillRect(i * cellW, 0, cellW, hitY);
+      c.strokeStyle = "rgba(255,255,255,0.10)"; c.lineWidth = 1;
+      c.beginPath(); c.moveTo(i * cellW + 0.5, 0); c.lineTo(i * cellW + 0.5, hitY); c.stroke();
+    }
+    /* Guías horizontales a la altura de cada fila de pads */
+    c.strokeStyle = "rgba(255,255,255,0.05)";
+    for (let r = 1; r < 4; r++){
+      c.beginPath(); c.moveTo(0, gridTop + r * cellH + 0.5);
+      c.lineTo(W, gridTop + r * cellH + 0.5); c.stroke();
     }
   }
-  /* Resplandor del carril de la siguiente nota */
-  if (game.lesson && pos > -900 && game.state === "playing"){
-    const next = game.notes.find(n => !n.judged && n.time >= pos - 0.05);
-    if (next){
-      const t = targetFor(next.value);
+  /* Carril iluminado al acercarse cada nota (más luz cuanto más cerca) */
+  if (game.lesson && pos > -900 && ["playing","preview","countdown"].includes(game.state)){
+    let lit = 0;
+    for (const note of game.notes){
+      const dt = note.time - pos;
+      if (note.judged || dt < 0 || dt > lead || lit >= 10) continue;
+      lit++;
+      const t = targetFor(note.value);
+      const closeness = 1 - dt / lead;
       const laneGrad = c.createLinearGradient(0, 0, 0, hitY);
       laneGrad.addColorStop(0, "rgba(53,208,165,0)");
-      laneGrad.addColorStop(1, "rgba(53,208,165,0.13)");
+      laneGrad.addColorStop(1, "rgba(53,208,165," + (0.04 + closeness * closeness * 0.20) + ")");
       c.fillStyle = laneGrad;
-      c.fillRect(t.x - t.w * 0.75, 0, t.w * 1.5, hitY);
+      const laneW = game.mode === "keys" && !isBlack(note.value)
+        ? keysLayout().whiteW : t.w * 1.35;
+      c.fillRect(t.x - laneW / 2, 0, laneW, hitY);
     }
   }
 
@@ -1740,8 +2294,8 @@ function drawGame(){
       if (dt < 0 || dt > lead) continue;
       const y = hitY - (dt / lead) * hitY;
       const isBar = ((b % 4) + 4) % 4 === 0;
-      c.strokeStyle = isBar ? "rgba(53,208,165,0.30)" : "rgba(255,255,255,0.07)";
-      c.lineWidth = isBar ? 1.6 : 1;
+      c.strokeStyle = isBar ? "rgba(53,208,165,0.34)" : "rgba(255,255,255,0.08)";
+      c.lineWidth = isBar ? 2 : 1;
       c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke();
     }
   }
@@ -1766,59 +2320,75 @@ function drawGame(){
     c.fillText(barLabel, W / 2, 31);
   }
 
-  /* Línea de llegada con brillo */
+  /* Línea de golpeo nítida que pulsa con cada beat */
+  const beatPhase = pos > 0 ? 1 - (((pos / secPerBeat()) % 1) + 1) % 1 : 0;
+  const pulse = ["playing","preview"].includes(game.state) && pos > 0
+    ? Math.pow(beatPhase, 2.2) : 0;
   c.save();
-  c.shadowColor = accent; c.shadowBlur = 14;
-  c.fillStyle = accent; c.fillRect(0, hitY - 1.5, W, 3);
+  c.shadowColor = accent; c.shadowBlur = 10 + pulse * 22;
+  c.fillStyle = accent;
+  c.fillRect(0, hitY - (1.5 + pulse * 1.6), W, 3 + pulse * 3.2);
+  c.globalAlpha = 0.25 + pulse * 0.45;
+  c.fillRect(0, hitY - 7 - pulse * 5, W, 1.4);
   c.restore();
 
   /* Instrumento: piano o rejilla de pads */
   if (game.mode === "keys") drawPiano(c); else drawPads(c);
 
-  /* Notas cayendo con estela */
+  /* Notas-línea verticales: la longitud es la duración. Mantén la tecla
+     mientras la línea cruza la zona de golpeo; se va consumiendo. */
   if (game.lesson && pos > -900){
     for (const note of game.notes){
       const dt = note.time - pos;
-      if (dt > lead || dt < -0.35) continue;
-      if (note.judged && note.result !== "miss" && dt < 0) continue;
+      const endDt = note.time + note.durSec - pos;
+      if (dt > lead || endDt < -0.3) continue;
+      if (note.judged && note.holdState !== "holding" && dt < 0 && note.result !== "miss") continue;
       const target = targetFor(note.value);
-      const p = 1 - dt / lead;
-      const y = -26 + p * (target.y + 26);
-      const w = target.w, h = 27;
+      const w = target.w;
+      const yBottom = Logic.keysNoteBottomY(note.time, pos, hitY, lead);
+      const lineH = Math.max(26, (note.durSec / lead) * hitY);
+      let yTop = yBottom - lineH;
+      let drawBottom = yBottom;
+      const holding = note.holdState === "holding";
+      if ((note.result === "miss" || note.holdState === "broken") && drawBottom > hitY){
+        drawBottom = hitY; /* el fallo no se mete en el piano */
+      }
+      if (holding && pos >= note.time){
+        /* Consumiéndose: lo ya cruzado desaparece tras la línea de golpeo. */
+        drawBottom = hitY;
+        yTop = hitY - Math.max(0, (endDt / lead) * hitY);
+      }
+      if (drawBottom < -10 || yTop > hitY + 40) continue;
       let fill;
-      if (note.result === "miss") fill = "#ff6b6b";
-      else if (game.mode === "keys") fill = isBlack(note.value) ? "#35d0a5" : "#eef1ef";
-      else fill = PAD_COLORS[PADS[note.value].type] || "#e8ecea";
+      if (note.result === "miss" || note.holdState === "broken") fill = "#fb923c";
+      else if (holding) fill = "#22d3ee";
+      else if (note.result === "perfect") fill = "#35d0a5";
+      else fill = isBlack(note.value) ? "#22d3ee" : "#eef1ef";
       const noteX = clamp(target.x, w/2 + 2, W - w/2 - 2);
       c.save();
-      if (note.result === "miss") c.globalAlpha = clamp(1 + dt / 0.35, 0, 1);
-      /* Estela de luz */
-      if (!note.judged && dt > 0){
-        const trail = c.createLinearGradient(0, y - 92, 0, y);
-        trail.addColorStop(0, "rgba(53,208,165,0)");
-        trail.addColorStop(1, fill);
-        c.globalAlpha *= 0.30;
-        c.fillStyle = trail;
-        roundRect(c, noteX - w * 0.30, y - 92, w * 0.60, 92, 8); c.fill();
-        c.globalAlpha = note.result === "miss" ? clamp(1 + dt / 0.35, 0, 1) : 1;
-      }
-      c.shadowColor = dt < 0.35 && !note.judged ? fill : "rgba(0,0,0,0.55)";
-      c.shadowBlur = dt < 0.35 && !note.judged ? 18 : 8;
-      c.shadowOffsetY = 3;
+      if (note.result === "miss") c.globalAlpha = clamp(1 + endDt / 0.3, 0, 1);
+      c.shadowColor = holding || (dt < 0.35 && dt > -0.1 && !note.judged)
+        ? fill : "rgba(0,0,0,0.55)";
+      c.shadowBlur = holding ? 22 : dt < 0.35 && !note.judged ? 16 : 7;
       c.fillStyle = fill;
-      roundRect(c, noteX - w/2, y - h/2, w, h, 8); c.fill();
-      c.shadowBlur = 0; c.shadowOffsetY = 0;
-      c.fillStyle = "rgba(255,255,255,0.35)";
-      roundRect(c, noteX - w/2 + 3, y - h/2 + 3, w - 6, 7, 4); c.fill();
+      const hDraw = Math.max(10, drawBottom - yTop);
+      roundRect(c, noteX - w/2, yTop, w, hDraw, Math.min(9, w/2)); c.fill();
+      c.shadowBlur = 0;
+      c.fillStyle = "rgba(255,255,255,0.38)";
+      roundRect(c, noteX - w/2 + 3, yTop + 3, Math.max(4, w - 6), 6, 3); c.fill();
+      if (note.durBeats >= HOLD_MIN_BEATS){
+        /* Marca de nota larga: franja en el extremo que hay que aguantar. */
+        c.fillStyle = "rgba(16,18,20,0.55)";
+        c.fillRect(noteX - w/2 + 3, yTop + 11, Math.max(4, w - 6), 3);
+      }
       c.fillStyle = "#101214";
       c.font = "800 " + (w < 44 ? 10 : 12) + "px system-ui";
       c.textAlign = "center"; c.textBaseline = "middle";
-      const label = game.mode === "keys" ? midiNameEs(note.value) : PADS[note.value].key;
-      c.fillText(label, noteX, y + 2);
+      const labelY = clamp(drawBottom - 14, yTop + 12, hitY - 12);
+      if (drawBottom > 24 && yTop < hitY - 8) c.fillText(midiNameEs(note.value), noteX, labelY);
       c.restore();
-      /* Anillo de aviso en el destino cuando la nota está cerca */
       if (!note.judged && dt > 0 && dt < 0.3){
-        c.strokeStyle = "rgba(53,208,165," + (0.9 - dt * 2) + ")";
+        c.strokeStyle = "rgba(34,211,238," + (0.9 - dt * 2) + ")";
         c.lineWidth = 2.5;
         c.beginPath();
         c.arc(target.x, target.y, 14 + dt * 46, 0, Math.PI * 2);
@@ -1870,8 +2440,8 @@ function drawGame(){
   /* Capas de estado */
   c.textAlign = "center";
   if (game.state === "countdown"){
-    const n = clamp(Math.ceil(-pos / secPerBeat()), 1, 4);
-    const frac = 1 - ((-pos / secPerBeat()) - (n - 1));
+    const n = clamp(Math.ceil(-rawPos / secPerBeat()), 1, 4);
+    const frac = 1 - ((-rawPos / secPerBeat()) - (n - 1));
     c.fillStyle = "rgba(0,0,0,0.45)"; c.fillRect(0, 0, W, hitY);
     c.strokeStyle = "rgba(255,255,255,0.16)"; c.lineWidth = 7;
     c.beginPath(); c.arc(W/2, hitY/2 - 8, 62, 0, Math.PI * 2); c.stroke();
@@ -1905,6 +2475,7 @@ function drawGame(){
   }
 }
 function activeColor(value){
+  if (game.mode === "keys" && game.heldValues.has(value)) return "#22d3ee";
   const a = game.active.get(value);
   if (a && performance.now() < a.until) return a.color;
   if (a) game.active.delete(value);
@@ -1961,6 +2532,179 @@ function drawPads(c){
     c.font = "600 11px system-ui";
     c.fillText("Tecla " + pad.key, x + cellW/2, y + cellH/2 + 29);
   });
+}
+/* ===== Reproductor Pads: timeline horizontal hacia playhead fijo ===== */
+function padDisplayIndex(pad){
+  if (!progress.padFlip) return pad;
+  const row = Math.floor(pad / 4), col = pad % 4;
+  return row * 4 + (3 - col);
+}
+const LANE_RANK = {openhat:0, hat:1, shaker:2, perc:3, clap:4, snare:5, tom:6, kick:7};
+function padsLanes(){
+  const values = new Set();
+  const source = game.notes && game.notes.length ? game.notes.map(n => n.value)
+    : (game.lesson ? stepSourceNotes().map(n => n[1]) : [12, 13, 14, 15]);
+  source.forEach(v => values.add(v));
+  if (!values.size) [12, 13, 14, 15].forEach(v => values.add(v));
+  return [...values].sort((a, b) =>
+    (LANE_RANK[PADS[a].type] - LANE_RANK[PADS[b].type]) || a - b);
+}
+function padsTimelineLayout(){
+  const lanes = padsLanes();
+  const gutter = viewW < 560 ? 88 : 132;
+  const top = 40, bottom = viewH - 20;
+  const laneH = Math.max(34, (bottom - top) / lanes.length);
+  const playheadX = gutter + (viewW - gutter) * 0.32;
+  const pxPerBeat = (viewW - gutter) / 9;
+  return {lanes, gutter, top, bottom, laneH, playheadX, pxPerBeat,
+    laneY: (value) => {
+      const i = lanes.indexOf(value);
+      return top + ((i < 0 ? lanes.length - 1 : i) + 0.5) * laneH;
+    }};
+}
+function drawMiniPadGrid(c, x, y, activePad, color){
+  const cell = 8, gap = 2;
+  for (let i = 0; i < 16; i++){
+    const disp = padDisplayIndex(i);
+    const cx = x + (disp % 4) * (cell + gap), cy = y + Math.floor(disp / 4) * (cell + gap);
+    c.fillStyle = i === activePad ? color : "rgba(255,255,255,0.28)";
+    c.fillRect(cx, cy, cell, cell);
+  }
+}
+function drawPadsTimeline(c, pos, lead, accent, now, rawPos){
+  const W = viewW, H = viewH;
+  const layout = padsTimelineLayout();
+  const {lanes, gutter, top, laneH, playheadX, pxPerBeat} = layout;
+  const bg = c.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#34373f"); bg.addColorStop(0.55, "#2c2f36"); bg.addColorStop(1, "#26292f");
+  c.fillStyle = bg; c.fillRect(0, 0, W, H);
+  /* Carriles horizontales por sonido con etiqueta y mini-rejilla 4x4 */
+  lanes.forEach((pad, i) => {
+    const y = top + i * laneH, cy = y + laneH / 2;
+    if (i % 2 === 0){ c.fillStyle = "rgba(255,255,255,0.035)"; c.fillRect(gutter, y, W - gutter, laneH); }
+    const color = PAD_COLORS[PADS[pad].type];
+    const active = activeColor(pad);
+    if (active){
+      c.fillStyle = "rgba(255,255,255,0.07)"; c.fillRect(gutter, y, W - gutter, laneH);
+    }
+    drawMiniPadGrid(c, 14, cy - 19, pad, color);
+    c.fillStyle = active || "#e5e7eb";
+    c.font = "800 " + (PADS[pad].name.length > 8 || gutter < 100 ? 10 : 12) + "px system-ui";
+    c.textAlign = "left"; c.textBaseline = "middle";
+    c.fillText(PADS[pad].name.toUpperCase(), 58, cy);
+    c.strokeStyle = "rgba(255,255,255,0.35)"; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(gutter, cy + 0.5); c.lineTo(W, cy + 0.5); c.stroke();
+  });
+  c.fillStyle = "rgba(0,0,0,0.22)"; c.fillRect(0, 0, gutter, H);
+  c.strokeStyle = "rgba(255,255,255,0.14)";
+  c.beginPath(); c.moveTo(gutter + 0.5, 0); c.lineTo(gutter + 0.5, H); c.stroke();
+  /* Líneas verticales de compás y beat que se desplazan */
+  if (pos > -900 && game.lesson){
+    const posBeats = pos / secPerBeat();
+    const firstBeat = Math.floor(posBeats - 4);
+    for (let b = firstBeat; b < posBeats + 11; b++){
+      const x = playheadX + (b - posBeats) * pxPerBeat;
+      if (x < gutter || x > W) continue;
+      const isBar = ((b % 4) + 4) % 4 === 0;
+      c.strokeStyle = isBar ? "rgba(255,255,255,0.75)" : "rgba(255,255,255,0.16)";
+      c.lineWidth = isBar ? 2 : 1;
+      c.beginPath(); c.moveTo(x, 26); c.lineTo(x, H - 8); c.stroke();
+      if (isBar && b >= 0){
+        c.fillStyle = "rgba(229,231,235,0.75)"; c.font = "700 10px system-ui";
+        c.textAlign = "left"; c.fillText("Compás " + (Math.floor(b / 4) + 1), x + 5, 18);
+      }
+    }
+    /* Notas cuadradas del color de su pad, hacia el playhead */
+    for (const note of game.notes){
+      const x = Logic.padsNoteX(note.time, pos, playheadX, pxPerBeat, secPerBeat());
+      if (x < gutter - 30 || x > W + 30) continue;
+      const y = layout.laneY(note.value);
+      const size = clamp(laneH * 0.52, 22, 38);
+      let fill = PAD_COLORS[PADS[note.value].type];
+      if (note.result === "miss") fill = "#6b7280";
+      else if (note.result === "perfect") fill = "#ffffff";
+      else if (note.result === "early") fill = "#fb923c";
+      else if (note.result === "late") fill = "#a78bfa";
+      c.save();
+      if (x < playheadX - size) c.globalAlpha = 0.45;
+      const near = Math.abs(note.time - pos) < 0.3 && !note.judged;
+      c.shadowColor = fill; c.shadowBlur = near ? 22 : 9;
+      c.fillStyle = fill;
+      roundRect(c, x - size / 2, y - size / 2, size, size, 5); c.fill();
+      c.shadowBlur = 0;
+      c.fillStyle = "rgba(255,255,255,0.4)";
+      c.fillRect(x - size / 2 + 3, y - size / 2 + 3, size - 6, 5);
+      c.restore();
+    }
+  }
+  /* Playhead fijo con triángulo, pulsa con el beat */
+  const beatPhase = pos > 0 ? 1 - (((pos / secPerBeat()) % 1) + 1) % 1 : 0;
+  const pulse = ["playing","preview"].includes(game.state) && pos > 0
+    ? Math.pow(beatPhase, 2.2) : 0;
+  c.save();
+  c.shadowColor = "#facc15"; c.shadowBlur = 6 + pulse * 16;
+  c.fillStyle = "#fef9c3";
+  c.fillRect(playheadX - 1, 24, 2.4 + pulse * 1.4, H - 32);
+  c.beginPath();
+  c.moveTo(playheadX - 8, 12); c.lineTo(playheadX + 8, 12); c.lineTo(playheadX, 25);
+  c.closePath(); c.fillStyle = "#facc15"; c.fill();
+  c.restore();
+  /* Partículas, juicios y combo */
+  game.particles = game.particles.filter(pt => now - pt.at < pt.life);
+  for (const pt of game.particles){
+    const age = (now - pt.at) / 1000;
+    c.save(); c.globalAlpha = clamp(1 - (now - pt.at) / pt.life, 0, 1);
+    c.fillStyle = pt.color;
+    c.beginPath(); c.arc(pt.x + pt.vx * age, pt.y + pt.vy * age + 160 * age * age, 3.2, 0, Math.PI * 2); c.fill();
+    c.restore();
+  }
+  game.floaters = game.floaters.filter(f => now - f.at < 800);
+  for (const f of game.floaters){
+    const age = (now - f.at) / 800;
+    c.save(); c.globalAlpha = 1 - age * age; c.fillStyle = f.color;
+    c.font = "900 19px system-ui"; c.textAlign = "center";
+    c.shadowColor = "rgba(0,0,0,0.7)"; c.shadowBlur = 8;
+    c.fillText(f.text, playheadX + 64, Math.max(44, layout.laneY(f.value) - 24 - age * 40));
+    c.restore();
+  }
+  if (game.combo >= 4 && game.state === "playing"){
+    c.save(); c.fillStyle = game.combo >= 20 ? "#facc15" : "#f2f4f3";
+    c.font = "900 30px system-ui"; c.textAlign = "right";
+    c.shadowColor = "rgba(0,0,0,0.65)"; c.shadowBlur = 10;
+    c.fillText("×" + game.combo, W - 18, 46);
+    c.font = "800 11px system-ui"; c.fillStyle = "rgba(203,213,225,0.9)";
+    c.fillText("COMBO", W - 18, 64); c.restore();
+  }
+  /* Capas de estado */
+  c.textAlign = "center";
+  if (game.state === "countdown"){
+    const n = clamp(Math.ceil(-(rawPos == null ? pos : rawPos) / secPerBeat()), 1, 4);
+    c.fillStyle = "rgba(0,0,0,0.45)"; c.fillRect(gutter, 0, W - gutter, H);
+    c.fillStyle = "#f2f4f3"; c.font = "900 72px system-ui"; c.textBaseline = "middle";
+    c.fillText(String(n), (gutter + W) / 2, H / 2 - 10);
+    c.textBaseline = "alphabetic"; c.font = "600 16px system-ui"; c.fillStyle = "#cbd5e1";
+    c.fillText(game.previewAfterCountdown ? "Vista previa…" : "Prepárate: toca cuando el cuadrado cruce la línea", (gutter + W) / 2, H / 2 + 58);
+  } else if (game.state === "paused"){
+    c.fillStyle = "rgba(0,0,0,0.55)"; c.fillRect(0, 0, W, H);
+    c.fillStyle = "#f2f4f3"; c.font = "900 42px system-ui";
+    c.fillText("Pausa", W / 2, H / 2);
+    c.font = "600 15px system-ui"; c.fillStyle = "#cbd5e1";
+    c.fillText("Espacio o Seguir para continuar", W / 2, H / 2 + 34);
+  } else if (game.state === "idle"){
+    c.fillStyle = "rgba(0,0,0,0.30)"; c.fillRect(gutter, 0, W - gutter, H);
+    c.fillStyle = "#f2f4f3"; c.font = "800 20px system-ui";
+    c.fillText("Mira «Escucha y posición» y pulsa A tocar", (gutter + W) / 2, H / 2 - 8);
+    c.font = "500 15px system-ui"; c.fillStyle = "#cbd5e1";
+    c.fillText("Cada cuadrado viaja por el carril de su sonido hasta la línea amarilla.", (gutter + W) / 2, H / 2 + 24);
+  } else if (game.waiting && game.state === "playing"){
+    c.fillStyle = "rgba(0,0,0,0.42)"; c.fillRect(gutter, 0, W - gutter, 58);
+    c.fillStyle = "#fb923c"; c.font = "900 19px system-ui";
+    const wanted = game.waitTracker ? game.waitTracker.waitingFor.map(valueLabel).join(" + ") : "";
+    c.fillText("Wait Mode: toca " + wanted, (gutter + W) / 2, 38);
+  } else if (game.state === "preview"){
+    c.fillStyle = "#facc15"; c.font = "900 14px system-ui"; c.textAlign = "left";
+    c.fillText("VISTA PREVIA", gutter + 12, 22);
+  }
 }
 function frame(){
   tickEngine();
@@ -2067,8 +2811,10 @@ function renderSteps(){
     row.appendChild(btn);
   }
 }
+var manualStepLessons = {};
 function selectStep(step){
   game.step = step;
+  manualStepLessons[game.lesson.id] = true;
   progress.stepByLesson[game.lesson.id] = step;
   saveProgress();
   $("resultsPanel").hidden = true;
@@ -2077,15 +2823,15 @@ function selectStep(step){
 }
 function firstIncompleteStep(lessonId){
   const saved = progress.lessons[lessonId] || {};
-  for (let step = 1; step <= 4; step++){
-    if (!(saved.steps && saved.steps[step] && (saved.steps[step].stars || 0) >= 1)) return step;
-  }
-  return 4;
+  const stars = [1,2,3,4].map(s => (saved.steps && saved.steps[s] && saved.steps[s].stars) || 0);
+  return Logic.nextStepForStars(stars);
 }
 function renderLessonInfo(){
   const l = game.lesson;
   const idx = (l.mode === "keys" ? KEYS_LESSONS : PADS_LESSONS).indexOf(l);
-  $("lessonTitle").innerHTML = (l.mode === "keys" ? "Keys" : "Pads") + " " + (idx + 1) + " — " + l.title +
+  $("lessonTitle").innerHTML = (idx >= 0
+      ? (l.mode === "keys" ? "Keys" : "Pads") + " " + (idx + 1) + " — "
+      : "Mis canciones — ") + l.title +
     '<span class="genre-chip">' + l.genre + "</span>";
   const banner = $("lessonBanner");
   const oldArt = banner.querySelector("svg.art");
@@ -2141,6 +2887,17 @@ function updatePlayModeUI(){
   $("playModeHelp").textContent = practica
     ? "Práctica no da estrellas: sirve para dominar. XP de participación y tiempo para tu objetivo diario."
     : "Tocar va a tempo objetivo y cuenta para estrellas, XP y cursos.";
+  if (game.noLoopWait){
+    /* Con audio de fondo o reproductor oficial el tempo lo manda la canción:
+       sin loop, sin Wait Mode y sin cambiar BPM (honesto, no fingimos). */
+    slider.disabled = true;
+    $("loopToggle").disabled = true; $("waitToggle").disabled = true;
+    $("autoBpmToggle").disabled = true;
+    $("playModeHelp").textContent += " Esta canción suena con su audio/reproductor oficial a su tempo: loop, Wait Mode y cambio de BPM no aplican aquí.";
+  } else {
+    $("loopToggle").disabled = false; $("waitToggle").disabled = false;
+    $("autoBpmToggle").disabled = false;
+  }
   renderLessonInfo();
 }
 function setPlayMode(mode){
@@ -2167,7 +2924,9 @@ function renderChipsAndHelp(){
       b.type = "button"; b.className = "chip"; b.dataset.value = midi;
       b.innerHTML = k.toUpperCase() + "<small>" + midiNameEs(midi) + "</small>";
       b.setAttribute("aria-label", "Tocar " + midiNameEs(midi) + " con la tecla " + k.toUpperCase());
-      b.addEventListener("pointerdown", (e) => { e.preventDefault(); pressValue(midi, 0.85, "chip"); });
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); pressValue(midi, 0.85, "chip", e.timeStamp); });
+      b.addEventListener("pointerup", (e) => releaseValue(midi, e.timeStamp));
+      b.addEventListener("pointerleave", (e) => releaseValue(midi, e.timeStamp));
       chips.appendChild(b);
     });
   } else {
@@ -2181,21 +2940,24 @@ function renderChipsAndHelp(){
       b.type = "button"; b.className = "chip"; b.dataset.value = i;
       b.innerHTML = pad.key + "<small>" + pad.name + "</small>";
       b.setAttribute("aria-label", "Tocar pad " + pad.name + " con la tecla " + pad.key);
-      b.addEventListener("pointerdown", (e) => { e.preventDefault(); pressValue(i, 0.95, "chip"); });
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); pressValue(i, 0.95, "chip", e.timeStamp); });
       chips.appendChild(b);
     });
   }
 }
 function selectLesson(id, announce){
-  const lesson = ALL_LESSONS.find(l => l.id === id);
+  const lesson = ALL_LESSONS.find(l => l.id === id) ||
+    (window.__customLessons && window.__customLessons[id]);
   if (!lesson) return;
   game.lesson = lesson;
+  game.customSongId = lesson.customSongId || null;
+  game.noLoopWait = !!lesson.noLoopWait;
   game.mode = lesson.mode;
   if (typeof filterState !== "undefined" && filterState.view === "route"){
     filterState.mode = lesson.mode;
     $("modeFilter").value = lesson.mode;
   }
-  game.step = progress.stepByLesson[id] || firstIncompleteStep(id);
+  game.step = (typeof manualStepLessons !== "undefined" && manualStepLessons[id] && progress.stepByLesson[id]) || firstIncompleteStep(id);
   progress.mode = game.mode; progress.lessonId = id; saveProgress();
   $("modeKeysBtn").setAttribute("aria-selected", game.mode === "keys" ? "true" : "false");
   $("modePadsBtn").setAttribute("aria-selected", game.mode === "pads" ? "true" : "false");
@@ -2221,6 +2983,11 @@ $("restartBtn").addEventListener("click", () => startRun(false));
 $("repeatBtn").addEventListener("click", () => startRun(false));
 $("closeResultsBtn").addEventListener("click", () => { $("resultsPanel").hidden = true; stopToIdle("Elige otra lección o repite esta."); });
 $("nextBtn").addEventListener("click", () => {
+  if (game.customSongId){
+    $("resultsPanel").hidden = true;
+    document.getElementById("mis-canciones").scrollIntoView();
+    return;
+  }
   if (game.step < 4){
     selectStep(game.step + 1);
     startRun(false);
@@ -2321,6 +3088,7 @@ document.addEventListener("keydown", (e) => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = (e.target && e.target.tagName) || "";
   if (["INPUT","SELECT","TEXTAREA"].includes(tag)) return;
+  if (window.__v3 && window.__v3.modalOpen && window.__v3.modalOpen()) return;
   if (e.code === "Space" && tag !== "BUTTON"){
     e.preventDefault();
     if (["playing","preview","countdown","paused"].includes(game.state)) pauseRun();
@@ -2330,15 +3098,15 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && ["playing","preview","countdown"].includes(game.state)){ pauseRun(); return; }
   const key = e.key.toLowerCase();
   if (game.mode === "keys"){
-    if (key in KEYBOARD_PIANO) pressValue(KEYBOARD_PIANO[key], 0.85, "keyboard");
+    if (key in KEYBOARD_PIANO) pressValue(KEYBOARD_PIANO[key], 0.85, "keyboard", e.timeStamp);
   } else {
     const idx = PADS.findIndex(p => p.key.toLowerCase() === key);
-    if (idx >= 0) pressValue(idx, 0.95, "keyboard");
+    if (idx >= 0) pressValue(idx, 0.95, "keyboard", e.timeStamp);
   }
 });
 document.addEventListener("keyup", (e) => {
   const key = e.key.toLowerCase();
-  if (game.mode === "keys" && key in KEYBOARD_PIANO) releaseValue(KEYBOARD_PIANO[key]);
+  if (game.mode === "keys" && key in KEYBOARD_PIANO) releaseValue(KEYBOARD_PIANO[key], e.timeStamp);
 });
 
 /* ---------- Ratón y táctil sobre el canvas ---------- */
@@ -2347,6 +3115,15 @@ function canvasPos(e){
   return {x: (e.clientX - rect.left) * viewW / rect.width,
           y: (e.clientY - rect.top) * viewH / rect.height};
 }
+let canvasPointerValue = null;
+canvas.addEventListener("pointerup", (e) => {
+  if (canvasPointerValue !== null) releaseValue(canvasPointerValue, e.timeStamp);
+  canvasPointerValue = null;
+});
+canvas.addEventListener("pointercancel", (e) => {
+  if (canvasPointerValue !== null) releaseValue(canvasPointerValue, e.timeStamp);
+  canvasPointerValue = null;
+});
 canvas.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   canvas.focus();
@@ -2370,19 +3147,20 @@ canvas.addEventListener("pointerdown", (e) => {
         if (d < bestDist){ bestDist = d; value = midi; }
       }
     }
-    if (value !== null) pressValue(value, 0.85, "pointer");
+    if (value !== null){
+      canvasPointerValue = value;
+      pressValue(value, 0.85, "pointer", e.timeStamp);
+    }
   } else {
-    const {gridTop, cellW, cellH} = padsLayout();
-    if (y >= gridTop){
-      const col = clamp(Math.floor(x / cellW), 0, 3);
-      const row = clamp(Math.floor((y - gridTop) / cellH), 0, 3);
-      pressValue(row * 4 + col, 0.95, "pointer");
-    } else if (game.state === "playing"){
-      /* Tocar el bloque que cae también cuenta si está en su momento. */
-      const pos = songPos();
-      const note = game.notes.find(n => !n.judged && Math.abs(pos - n.time) <= HIT_WINDOW &&
-        Math.abs(x - targetFor(n.value).x) <= cellW / 2);
-      if (note) pressValue(note.value, 0.95, "pointer");
+    /* Timeline horizontal: tocar un carril (o su mini-rejilla) toca ese pad. */
+    const layout = padsTimelineLayout();
+    let bestPad = null, bestDist = Infinity;
+    layout.lanes.forEach(pad => {
+      const d = Math.abs(y - layout.laneY(pad));
+      if (d < bestDist){ bestDist = d; bestPad = pad; }
+    });
+    if (bestPad !== null && bestDist <= layout.laneH * 0.75){
+      pressValue(bestPad, 0.95, "pointer", e.timeStamp);
     }
   }
 });
@@ -2390,14 +3168,25 @@ canvas.addEventListener("pointerdown", (e) => {
 /* ---------- Web MIDI real ---------- */
 const DEFAULT_PAD_MAP = {35:8,36:12,37:13,38:13,39:15,40:9,41:5,42:14,43:5,44:10,
   45:4,46:6,47:4,48:2,49:3,50:2,51:0,52:7,53:0,54:1,55:7,56:1,57:3,59:6};
-function padForMidi(note){
+let lastMidiDeviceName = null;
+function padForMidi(note, deviceName){
+  /* Orden: learn manual (ajuste fino) > asignación guardada del dispositivo
+     > perfil automático por nombre > mapa GM de batería. */
   if (progress.padMap && progress.padMap[note] !== undefined) return progress.padMap[note];
-  if (DEFAULT_PAD_MAP[note] !== undefined) return DEFAULT_PAD_MAP[note];
-  if (note >= 36 && note <= 51){
-    const rel = note - 36;
-    return (3 - Math.floor(rel / 4)) * 4 + (rel % 4);
+  const name = deviceName || lastMidiDeviceName;
+  const saved = name && progress.deviceMaps[name];
+  if (saved && saved.pads && saved.pads[note] !== undefined) return saved.pads[note];
+  if (name){
+    const profileMap = Logic.buildPadMapForProfile(Logic.detectDeviceProfile(name));
+    if (profileMap[note] !== undefined) return profileMap[note];
   }
-  return null;
+  return Logic.gmPadForNote(note);
+}
+function keyForMidi(note, deviceName){
+  const name = deviceName || lastMidiDeviceName;
+  const saved = name && progress.deviceMaps[name];
+  if (saved && saved.keys && saved.keys[note] !== undefined) return saved.keys[note];
+  return progress.foldKeys ? Logic.foldMidiToRange(note, KEYS_LOW, KEYS_HIGH) : note;
 }
 let midiAccess = null, learnMode = false, learnPad = 12;
 function renderMidiDevices(){
@@ -2409,11 +3198,17 @@ function renderMidiDevices(){
     : "Sin dispositivos MIDI detectados. Conecta tu instrumento por USB y pulsa Conectar MIDI otra vez.";
   $("learnBtn").hidden = false;
   $("resetMapBtn").hidden = false;
+  $("setupBtn").hidden = !names.length;
+  if (window.__v3Hooks) window.__v3Hooks.onDevicesChanged(names);
 }
 function onMidiMessage(event){
   const [status, note, velocity] = event.data;
   const command = status & 0xf0;
+  const deviceName = (event.target && event.target.name) || lastMidiDeviceName;
+  if (deviceName) lastMidiDeviceName = deviceName;
   if (command === 0x90 && velocity > 0){
+    /* Configuración guiada / asistente 4 toques / calibración capturan antes. */
+    if (window.__v3MidiHook && window.__v3MidiHook(note, velocity, deviceName, event.timeStamp)) return;
     if (learnMode){
       Object.keys(progress.padMap).forEach(k => {
         if (progress.padMap[k] === learnPad) delete progress.padMap[k];
@@ -2428,14 +3223,15 @@ function onMidiMessage(event){
       return;
     }
     if (game.mode === "keys"){
-      pressValue(note, velocity / 127, "midi");
+      pressValue(keyForMidi(note, deviceName), velocity / 127, "midi", event.timeStamp);
     } else {
-      const pad = padForMidi(note);
-      if (pad !== null) pressValue(pad, velocity / 127, "midi");
-      else setFeedback("Nota MIDI " + note + " sin pad asignado. Usa «Aprender pads».", "#ff9f43");
+      const pad = padForMidi(note, deviceName);
+      if (pad !== null) pressValue(pad, velocity / 127, "midi", event.timeStamp);
+      else setFeedback("Nota MIDI " + note + " sin pad asignado. Abre la configuración guiada o «Aprender pads».", "#ff9f43");
     }
+    if (window.__v3Hooks) window.__v3Hooks.onMidiNote(note, deviceName);
   } else if (command === 0x80 || (command === 0x90 && velocity === 0)){
-    if (game.mode === "keys") releaseValue(note);
+    if (game.mode === "keys") releaseValue(keyForMidi(note, deviceName), event.timeStamp);
   }
 }
 function attachMidiInputs(){
@@ -2547,7 +3343,7 @@ requestAnimationFrame(frame);
 
 /* Gancho de comprobación automática (no afecta al juego) */
 window.__ritmia = {game, lessons: ALL_LESSONS, courses: COURSES, genres: GENRES,
-  pressValue, startRun, finishRun, selectLesson, selectStep, setPlayMode, practiceSection,
+  pressValue, releaseValue, startRun, finishRun, selectLesson, selectStep, setPlayMode, practiceSection,
   setMode, songPos, progress: () => progress, padForMidi, Logic};
 </script>
 
@@ -2836,6 +3632,1531 @@ renderCourses();
 renderProgressSection();
 Object.assign(window.__ritmia, {renderCourses, renderProgressSection, continueCourse,
   showCourseDetail, derivedStats, checkUnlocks, applyTheme, trophies: TROPHIES, themes: THEMES});
+</script>
+<script>
+"use strict";
+/* ============ Ritmia v3.0.0 web: latencia, instrumento, Mis canciones ============
+   Solo en esta web: archivos/links se guardan en tu navegador (IndexedDB).
+   Links = reproductor oficial incrustado, sin descargar ni convertir audio. */
+const escHtml = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const V3 = {
+  songs: [], currentSong: null,
+  backing: {buffer: null, songId: null, source: null, pausedPos: null},
+  embed: {wrap: null, platform: null, id: null, player: null, controller: null,
+          ready: false, error: null, lastPosSec: 0, lastPosAt: 0, paused: true,
+          seekTarget: null, seekStartedAt: 0},
+  calib: {active: false, phase: "measure", clicks: [], taps: [], proposed: 0, timers: []},
+  setup: {open: false, step: 1, deviceName: null, profile: null,
+          draft: {pads: {}, keys: {}}, received: 0, correcting: null, wizard: null},
+  tap: {recording: false, events: [], mode: "pads", bpm: 100, startAt: 0,
+        kind: null, timers: [], onStop: null},
+  pendingMidi: null, pendingAudio: null, pendingLink: null,
+  listenTimers: [], listening: false
+};
+window.__customLessons = window.__customLessons || {};
+
+/* ---------- IndexedDB: biblioteca Mis canciones ---------- */
+function idbOpen(){
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("ritmia-v3", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("songs", {keyPath: "id"});
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function idbTx(mode, fn){
+  const db = await idbOpen();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("songs", mode);
+    const store = tx.objectStore("songs");
+    const req = fn(store);
+    tx.oncomplete = () => resolve(req && req.result);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error("IndexedDB abortado"));
+  });
+}
+const idbAll = () => idbTx("readonly", s => s.getAll());
+const idbPut = (song) => idbTx("readwrite", s => s.put(song));
+const idbDelete = (id) => idbTx("readwrite", s => s.delete(id));
+
+/* ---------- Latencia: offset por dispositivo ---------- */
+function activeDeviceKey(){ return lastMidiDeviceName || "teclado-raton"; }
+function activeDeviceLabel(){
+  return lastMidiDeviceName || "teclado / ratón / pantalla";
+}
+function currentOffsetMs(){
+  return Math.round(progress.latencyOffsets[activeDeviceKey()] || 0);
+}
+function setOffsetMs(ms){
+  progress.latencyOffsets[activeDeviceKey()] = clamp(Math.round(ms), -100, 250);
+  saveProgress();
+  renderLatencyUI();
+}
+function latencyEstimateText(){
+  if (!audioCtx) return "Latencia de salida: toca una nota o pulsa Calibrar para medirla en tu equipo.";
+  const out = audioCtx.outputLatency || audioCtx.baseLatency || 0;
+  const outMs = Math.round(out * 1000);
+  return "Latencia de salida estimada del navegador: ≈" + outMs + " ms" +
+    (outMs ? "" : " (tu navegador no la reporta)") +
+    " · desfase aplicado a «" + activeDeviceLabel() + "»: " + currentOffsetMs() +
+    " ms. Sin prometer «0 delay»: esto lo deja justo en tu equipo.";
+}
+function renderLatencyUI(){
+  $("offsetDevice").textContent = activeDeviceLabel();
+  $("offsetValue").textContent = currentOffsetMs() + " ms";
+  $("offsetRange").value = currentOffsetMs();
+  $("latencyEstimate").textContent = latencyEstimateText();
+  $("latencyLine").innerHTML = "<strong>Latencia:</strong> desfase de «" +
+    escHtml(activeDeviceLabel()) + "» = <strong>" + currentOffsetMs() + " ms</strong>. " +
+    escHtml(latencyEstimateText().split("·")[0].trim()) + ".";
+  $("foldKeysToggle").checked = !!progress.foldKeys;
+}
+$("offsetRange").addEventListener("input", e => setOffsetMs(Number(e.target.value)));
+$("offsetResetBtn").addEventListener("click", () => setOffsetMs(0));
+$("foldKeysToggle").addEventListener("change", e => {
+  progress.foldKeys = e.target.checked; saveProgress();
+});
+function renderMusicUI(){
+  $("musicToggle").checked = !!progress.musicOn;
+  $("musicToggle2").checked = !!progress.musicOn;
+  $("musicRange").value = progress.musicVolume;
+  $("musicRange2").value = progress.musicVolume;
+  if (musicGain){
+    musicGain.gain.value = progress.musicOn ? progress.musicVolume / 100 * 0.8 : 0;
+  }
+}
+function setMusic(on, volume){
+  if (on !== undefined) progress.musicOn = !!on;
+  if (volume !== undefined) progress.musicVolume = clamp(Math.round(volume), 0, 100);
+  saveProgress();
+  renderMusicUI();
+}
+$("musicToggle").addEventListener("change", e => setMusic(e.target.checked));
+$("musicToggle2").addEventListener("change", e => setMusic(e.target.checked));
+$("musicRange").addEventListener("input", e => setMusic(undefined, Number(e.target.value)));
+$("musicRange2").addEventListener("input", e => setMusic(undefined, Number(e.target.value)));
+
+/* ---------- Calibración guiada ---------- */
+function calibSetStep(step){
+  $("calibSteps").querySelectorAll("span").forEach(el => {
+    const n = Number(el.dataset.step);
+    el.className = n === step ? "on" : n < step ? "done" : "";
+  });
+}
+function openCalibration(){
+  if (["playing","preview","countdown"].includes(game.state)) pauseRun();
+  $("calibModal").hidden = false;
+  V3.calib.active = false; V3.calib.phase = "measure"; V3.calib.taps = [];
+  $("calibResult").hidden = true;
+  $("calibStartBtn").hidden = false;
+  $("calibVerifyBtn").hidden = true;
+  $("calibSaveBtn").hidden = true;
+  $("calibDots").innerHTML = "";
+  $("calibText").textContent = "Dispositivo: «" + activeDeviceLabel() +
+    "». Sonará un clic regular (2 de aviso y 10 para medir). Toca tu instrumento, una tecla o el botón grande justo en cada clic.";
+  calibSetStep(1);
+  renderLatencyUI();
+}
+function closeCalibration(){
+  V3.calib.timers.forEach(clearTimeout);
+  V3.calib.timers = []; V3.calib.active = false;
+  $("calibModal").hidden = true;
+}
+function startCalibrationPhase(phase){
+  ensureAudio();
+  if (!audioCtx){ $("calibText").textContent = "Tu navegador no dejó iniciar el audio. Toca una tecla y reintenta."; return; }
+  V3.calib.phase = phase; V3.calib.taps = []; V3.calib.active = true;
+  const counted = phase === "measure" ? 10 : 6;
+  const intervalMs = 600; /* 100 BPM */
+  const startPerf = performance.now() + 900;
+  V3.calib.clicks = [];
+  $("calibDots").innerHTML = Array.from({length: counted}, () => "<span></span>").join("");
+  $("calibStartBtn").hidden = true;
+  $("calibVerifyBtn").hidden = true;
+  $("calibSaveBtn").hidden = true;
+  $("calibText").textContent = phase === "measure"
+    ? "Escucha los 2 clics de aviso y toca justo en los 10 siguientes."
+    : "Verificación: toca en los 6 clics. El color ya lleva tu desfase corregido.";
+  calibSetStep(phase === "measure" ? 1 : 3);
+  for (let i = 0; i < counted + 2; i++){
+    const clickPerf = startPerf + i * intervalMs;
+    const ctxWhen = audioCtx.currentTime + (clickPerf - performance.now()) / 1000;
+    playClick(i < 2 ? 1 : 2, ctxWhen, "click");
+    if (i >= 2) V3.calib.clicks.push({time: clickPerf, tapped: false});
+    V3.calib.timers.push(setTimeout(() => {
+      const btn = $("calibTapBtn");
+      btn.classList.add("flash");
+      setTimeout(() => btn.classList.remove("flash"), 130);
+    }, Math.max(0, clickPerf - performance.now())));
+  }
+  V3.calib.timers.push(setTimeout(() => {
+    if (V3.calib.active) finishCalibrationPhase();
+  }, startPerf + (counted + 2) * intervalMs - performance.now() + 420));
+}
+function calibTap(eventTimeMs){
+  if (!V3.calib.active) return;
+  const ts = eventTimeMs == null ? performance.now() : eventTimeMs;
+  let best = null, bestDelta = Infinity;
+  V3.calib.clicks.forEach(click => {
+    if (click.tapped) return;
+    const delta = ts - click.time;
+    if (Math.abs(delta) < Math.abs(bestDelta)){ best = click; bestDelta = delta; }
+  });
+  if (!best || Math.abs(bestDelta) > 320) return;
+  best.tapped = true;
+  V3.calib.taps.push(bestDelta);
+  const dots = $("calibDots").children;
+  const dot = dots[V3.calib.taps.length - 1];
+  if (dot){
+    if (V3.calib.phase === "verify"){
+      const corrected = Logic.correctedDelta(bestDelta, Number($("calibFineRange").value));
+      const kind = Logic.classifyTiming(corrected);
+      dot.className = kind === "perfect" ? "hit" : kind;
+      $("calibVerifyText").textContent = "Toque " + V3.calib.taps.length + ": " +
+        Logic.timingLabelEs(corrected) + " (" + Math.round(corrected) + " ms corregido).";
+    } else {
+      dot.className = "hit";
+      $("calibText").textContent = "Toques registrados: " + V3.calib.taps.length +
+        " de " + V3.calib.clicks.length + ". Sigue con el clic…";
+    }
+  }
+  if (V3.calib.taps.length >= V3.calib.clicks.length) finishCalibrationPhase();
+}
+function finishCalibrationPhase(){
+  if (!V3.calib.active) return;
+  V3.calib.active = false;
+  V3.calib.timers.forEach(clearTimeout); V3.calib.timers = [];
+  if (V3.calib.phase === "measure"){
+    if (V3.calib.taps.length < 5){
+      $("calibText").textContent = "Solo registramos " + V3.calib.taps.length +
+        " toques. Repite tocando en cada clic (instrumento, teclado o botón grande).";
+      $("calibStartBtn").hidden = false;
+      $("calibStartBtn").textContent = "Repetir medición";
+      return;
+    }
+    const result = Logic.calibrationOffset(V3.calib.taps);
+    V3.calib.proposed = result.offsetMs;
+    $("calibResult").hidden = false;
+    $("calibFineRange").value = clamp(result.offsetMs, -100, 250);
+    $("calibResultText").innerHTML = "Desfase propuesto para «" + escHtml(activeDeviceLabel()) +
+      "»: <strong>" + result.offsetMs + " ms</strong> (media de " + result.used + " toques" +
+      (result.rejected ? ", " + result.rejected + " descartados por raros" : "") +
+      ", dispersión ±" + result.spreadMs + " ms" +
+      (result.reliable ? "" : "; medición poco regular, verifica con calma") + ").";
+    $("calibVerifyText").textContent =
+      "Ajusta fino si quieres y verifica antes de guardar: 6 clics con Perfecto / Adelantado / Tarde ya corregido.";
+    $("calibVerifyBtn").hidden = false;
+    $("calibSaveBtn").hidden = false;
+    calibSetStep(2);
+  } else {
+    const offset = Number($("calibFineRange").value);
+    const corrected = V3.calib.taps.map(d => Logic.correctedDelta(d, offset));
+    const perfect = corrected.filter(d => Logic.classifyTiming(d) === "perfect").length;
+    const mean = corrected.length
+      ? Math.round(corrected.reduce((s, d) => s + d, 0) / corrected.length) : 0;
+    $("calibVerifyText").textContent = "Verificación: " + perfect + " de " + corrected.length +
+      " perfectos, media corregida " + mean + " ms. Si te convence, guarda el desfase de " + offset + " ms.";
+    $("calibVerifyBtn").hidden = false;
+    $("calibVerifyBtn").textContent = "Verificar otra vez";
+    $("calibSaveBtn").hidden = false;
+    calibSetStep(3);
+  }
+}
+$("calibStartBtn").addEventListener("click", () => startCalibrationPhase("measure"));
+$("calibVerifyBtn").addEventListener("click", () => startCalibrationPhase("verify"));
+$("calibSaveBtn").addEventListener("click", () => {
+  setOffsetMs(Number($("calibFineRange").value));
+  closeCalibration();
+  setFeedback("Desfase guardado para «" + activeDeviceLabel() + "»: " + currentOffsetMs() +
+    " ms. El verde ahora es justo en tu equipo.", "#35d0a5");
+});
+$("calibCancelBtn").addEventListener("click", closeCalibration);
+$("calibTapBtn").addEventListener("pointerdown", e => { e.preventDefault(); calibTap(e.timeStamp); });
+["calibBtn","calibBtn2","calibBtn3"].forEach(id =>
+  $(id).addEventListener("click", openCalibration));
+document.addEventListener("keydown", e => {
+  if (V3.calib.active && e.code === "Space"){
+    e.preventDefault(); calibTap(e.timeStamp);
+  }
+});
+
+/* ---------- Vista previa del instrumento + configuración guiada ---------- */
+function previewHtml(kind, clickable){
+  let html = "";
+  if (kind !== "keys"){
+    html += '<div class="preview-pads" role="group" aria-label="Pads del instrumento">';
+    for (let disp = 0; disp < 16; disp++){
+      const pad = progress.padFlip
+        ? Math.floor(disp / 4) * 4 + (3 - disp % 4) : disp;
+      html += '<button type="button" data-preview-pad="' + pad + '">' +
+        escHtml(PADS[pad].name) + "<small>tecla " + PADS[pad].key + "</small></button>";
+    }
+    html += "</div>";
+  }
+  if (kind !== "pads"){
+    html += '<div class="preview-keys" role="group" aria-label="Teclas del instrumento" style="margin-top:.6rem">';
+    for (let m = KEYS_LOW; m <= KEYS_HIGH; m++){
+      html += '<button type="button" data-preview-key="' + m + '" class="' +
+        (isBlack(m) ? "black" : "") + '">' + midiNameEs(m) + "</button>";
+    }
+    html += "</div>";
+  }
+  return html;
+}
+function flashPreview(root, value, isPad){
+  if (!root) return;
+  const sel = isPad ? '[data-preview-pad="' + value + '"]'
+                    : '[data-preview-key="' + value + '"]';
+  root.querySelectorAll(sel).forEach(el => {
+    el.classList.add("lit");
+    setTimeout(() => el.classList.remove("lit"), 260);
+  });
+}
+function deviceSummaryText(name){
+  if (!name) return "";
+  const profile = Logic.detectDeviceProfile(name);
+  const saved = progress.deviceMaps[name];
+  return "«" + name + "» → perfil " + profile.brand + " " + profile.model +
+    (profile.unknown ? " (desconocido: usa el asistente de 4 toques)" : "") +
+    (saved ? " · asignación guardada, entras ya asignado" : " · asignación automática propuesta");
+}
+function renderDeviceUI(){
+  const name = lastMidiDeviceName;
+  const preview = $("devicePreview");
+  if (!name){
+    $("deviceProfileText").textContent = "";
+    preview.hidden = true;
+    $("settingsDeviceText").textContent =
+      "Sin instrumento MIDI conectado todavía. Puedes jugar ya con el teclado del ordenador, el ratón o la pantalla.";
+    return;
+  }
+  const profile = Logic.detectDeviceProfile(name);
+  $("deviceProfileText").textContent = deviceSummaryText(name) +
+    ". Toca tu instrumento y mira cómo se ilumina aquí:";
+  $("settingsDeviceText").textContent = deviceSummaryText(name) + ".";
+  preview.hidden = false;
+  preview.innerHTML = previewHtml(game.mode === "pads" ? "pads" : "keys");
+  preview.querySelectorAll("[data-preview-pad]").forEach(btn =>
+    btn.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      pressValue(Number(btn.dataset.previewPad), 0.95, "preview", e.timeStamp);
+    }));
+  preview.querySelectorAll("[data-preview-key]").forEach(btn =>
+    btn.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      pressValue(Number(btn.dataset.previewKey), 0.85, "preview", e.timeStamp);
+    }));
+  $("setupBtn").hidden = false;
+}
+function setupSetStep(step){
+  V3.setup.step = step;
+  $("setupSteps").querySelectorAll("span").forEach(el => {
+    const n = Number(el.dataset.step);
+    el.className = n === step ? "on" : n < step ? "done" : "";
+  });
+  $("setupNextBtn").hidden = step !== 1;
+  $("setupFixBtn").hidden = step !== 2;
+  $("setupSaveBtn").hidden = !(step === 2 || step === 3);
+  $("setupWizardBtn").hidden = !(V3.setup.profile && V3.setup.profile.unknown) && step !== 3;
+  $("setupRedetectBtn").hidden = step === 4;
+}
+function renderSetup(){
+  const st = V3.setup;
+  const profile = st.profile;
+  const kindText = profile.kind === "keys" ? "teclado" :
+    profile.kind === "pads" ? "controlador de pads" : "teclado con pads";
+  if (st.step === 1){
+    $("setupText").innerHTML = "Detectado: <strong style=\"color:var(--text)\">«" +
+      escHtml(st.deviceName) + "»</strong> (" + kindText + "). Perfil propuesto: <strong style=\"color:var(--text)\">" +
+      escHtml(profile.brand + " " + profile.model) + "</strong>" +
+      (profile.unknown
+        ? ". No lo conocemos: prueba la asignación genérica o usa el asistente de 4 toques en el paso 3."
+        : ", con su asignación completa de teclas/pads de fábrica.") +
+      (progress.deviceMaps[st.deviceName]
+        ? " Ya tenías una asignación guardada para este dispositivo; la usamos como punto de partida."
+        : "");
+  } else if (st.step === 2){
+    $("setupText").textContent =
+      "Toca tu instrumento real: cada tecla/pad debe iluminarse aquí en su sitio. " +
+      "Notas recibidas: " + st.received + ". Si todo coincide, guarda; si algo cae en otro sitio, corrígelo.";
+  } else if (st.step === 3){
+    $("setupText").textContent =
+      "Corrección (learn): toca en pantalla el pad o la tecla que falla y después toca en tu instrumento el que quieres asignarle. " +
+      "Para un controlador desconocido, el asistente de 4 toques deduce toda la rejilla.";
+  } else {
+    $("setupText").textContent =
+      "Asignación guardada para «" + st.deviceName + "». La próxima vez que lo conectes entrarás ya asignado, sin repetir esto.";
+  }
+  $("setupPreview").innerHTML = previewHtml(profile.kind);
+  $("setupPreview").querySelectorAll("[data-preview-pad]").forEach(btn =>
+    btn.addEventListener("click", () => startCorrection({type: "pad", value: Number(btn.dataset.previewPad)})));
+  $("setupPreview").querySelectorAll("[data-preview-key]").forEach(btn =>
+    btn.addEventListener("click", () => startCorrection({type: "key", value: Number(btn.dataset.previewKey)})));
+  setupSetStep(st.step);
+}
+function startCorrection(target){
+  if (V3.setup.step < 3){ V3.setup.step = 3; }
+  V3.setup.correcting = target;
+  V3.setup.wizard = null;
+  renderSetup();
+  const label = target.type === "pad" ? "pad «" + PADS[target.value].name + "»"
+                                      : "tecla " + midiNameEs(target.value);
+  $("setupStatus").textContent = "Corrigiendo " + label +
+    ": toca ahora en tu instrumento el " + (target.type === "pad" ? "pad" : "tecla") + " que debe sonar así.";
+  const sel = target.type === "pad" ? '[data-preview-pad="' + target.value + '"]'
+                                    : '[data-preview-key="' + target.value + '"]';
+  const el = $("setupPreview").querySelector(sel);
+  if (el) el.classList.add("correcting");
+}
+function openSetup(deviceName){
+  const name = deviceName || lastMidiDeviceName;
+  if (!name){
+    setFeedback("Conecta primero tu instrumento MIDI y pulsa «Conectar MIDI».", "#ff9f43");
+    document.getElementById("jugar").scrollIntoView();
+    return;
+  }
+  if (["playing","preview","countdown"].includes(game.state)) pauseRun();
+  const profile = Logic.detectDeviceProfile(name);
+  const saved = progress.deviceMaps[name];
+  V3.setup = {open: true, step: 1, deviceName: name, profile,
+    draft: saved ? {pads: Object.assign({}, saved.pads), keys: Object.assign({}, saved.keys)}
+                 : {pads: Logic.buildPadMapForProfile(profile), keys: {}},
+    received: 0, correcting: null, wizard: null};
+  $("setupStatus").textContent = "";
+  $("setupModal").hidden = false;
+  renderSetup();
+}
+function closeSetup(){
+  V3.setup.open = false; V3.setup.correcting = null; V3.setup.wizard = null;
+  $("setupModal").hidden = true;
+  renderDeviceUI();
+}
+$("setupBtn").addEventListener("click", () => openSetup());
+$("setupBtn2").addEventListener("click", () => openSetup());
+$("setupCloseBtn").addEventListener("click", closeSetup);
+$("setupNextBtn").addEventListener("click", () => { V3.setup.step = 2; renderSetup(); });
+$("setupFixBtn").addEventListener("click", () => { V3.setup.step = 3; renderSetup(); });
+$("setupRedetectBtn").addEventListener("click", () => {
+  const st = V3.setup;
+  st.profile = Logic.detectDeviceProfile(st.deviceName);
+  st.draft = {pads: Logic.buildPadMapForProfile(st.profile), keys: {}};
+  st.received = 0; st.correcting = null; st.wizard = null; st.step = 1;
+  $("setupStatus").textContent = "Vuelto a detectar: asignación automática propuesta de nuevo.";
+  renderSetup();
+});
+$("setupSaveBtn").addEventListener("click", () => {
+  const st = V3.setup;
+  progress.deviceMaps[st.deviceName] = {
+    pads: st.draft.pads, keys: st.draft.keys,
+    profileId: st.profile.id, savedAt: new Date().toISOString()
+  };
+  saveProgress();
+  st.step = 4; st.correcting = null; st.wizard = null;
+  $("setupStatus").textContent = "";
+  renderSetup();
+  renderDeviceUI(); renderLatencyUI();
+  setFeedback("Asignación guardada para «" + st.deviceName + "».", "#35d0a5");
+});
+const WIZARD_CORNERS = ["inferior izquierdo", "inferior derecho",
+                        "superior izquierdo", "superior derecho"];
+$("setupWizardBtn").addEventListener("click", () => {
+  V3.setup.step = 3;
+  V3.setup.correcting = null;
+  V3.setup.wizard = [];
+  renderSetup();
+  $("setupStatus").textContent = "Asistente de 4 toques: toca el pad " + WIZARD_CORNERS[0] + " de tu controlador.";
+});
+
+/* ---------- Escucha y posición + manos guía ---------- */
+const FINGER_TABLE = [
+  [["L",4],["L",3],["R",3],["R",4]],
+  [["L",3],["L",2],["R",2],["R",3]],
+  [["L",2],["L",1],["R",1],["R",2]],
+  [["L",1],["R",1],["R",2],["R",3]]
+];
+function fingerForPad(pad){
+  const f = FINGER_TABLE[Math.floor(pad / 4)][pad % 4];
+  return {hand: f[0], finger: f[1]};
+}
+function fingerForKey(midi){
+  const whiteIndex = WHITE_MIDIS.indexOf(midi);
+  if (whiteIndex === -1) return {hand: midi < 72 ? "L" : "R", finger: 2};
+  if (whiteIndex < 7) return {hand: "L", finger: [5,4,3,2,1,2,3][whiteIndex]};
+  return {hand: "R", finger: [1,2,3,4,5,4,3,2,1,2,3,4,5,5][whiteIndex - 7] || 3};
+}
+function handsSvg(usedFingers){
+  /* Manos guía dibujadas por Ritmia: dedos coloreados según el sonido. */
+  function hand(side, x0){
+    const flip = side === "L" ? 1 : -1;
+    let fingers = "";
+    const fingerX = [18, 38, 58, 78, 96];
+    const fingerLen = [34, 52, 60, 54, 40];
+    for (let i = 0; i < 5; i++){
+      const fingerNum = side === "L" ? 5 - i : i + 1;
+      const used = usedFingers[side + fingerNum];
+      const x = x0 + flip * fingerX[i] - (flip < 0 ? 13 : 0);
+      fingers += '<rect x="' + x + '" y="' + (74 - fingerLen[i]) + '" width="13" height="' +
+        (fingerLen[i] + 16) + '" rx="6.5" fill="' + (used || "#565d68") + '"/>' +
+        (used ? '<text x="' + (x + 6.5) + '" y="' + (66 - fingerLen[i]) +
+          '" text-anchor="middle" font-size="11" font-weight="800" fill="' + used + '">' +
+          fingerNum + "</text>" : "");
+    }
+    const palmX = side === "L" ? x0 + 8 : x0 - 104;
+    return fingers + '<path d="M' + palmX + ' 78 h96 v34 q0 22 -22 22 h-52 q-22 0 -22 -22 z" fill="#565d68"/>' +
+      '<text x="' + (palmX + 48) + '" y="148" text-anchor="middle" font-size="11" fill="#cbd5e1">' +
+      (side === "L" ? "izquierda" : "derecha") + "</text>";
+  }
+  return '<svg viewBox="0 0 240 156" role="img" aria-label="Manos guía: dedos de colores según el sonido">' +
+    hand("L", 6) + hand("R", 234) + "</svg>" +
+    '<div>Dedos guía: el número y color coinciden con cada pad/tecla encendida.</div>';
+}
+function usedValues(){
+  if (!game.lesson) return [];
+  return [...new Set(stepSourceNotes().map(n => n[1]))];
+}
+function renderPosition(){
+  if (!game.lesson) return;
+  const used = usedValues();
+  const usedFingers = {};
+  $("positionStepText").textContent = "Paso " + game.step + " de 4 · " +
+    Logic.STEP_NAMES[game.step] + " · " + game.lesson.title;
+  $("flipLayoutBtn").hidden = game.mode !== "pads";
+  $("editLayoutBtn").textContent = game.mode === "pads"
+    ? "Editar distribución de pads" : "Editar asignación de teclas";
+  if (game.mode === "pads"){
+    const names = used.map(v => PADS[v].name).join(", ");
+    $("positionText").textContent = "En este paso solo usas: " + names +
+      ". Coloca los dedos sobre los pads encendidos" +
+      (progress.padFlip ? " (distribución girada en pantalla)" : "") + " y escucha el patrón.";
+    let html = '<div class="position-grid" role="img" aria-label="Pads usados en este paso: ' +
+      escHtml(names) + '">';
+    for (let disp = 0; disp < 16; disp++){
+      const pad = progress.padFlip ? Math.floor(disp / 4) * 4 + (3 - disp % 4) : disp;
+      const on = used.includes(pad);
+      const color = PAD_COLORS[PADS[pad].type];
+      const fg = fingerForPad(pad);
+      if (on) usedFingers[fg.hand + fg.finger] = color;
+      html += '<div class="pos-pad' + (on ? "" : " off") + '" data-pos-pad="' + pad + '"' +
+        (on ? ' style="background:' + color + '"' : "") + ">" +
+        (on ? escHtml(PADS[pad].name.toUpperCase()) +
+          '<span class="finger">' + fg.finger + "</span>" : "") + "</div>";
+    }
+    html += "</div>";
+    $("positionInstrument").innerHTML = html;
+  } else {
+    const names = used.map(midiNameEs).join(", ");
+    $("positionText").textContent = "En este paso solo usas estas teclas: " + names +
+      ". Coloca los dedos sobre las teclas encendidas y escucha el patrón.";
+    const palette = ["#22d3ee", "#facc15", "#34d399", "#fb923c", "#a78bfa", "#f472b6"];
+    let html = '<div class="position-piano" role="img" aria-label="Teclas usadas en este paso: ' +
+      escHtml(names) + '">';
+    for (let m = KEYS_LOW; m <= KEYS_HIGH; m++){
+      const on = used.includes(m);
+      const color = palette[m % palette.length];
+      const fg = fingerForKey(m);
+      if (on) usedFingers[fg.hand + fg.finger] = color;
+      html += '<div class="pos-key' + (isBlack(m) ? " black" : "") + '" data-pos-key="' + m + '"' +
+        (on ? ' style="background:' + color + '"' : "") + ">" +
+        (on ? '<span class="finger">' + fg.finger + "</span>" + midiNameEs(m) : "") + "</div>";
+    }
+    html += "</div>";
+    $("positionInstrument").innerHTML = html;
+  }
+  $("handsGuide").innerHTML = handsSvg(usedFingers);
+  $("padsToolbar").hidden = game.mode !== "pads";
+  $("padsTabTocar").setAttribute("aria-pressed", game.playMode === "tocar" ? "true" : "false");
+  $("padsTabPractica").setAttribute("aria-pressed", game.playMode === "practica" ? "true" : "false");
+}
+function stopListening(){
+  V3.listenTimers.forEach(clearTimeout);
+  V3.listenTimers = []; V3.listening = false;
+  $("listenStepBtn").textContent = "🔊 Escuchar el paso";
+}
+$("listenStepBtn").addEventListener("click", () => {
+  if (V3.listening){ stopListening(); return; }
+  ensureAudio();
+  const notes = stepSourceNotes();
+  const bpm = game.playMode === "practica" ? practiceBpmFor(game.lesson) : game.lesson.bpm;
+  const spbMs = 60000 / bpm;
+  V3.listening = true;
+  $("listenStepBtn").textContent = "■ Parar";
+  notes.forEach(([beat, value]) => {
+    V3.listenTimers.push(setTimeout(() => {
+      if (game.mode === "keys") playPiano(value, 0.85); else playPad(value, 0.95);
+      const sel = game.mode === "pads" ? '[data-pos-pad="' + value + '"]'
+                                       : '[data-pos-key="' + value + '"]';
+      document.querySelectorAll(sel).forEach(el => {
+        el.classList.add("flash");
+        setTimeout(() => el.classList.remove("flash"), 240);
+      });
+      flashActive(value, "#22d3ee", 240);
+    }, 350 + beat * spbMs));
+  });
+  const totalMs = 350 + (notes.length ? notes[notes.length - 1][0] * spbMs + 700 : 700);
+  V3.listenTimers.push(setTimeout(stopListening, totalMs));
+});
+$("positionStartBtn").addEventListener("click", () => { stopListening(); startRun(false); });
+$("flipLayoutBtn").addEventListener("click", () => {
+  progress.padFlip = !progress.padFlip;
+  saveProgress(); renderPosition(); renderDeviceUI();
+  setFeedback(progress.padFlip
+    ? "Distribución de pads girada en pantalla (guardado)."
+    : "Distribución de pads normal (guardado).", "#22d3ee");
+});
+$("editLayoutBtn").addEventListener("click", () => {
+  if (lastMidiDeviceName) openSetup();
+  else if (game.mode === "pads"){
+    $("learnBtn").hidden = false;
+    $("learnBtn").click();
+    $("learnPanel").scrollIntoView({block: "center"});
+  } else {
+    setFeedback("Conecta tu teclado MIDI para editar su asignación, o usa el teclado del ordenador.", "#ff9f43");
+    document.getElementById("jugar").scrollIntoView();
+  }
+});
+$("padsTabTocar").addEventListener("click", () => setPlayMode("tocar"));
+$("padsTabPractica").addEventListener("click", () => setPlayMode("practica"));
+$("padsBackBtn").addEventListener("click", () => {
+  stopToIdle("De vuelta a Escucha y posición.");
+  $("positionPanel").hidden = false;
+  $("positionPanel").scrollIntoView({block: "center"});
+});
+$("padsPauseBtn").addEventListener("click", pauseRun);
+$("padsRestartBtn").addEventListener("click", () => startRun(false));
+
+/* ---------- Mis canciones: biblioteca ---------- */
+const SOURCE_LABELS = {midi: "MIDI", audio: "Audio", link: "Link oficial", tap: "Grabado por ti"};
+function lessonFromSong(song){
+  return {
+    id: "song-" + song.id, customSongId: song.id, title: song.title,
+    genre: SOURCE_LABELS[song.source] || "Mis canciones",
+    bpm: song.bpm, diff: song.difficulty || 3,
+    desc: song.source === "link"
+      ? "Suena en el reproductor oficial de " + (song.embed.platform === "youtube" ? "YouTube" : "Spotify") +
+        " y tu chart va sincronizado. Desfase ajustable en tu biblioteca."
+      : song.source === "audio"
+        ? "Tu archivo suena de fondo y el chart automático va sincronizado con él."
+        : "Chart de tu biblioteca Mis canciones, jugable y practicable como cualquier lección.",
+    notes: song.notes, totalBeats: song.totalBeats,
+    totalBars: song.totalBars || Math.ceil(song.totalBeats / 4),
+    mode: song.mode, noLoopWait: song.source === "audio" || song.source === "link"
+  };
+}
+function registerSong(song){
+  window.__customLessons["song-" + song.id] = lessonFromSong(song);
+}
+async function saveSong(song){
+  try {
+    await idbPut(song);
+  } catch (err) {
+    throw new Error("No cupo en el almacenamiento del navegador (" +
+      (err && err.name ? err.name : "error") + "). Borra alguna canción de audio grande y reintenta.");
+  }
+  const at = V3.songs.findIndex(s => s.id === song.id);
+  if (at >= 0) V3.songs[at] = song; else V3.songs.unshift(song);
+  registerSong(song);
+  renderSongs();
+  return song;
+}
+function newSongId(){
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+function renderSongs(){
+  const list = $("songList");
+  list.innerHTML = "";
+  $("songEmpty").hidden = V3.songs.length > 0;
+  V3.songs.forEach(song => {
+    const saved = progress.lessons["song-" + song.id] || {};
+    const item = document.createElement("article");
+    item.className = "song-item";
+    const thumb = song.embed && song.embed.thumb
+      ? '<img class="thumb" src="' + escHtml(song.embed.thumb) + '" alt="">' : "";
+    const duration = song.durationSec
+      ? " · " + Math.floor(song.durationSec / 60) + ":" +
+        String(Math.round(song.durationSec % 60)).padStart(2, "0") : "";
+    item.innerHTML = thumb +
+      '<div class="song-txt"><span class="st">' + escHtml(song.title) + "</span>" +
+      '<span class="sm"><span class="source-badge">' + escHtml(SOURCE_LABELS[song.source] || song.source) +
+      "</span> " + (song.mode === "keys" ? "Keys" : "Pads") + " · " + song.bpm + " BPM · nivel " +
+      (song.difficulty || 3) + " · " + song.notes.length + " notas" + duration +
+      ' · <span class="stars">' + starHtml(saved.stars || 0) + "</span></span>" +
+      (song.source === "audio" && song.analysis
+        ? '<label style="font-size:.82rem;color:var(--muted)">Densidad del chart ' +
+          '<input type="range" min="10" max="100" step="5" value="' +
+          Math.round((song.density == null ? 0.6 : song.density) * 100) +
+          '" data-song-density="' + song.id + '" style="accent-color:var(--accent)"></label>' : "") +
+      (song.source === "link"
+        ? '<label style="font-size:.82rem;color:var(--muted)">Desfase chart ↔ reproductor (ms) ' +
+          '<input type="range" min="-2000" max="2000" step="25" value="' + (song.offsetMs || 0) +
+          '" data-song-offset="' + song.id + '" style="accent-color:var(--accent)"></label>' : "") +
+      "</div>" +
+      '<div class="song-actions">' +
+      '<button class="btn small" type="button" data-song-play="' + song.id + '">▶ Jugar</button>' +
+      '<button class="btn secondary small" type="button" data-song-practice="' + song.id + '">Práctica</button>' +
+      '<button class="btn secondary small" type="button" data-song-rename="' + song.id + '">Renombrar</button>' +
+      '<button class="btn secondary small" type="button" data-song-delete="' + song.id + '">Borrar</button>' +
+      "</div>";
+    list.appendChild(item);
+  });
+  list.querySelectorAll("[data-song-play]").forEach(btn =>
+    btn.addEventListener("click", () => playSongById(btn.dataset.songPlay, "tocar")));
+  list.querySelectorAll("[data-song-practice]").forEach(btn =>
+    btn.addEventListener("click", () => playSongById(btn.dataset.songPractice, "practica")));
+  list.querySelectorAll("[data-song-rename]").forEach(btn =>
+    btn.addEventListener("click", async () => {
+      const song = V3.songs.find(s => s.id === btn.dataset.songRename);
+      if (!song) return;
+      const title = prompt("Nuevo título para tu canción:", song.title);
+      if (title && title.trim()){
+        song.title = title.trim();
+        await saveSong(song);
+      }
+    }));
+  list.querySelectorAll("[data-song-delete]").forEach(btn =>
+    btn.addEventListener("click", async () => {
+      const song = V3.songs.find(s => s.id === btn.dataset.songDelete);
+      if (!song || !confirm("¿Borrar «" + song.title + "» de Mis canciones?")) return;
+      await idbDelete(song.id);
+      V3.songs = V3.songs.filter(s => s.id !== song.id);
+      delete window.__customLessons["song-" + song.id];
+      if (V3.currentSong && V3.currentSong.id === song.id) V3.currentSong = null;
+      renderSongs();
+    }));
+  list.querySelectorAll("[data-song-density]").forEach(range =>
+    range.addEventListener("change", async () => {
+      const song = V3.songs.find(s => s.id === range.dataset.songDensity);
+      if (!song || !song.analysis) return;
+      song.density = Number(range.value) / 100;
+      const chart = Logic.chartFromAnalysis(song.analysis,
+        {mode: song.mode, density: song.density, bpm: song.bpm});
+      song.notes = chart.notes; song.totalBeats = chart.totalBeats;
+      song.totalBars = chart.totalBars; song.difficulty = chart.difficulty;
+      await saveSong(song);
+      setFeedback("Chart de «" + song.title + "» regenerado con densidad " +
+        range.value + " %: " + song.notes.length + " notas.", "#35d0a5");
+    }));
+  list.querySelectorAll("[data-song-offset]").forEach(range =>
+    range.addEventListener("change", async () => {
+      const song = V3.songs.find(s => s.id === range.dataset.songOffset);
+      if (!song) return;
+      song.offsetMs = Number(range.value);
+      await saveSong(song);
+      setFeedback("Desfase de «" + song.title + "»: " + song.offsetMs + " ms.", "#35d0a5");
+    }));
+  const linkSelect = $("linkChartSelect");
+  const currentValue = linkSelect.value;
+  linkSelect.innerHTML = '<option value="">— elige una canción guardada —</option>' +
+    V3.songs.map(s => '<option value="' + s.id + '">' + escHtml(s.title) +
+      " (" + (s.mode === "keys" ? "Keys" : "Pads") + ", " + s.notes.length + " notas)</option>").join("");
+  linkSelect.value = currentValue;
+  if (navigator.storage && navigator.storage.estimate){
+    navigator.storage.estimate().then(est => {
+      const usedMb = est.usage ? (est.usage / 1048576).toFixed(1) : "?";
+      const quotaMb = est.quota ? Math.round(est.quota / 1048576) : "?";
+      $("storageLine").textContent = V3.songs.length + " canciones guardadas en este navegador" +
+        " · almacenamiento del sitio ≈" + usedMb + " MB de " + quotaMb + " MB. Nada se sube a ningún servidor.";
+    }).catch(() => {});
+  }
+}
+async function playSongById(id, playMode){
+  const song = V3.songs.find(s => s.id === id);
+  if (!song) return;
+  await playSong(song, playMode);
+}
+async function playSong(song, playMode){
+  registerSong(song);
+  selectLesson("song-" + song.id, false);
+  if (game.playMode !== playMode) setPlayMode(playMode);
+  V3.currentSong = song;
+  game.step = 4;
+  progress.stepByLesson["song-" + song.id] = 4;
+  renderSteps(); renderPosition(); updatePlayModeUI();
+  document.getElementById("jugar").scrollIntoView();
+  if (song.source === "audio"){
+    setFeedback("Cargando tu audio «" + song.title + "»…", "#b8bfc7");
+    try { await ensureBackingBuffer(song); }
+    catch (err) {
+      setFeedback("No se pudo decodificar tu audio: " + err.message, "#ff6b6b");
+      return;
+    }
+  }
+  if (song.source === "link"){
+    setFeedback("Cargando el reproductor oficial de «" + song.title + "»…", "#b8bfc7");
+    try { await ensureEmbedForSong(song); }
+    catch (err) {
+      setFeedback(err.message + " Alternativa: importa el archivo de audio o un MIDI en Mis canciones.", "#ff9f43");
+      return;
+    }
+  }
+  startRun(false);
+}
+
+/* ---------- Importar MIDI ---------- */
+function midiChartPreview(){
+  const pending = V3.pendingMidi;
+  if (!pending) return null;
+  const trackIndex = Number($("midiTrackSelect").value);
+  const mode = $("midiModeSelect").value;
+  const density = Number($("midiDensity").value) / 100;
+  $("midiDensityVal").textContent = $("midiDensity").value + " %";
+  const chart = Logic.midiChartFromTrack(pending.parsed, trackIndex, {mode, density});
+  $("midiImportInfo").innerHTML = "<strong>" + chart.notes.length + " notas</strong> jugables de " +
+    chart.sourceNotes + " en la pista · " + chart.bpm + " BPM · nivel " + chart.difficulty +
+    " · " + chart.totalBars + " compases" +
+    (mode === "keys" ? " · transpuesto por octavas al piano en pantalla" : " · mapa de batería GM a tus pads") + ".";
+  return chart;
+}
+$("midiFileInput").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const buffer = await file.arrayBuffer();
+    const parsed = Logic.parseMidiFile(new Uint8Array(buffer));
+    const usable = parsed.tracks.map((t, i) => ({t, i})).filter(x => x.t.noteCount > 0);
+    if (!usable.length) throw new Error("Ese MIDI no trae notas en ninguna pista.");
+    V3.pendingMidi = {file, parsed};
+    $("midiTrackSelect").innerHTML = usable.map(({t, i}) =>
+      '<option value="' + i + '">' + escHtml(t.name) + " · " + t.noteCount + " notas" +
+      (t.isDrums ? " · batería" : "") + "</option>").join("");
+    const drums = usable.find(x => x.t.isDrums);
+    const biggest = usable.slice().sort((a, b) => b.t.noteCount - a.t.noteCount)[0];
+    $("midiTrackSelect").value = String((drums || biggest).i);
+    $("midiModeSelect").value = drums ? "pads" : "keys";
+    $("midiImportPanel").hidden = false;
+    $("midiImportStatus").textContent = "«" + file.name + "» leído en tu navegador: " +
+      parsed.tracks.length + " pistas, " + parsed.bpm + " BPM. Elige pista y densidad.";
+    midiChartPreview();
+  } catch (err) {
+    $("midiImportStatus").textContent = "No se pudo leer el MIDI: " + err.message;
+  }
+});
+["midiTrackSelect", "midiModeSelect", "midiDensity"].forEach(id =>
+  $(id).addEventListener("input", midiChartPreview));
+async function savePendingMidi(play){
+  const pending = V3.pendingMidi;
+  const chart = midiChartPreview();
+  if (!pending || !chart) return;
+  const song = {
+    id: newSongId(), title: pending.file.name.replace(/\.(mid|midi)$/i, ""),
+    source: "midi", mode: chart.mode, bpm: chart.bpm, notes: chart.notes,
+    totalBeats: chart.totalBeats, totalBars: chart.totalBars,
+    difficulty: chart.difficulty, durationSec: chart.totalBeats * 60 / chart.bpm,
+    blob: pending.file, fileName: pending.file.name, createdAt: Date.now()
+  };
+  try {
+    await saveSong(song);
+    $("midiImportStatus").textContent = "Guardada «" + song.title + "» en Mis canciones.";
+    if (play) await playSong(song, "tocar");
+  } catch (err) { $("midiImportStatus").textContent = err.message; }
+}
+$("midiSaveBtn").addEventListener("click", () => savePendingMidi(false));
+$("midiPlayBtn").addEventListener("click", () => savePendingMidi(true));
+
+/* ---------- Importar audio: análisis local + backing ---------- */
+async function decodeAudioFile(file){
+  ensureAudio();
+  const buffer = await file.arrayBuffer();
+  return audioCtx.decodeAudioData(buffer.slice(0));
+}
+function audioChartPreview(){
+  const pending = V3.pendingAudio;
+  if (!pending || !pending.analysis) return null;
+  const mode = $("audioModeSelect").value;
+  const density = Number($("audioDensity").value) / 100;
+  const bpm = clamp(Number($("audioBpmInput").value) || pending.analysis.bpm, 40, 220);
+  $("audioDensityVal").textContent = $("audioDensity").value + " %";
+  const chart = Logic.chartFromAnalysis(pending.analysis, {mode, density, bpm});
+  $("audioImportInfo").innerHTML = "<strong>" + chart.notes.length + " notas</strong> en el chart · " +
+    pending.analysis.onsets.length + " golpes detectados · nivel " + chart.difficulty +
+    ". Chart automático aproximado: si no te convence, cambia densidad/tempo o grábalo tocando encima.";
+  return chart;
+}
+$("audioFileInput").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  $("audioImportStatus").textContent = "Decodificando y analizando «" + file.name +
+    "» en tu navegador (no se sube a ningún servidor)…";
+  try {
+    const audioBuffer = await decodeAudioFile(file);
+    const mono = new Float32Array(audioBuffer.length);
+    for (let ch = 0; ch < audioBuffer.numberOfChannels; ch++){
+      const data = audioBuffer.getChannelData(ch);
+      for (let i = 0; i < data.length; i++) mono[i] += data[i] / audioBuffer.numberOfChannels;
+    }
+    await new Promise(r => setTimeout(r, 30)); /* deja pintar el aviso */
+    const analysis = Logic.analyzeAudio(mono, audioBuffer.sampleRate);
+    V3.pendingAudio = {file, audioBuffer, analysis};
+    $("audioBpmInput").value = analysis.bpm;
+    $("audioImportPanel").hidden = false;
+    $("audioImportStatus").textContent = "Análisis listo: " +
+      Math.floor(analysis.durationSec / 60) + ":" +
+      String(Math.round(analysis.durationSec % 60)).padStart(2, "0") +
+      " · tempo estimado " + analysis.bpm + " BPM · " + analysis.onsets.length + " golpes.";
+    audioChartPreview();
+  } catch (err) {
+    $("audioImportStatus").textContent =
+      "No se pudo analizar ese audio (" + err.message + "). Prueba MP3, WAV u OGG.";
+  }
+});
+["audioModeSelect", "audioDensity", "audioBpmInput"].forEach(id =>
+  $(id).addEventListener("input", audioChartPreview));
+async function savePendingAudio(play, chartOverride){
+  const pending = V3.pendingAudio;
+  const chart = chartOverride || audioChartPreview();
+  if (!pending || !chart) return null;
+  const song = {
+    id: newSongId(), title: pending.file.name.replace(/\.[^.]+$/, ""),
+    source: "audio", mode: chart.mode, bpm: chart.bpm, notes: chart.notes,
+    totalBeats: chart.totalBeats, totalBars: chart.totalBars,
+    difficulty: chart.difficulty, durationSec: pending.analysis.durationSec,
+    analysis: pending.analysis,
+    density: Number($("audioDensity").value) / 100,
+    blob: pending.file, fileName: pending.file.name, createdAt: Date.now()
+  };
+  await saveSong(song);
+  V3.backing.buffer = pending.audioBuffer;
+  V3.backing.songId = song.id;
+  $("audioImportStatus").textContent = "Guardada «" + song.title + "» en Mis canciones.";
+  if (play) await playSong(song, "tocar");
+  return song;
+}
+$("audioSaveBtn").addEventListener("click", async () => {
+  try { await savePendingAudio(false); }
+  catch (err) { $("audioImportStatus").textContent = err.message; }
+});
+$("audioPlayBtn").addEventListener("click", async () => {
+  try { await savePendingAudio(true); }
+  catch (err) { $("audioImportStatus").textContent = err.message; }
+});
+$("audioTapBtn").addEventListener("click", () => {
+  if (!V3.pendingAudio) return;
+  startTapRecording({
+    kind: "audio", mode: $("audioModeSelect").value,
+    bpm: clamp(Number($("audioBpmInput").value) || 100, 40, 220),
+    statusEl: $("audioImportStatus"),
+    onStop: async (chart) => {
+      try {
+        const song = await savePendingAudio(false, chart);
+        if (song) $("audioImportStatus").textContent =
+          "Chart grabado tocando encima y guardado con «" + song.title + "»: " +
+          chart.notes.length + " notas.";
+      } catch (err) { $("audioImportStatus").textContent = err.message; }
+    }
+  });
+});
+async function ensureBackingBuffer(song){
+  if (V3.backing.songId === song.id && V3.backing.buffer) return V3.backing.buffer;
+  if (!song.blob) throw new Error("Falta el archivo de audio guardado.");
+  V3.backing.buffer = await decodeAudioFile(song.blob);
+  V3.backing.songId = song.id;
+  return V3.backing.buffer;
+}
+function stopBackingSource(){
+  if (V3.backing.source){
+    try { V3.backing.source.stop(); } catch (e) {}
+    V3.backing.source = null;
+  }
+}
+function startBackingAt(posSec, delaySec){
+  const song = V3.currentSong;
+  if (!song || song.source !== "audio" || !V3.backing.buffer) return;
+  stopBackingSource();
+  ensureAudio();
+  const source = audioCtx.createBufferSource();
+  source.buffer = V3.backing.buffer;
+  const gain = audioCtx.createGain();
+  gain.gain.value = 0.85;
+  source.connect(gain); gain.connect(masterGain);
+  source.start(audioCtx.currentTime + Math.max(0, delaySec || 0),
+    clamp(posSec || 0, 0, V3.backing.buffer.duration));
+  V3.backing.source = source;
+}
+
+/* ---------- Links Spotify/YouTube: oEmbed + reproductor oficial ---------- */
+function loadScriptOnce(src){
+  return new Promise((resolve, reject) => {
+    if (document.querySelector('script[src="' + src + '"]')){ resolve(); return; }
+    const script = document.createElement("script");
+    script.src = src;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error("No se pudo cargar el reproductor oficial."));
+    document.head.appendChild(script);
+  });
+}
+async function fetchOEmbed(link){
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const res = await fetch(link.oembedUrl, {signal: controller.signal});
+    if (!res.ok) throw new Error("oEmbed " + res.status);
+    const data = await res.json();
+    return {title: data.title || "", author: data.author_name || "",
+            thumb: data.thumbnail_url || ""};
+  } finally { clearTimeout(timer); }
+}
+function embedWrapFor(link){
+  const embed = V3.embed;
+  if (embed.wrap && embed.platform === link.platform && embed.id === link.id){
+    return embed.wrap;
+  }
+  stopEmbedPlayback();
+  const wrap = document.createElement("div");
+  wrap.className = "embed-wrap" + (link.platform === "youtube" ? " ratio" : " spotify");
+  wrap.innerHTML = '<div class="embed-host" style="width:100%;height:100%"></div>';
+  V3.embed = {wrap, platform: link.platform, id: link.id, player: null,
+    controller: null, ready: false, error: null, lastPosSec: 0,
+    lastPosAt: performance.now(), paused: true, seekTarget: null, seekStartedAt: 0};
+  return wrap;
+}
+async function ensureEmbedPlayer(link, container){
+  const wrap = embedWrapFor(link);
+  if (container && wrap.parentElement !== container) container.appendChild(wrap);
+  const embed = V3.embed;
+  if (embed.ready) return embed;
+  if (embed.error) throw new Error(embed.error);
+  if (link.platform === "youtube"){
+    await loadScriptOnce("https://www.youtube.com/iframe_api");
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() =>
+        reject(new Error("El reproductor de YouTube no respondió.")), 9000);
+      const create = () => {
+        embed.player = new YT.Player(wrap.querySelector(".embed-host"), {
+          videoId: link.id, width: "100%", height: "100%",
+          playerVars: {rel: 0, playsinline: 1},
+          events: {
+            onReady: () => { embed.ready = true; clearTimeout(timer); resolve(); },
+            onError: (e) => {
+              clearTimeout(timer);
+              embed.error = (e.data === 101 || e.data === 150)
+                ? "Este vídeo no permite incrustarse fuera de YouTube."
+                : "YouTube no pudo reproducir este vídeo aquí (error " + e.data + ").";
+              reject(new Error(embed.error));
+            },
+            onStateChange: (e) => { embed.paused = e.data !== YT.PlayerState.PLAYING; }
+          }
+        });
+      };
+      if (window.YT && YT.Player) create();
+      else {
+        const prev = window.onYouTubeIframeAPIReady;
+        window.onYouTubeIframeAPIReady = () => { if (prev) prev(); create(); };
+      }
+    });
+  } else {
+    await loadScriptOnce("https://open.spotify.com/embed/iframe-api/v1");
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() =>
+        reject(new Error("El reproductor de Spotify no respondió.")), 9000);
+      const create = (IFrameAPI) => {
+        IFrameAPI.createController(wrap.querySelector(".embed-host"),
+          {uri: "spotify:" + link.kind + ":" + link.id, width: "100%", height: 152},
+          (controller) => {
+            embed.controller = controller;
+            controller.addListener("ready", () => {
+              embed.ready = true; clearTimeout(timer); resolve();
+            });
+            controller.addListener("playback_update", (e) => {
+              embed.lastPosSec = (e.data.position || 0) / 1000;
+              embed.lastPosAt = performance.now();
+              embed.paused = !!e.data.isPaused;
+            });
+          });
+      };
+      if (window.__spotifyIframeApi) create(window.__spotifyIframeApi);
+      else {
+        window.onSpotifyIframeApiReady = (IFrameAPI) => {
+          window.__spotifyIframeApi = IFrameAPI;
+          create(IFrameAPI);
+        };
+      }
+    });
+  }
+  return embed;
+}
+function embedTimeSec(){
+  const embed = V3.embed;
+  if (embed.platform === "youtube" && embed.player && embed.player.getCurrentTime){
+    try { return embed.player.getCurrentTime() || 0; } catch (e) { return 0; }
+  }
+  if (embed.platform === "spotify"){
+    return embed.lastPosSec + (embed.paused ? 0
+      : (performance.now() - embed.lastPosAt) / 1000);
+  }
+  return 0;
+}
+function embedPlay(){
+  const embed = V3.embed;
+  if (embed.platform === "youtube" && embed.player) embed.player.playVideo();
+  if (embed.platform === "spotify" && embed.controller) embed.controller.play();
+  embed.paused = false;
+}
+function embedPause(){
+  const embed = V3.embed;
+  if (embed.platform === "youtube" && embed.player) embed.player.pauseVideo();
+  if (embed.platform === "spotify" && embed.controller) embed.controller.pause();
+  embed.paused = true;
+}
+function embedSeek(sec){
+  const embed = V3.embed;
+  embed.seekTarget = sec;
+  embed.seekStartedAt = performance.now();
+  if (embed.platform === "youtube" && embed.player) embed.player.seekTo(sec, true);
+  if (embed.platform === "spotify" && embed.controller) embed.controller.seek(sec);
+  embed.lastPosSec = sec; embed.lastPosAt = performance.now();
+}
+function stopEmbedPlayback(){
+  try { embedPause(); } catch (e) {}
+}
+async function ensureEmbedForSong(song){
+  const link = {platform: song.embed.platform, kind: song.embed.kind,
+                id: song.embed.urlId, canonicalUrl: song.embed.canonicalUrl};
+  const slot = $("embedSlot");
+  slot.hidden = false;
+  await ensureEmbedPlayer(link, slot);
+}
+$("linkLoadBtn").addEventListener("click", async () => {
+  const link = Logic.parseMediaLink($("linkInput").value);
+  if (!link){
+    $("linkStatus").textContent =
+      "Ese link no parece de Spotify ni de YouTube. Pega un link de canción/vídeo completo.";
+    return;
+  }
+  $("linkStatus").textContent = "Consultando título y autor en el oEmbed oficial…";
+  let meta = {title: "", author: "", thumb: ""};
+  try { meta = await fetchOEmbed(link); }
+  catch (e) {
+    $("linkStatus").textContent =
+      "No se pudo leer el título por oEmbed; probamos el reproductor oficial igualmente.";
+  }
+  V3.pendingLink = {link, meta, chart: null};
+  $("linkPanel").hidden = false;
+  $("linkMeta").innerHTML = (meta.thumb
+    ? '<img class="thumb" src="' + escHtml(meta.thumb) + '" alt="" style="width:86px;height:52px;object-fit:cover;border-radius:9px">' : "") +
+    '<div class="song-txt"><span class="st">' + escHtml(meta.title || (link.platform + " · " + link.id)) +
+    '</span><span class="sm">' + escHtml(meta.author || "") + " · " +
+    (link.platform === "youtube" ? "YouTube" : "Spotify") +
+    " · reproductor oficial, sin descargar audio</span></div>";
+  $("linkChartInfo").textContent =
+    "Ahora ponle chart: grábalo tocando encima, elige uno de tu biblioteca o importa un MIDI.";
+  try {
+    await ensureEmbedPlayer(link, $("linkEmbedHome"));
+    $("linkStatus").textContent = "Reproductor oficial cargado. Dale al play para escucharlo" +
+      (link.platform === "spotify"
+        ? " (sin sesión Premium de Spotify puede sonar solo una vista previa de 30 s)."
+        : ".");
+  } catch (err) {
+    $("linkStatus").textContent = err.message +
+      " Alternativa: importa el archivo de audio o un MIDI en las tarjetas de al lado.";
+  }
+});
+$("linkOffset").addEventListener("input", e => {
+  $("linkOffsetVal").textContent = e.target.value + " ms";
+});
+$("linkOffsetVal").textContent = "0 ms";
+$("linkChartSelect").addEventListener("change", e => {
+  const song = V3.songs.find(s => s.id === e.target.value);
+  if (!song || !V3.pendingLink) return;
+  V3.pendingLink.chart = {notes: song.notes, totalBeats: song.totalBeats,
+    totalBars: song.totalBars, difficulty: song.difficulty, bpm: song.bpm,
+    mode: song.mode};
+  $("linkModeSelect").value = song.mode;
+  $("linkBpmInput").value = song.bpm;
+  $("linkChartInfo").textContent = "Chart elegido: «" + song.title + "» (" +
+    song.notes.length + " notas, " + song.bpm + " BPM). Ajusta el desfase si no cae justo.";
+});
+$("linkMidiInput").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (!file || !V3.pendingLink) return;
+  try {
+    const parsed = Logic.parseMidiFile(new Uint8Array(await file.arrayBuffer()));
+    const mode = $("linkModeSelect").value;
+    const usable = parsed.tracks.map((t, i) => ({t, i})).filter(x => x.t.noteCount > 0);
+    if (!usable.length) throw new Error("Ese MIDI no trae notas.");
+    const pick = (mode === "pads" && usable.find(x => x.t.isDrums)) ||
+      usable.slice().sort((a, b) => b.t.noteCount - a.t.noteCount)[0];
+    const chart = Logic.midiChartFromTrack(parsed, pick.i, {mode, density: 0.7});
+    V3.pendingLink.chart = chart;
+    $("linkBpmInput").value = chart.bpm;
+    $("linkChartInfo").textContent = "Chart MIDI importado para este link: " +
+      chart.notes.length + " notas a " + chart.bpm + " BPM (pista «" + pick.t.name + "»).";
+  } catch (err) {
+    $("linkChartInfo").textContent = "No se pudo leer el MIDI: " + err.message;
+  }
+});
+async function savePendingLink(){
+  const pending = V3.pendingLink;
+  if (!pending) return null;
+  if (!pending.chart){
+    $("linkStatus").textContent =
+      "Falta el chart: grábalo tocando encima, elige uno de tu biblioteca o importa un MIDI.";
+    return null;
+  }
+  const chart = pending.chart;
+  const song = {
+    id: newSongId(),
+    title: pending.meta.title || (pending.link.platform + " · " + pending.link.id),
+    source: "link", mode: chart.mode,
+    bpm: clamp(Number($("linkBpmInput").value) || chart.bpm, 40, 220),
+    notes: chart.notes, totalBeats: chart.totalBeats, totalBars: chart.totalBars,
+    difficulty: chart.difficulty, offsetMs: Number($("linkOffset").value) || 0,
+    embed: {platform: pending.link.platform, kind: pending.link.kind,
+            urlId: pending.link.id, canonicalUrl: pending.link.canonicalUrl,
+            title: pending.meta.title, author: pending.meta.author,
+            thumb: pending.meta.thumb},
+    createdAt: Date.now()
+  };
+  await saveSong(song);
+  $("linkStatus").textContent = "Guardada «" + song.title +
+    "» en Mis canciones. Al jugarla sonará en su reproductor oficial con tu chart sincronizado.";
+  return song;
+}
+$("linkSaveBtn").addEventListener("click", async () => {
+  try { await savePendingLink(); }
+  catch (err) { $("linkStatus").textContent = err.message; }
+});
+$("linkTapBtn").addEventListener("click", async () => {
+  const pending = V3.pendingLink;
+  if (!pending) return;
+  try { await ensureEmbedPlayer(pending.link, $("linkEmbedHome")); }
+  catch (err) { $("linkStatus").textContent = err.message; return; }
+  startTapRecording({
+    kind: "embed", mode: $("linkModeSelect").value,
+    bpm: clamp(Number($("linkBpmInput").value) || 100, 40, 220),
+    statusEl: $("linkStatus"),
+    onStop: async (chart) => {
+      pending.chart = chart;
+      $("linkChartInfo").textContent = "Chart grabado tocando encima: " +
+        chart.notes.length + " notas. Guardando con el link…";
+      try { await savePendingLink(); }
+      catch (err) { $("linkStatus").textContent = err.message; }
+    }
+  });
+});
+
+/* ---------- Tap recording ---------- */
+function tapStatus(text){
+  if (V3.tap.statusEl) V3.tap.statusEl.textContent = text;
+}
+function startTapRecording(opts){
+  if (V3.tap.recording){ stopTapRecording(); return; }
+  ensureAudio();
+  if (["playing","preview","countdown"].includes(game.state)) pauseRun();
+  const spbMs = 60000 / opts.bpm;
+  V3.tap = {recording: true, events: [], mode: opts.mode, bpm: opts.bpm,
+    kind: opts.kind, statusEl: opts.statusEl, onStop: opts.onStop,
+    startAt: performance.now() + 4 * spbMs, timers: []};
+  if (game.mode !== opts.mode) setMode(opts.mode);
+  document.getElementById("jugar").scrollIntoView();
+  tapStatus("Grabando en 4… coloca los dedos. Toca con tu instrumento, el teclado o la pantalla.");
+  for (let i = 0; i < 4; i++){
+    V3.tap.timers.push(setTimeout(() => {
+      playClick(2, null, "click");
+      tapStatus("Grabando en " + (4 - i) + "…");
+    }, i * spbMs));
+  }
+  V3.tap.timers.push(setTimeout(() => {
+    tapStatus("● Grabando: toca encima. Pulsa Parar cuando termines (0 golpes).");
+    if (opts.kind === "audio" && V3.pendingAudio){
+      V3.currentSong = null;
+      V3.backing.buffer = V3.pendingAudio.audioBuffer;
+      V3.backing.songId = "tap-audio";
+      startBackingAt(0, 0);
+    }
+    if (opts.kind === "embed"){
+      embedSeek((Number($("linkOffset").value) || 0) / 1000);
+      embedPlay();
+    }
+    if (opts.kind === "metronome"){
+      let beat = 0;
+      const clickBeat = () => {
+        if (!V3.tap.recording) return;
+        playClick(beat % 4 === 0 ? 2 : 1, null, "click");
+        beat++;
+        V3.tap.timers.push(setTimeout(clickBeat, spbMs));
+      };
+      clickBeat();
+    }
+  }, 4 * spbMs));
+  $("recordingBar").hidden = false;
+  $("recordingText").textContent = "● Grabando tu chart… toca encima";
+  if (opts.kind === "metronome"){
+    $("tapStartBtn").hidden = true;
+    $("tapStopBtn").hidden = false;
+  }
+}
+function tapEventTimeSec(eventTimeMs){
+  const tap = V3.tap;
+  if (tap.kind === "embed"){
+    return embedTimeSec() - (Number($("linkOffset").value) || 0) / 1000;
+  }
+  return ((eventTimeMs == null ? performance.now() : eventTimeMs) - tap.startAt) / 1000;
+}
+function stopTapRecording(){
+  const tap = V3.tap;
+  if (!tap.recording) return;
+  tap.recording = false;
+  tap.timers.forEach(clearTimeout); tap.timers = [];
+  stopBackingSource();
+  if (tap.kind === "embed") embedPause();
+  $("tapStartBtn").hidden = false;
+  $("tapStopBtn").hidden = true;
+  $("recordingBar").hidden = true;
+  const chart = Logic.chartFromTapEvents(tap.events, {bpm: tap.bpm, mode: tap.mode});
+  if (!chart.notes.length){
+    tapStatus("No se grabó ningún golpe. Repite tocando encima tras la cuenta atrás.");
+    return;
+  }
+  tapStatus("Chart grabado: " + chart.notes.length + " notas a " + tap.bpm + " BPM.");
+  if (tap.onStop) tap.onStop(chart);
+}
+$("tapStartBtn").addEventListener("click", () => {
+  startTapRecording({
+    kind: "metronome", mode: $("tapModeSelect").value,
+    bpm: clamp(Number($("tapBpmInput").value) || 100, 40, 220),
+    statusEl: $("tapStatus"),
+    onStop: async (chart) => {
+      const song = {
+        id: newSongId(),
+        title: $("tapTitleInput").value.trim() || "Mi chart grabado",
+        source: "tap", mode: chart.mode, bpm: chart.bpm, notes: chart.notes,
+        totalBeats: chart.totalBeats, totalBars: chart.totalBars,
+        difficulty: chart.difficulty,
+        durationSec: chart.totalBeats * 60 / chart.bpm, createdAt: Date.now()
+      };
+      try {
+        await saveSong(song);
+        $("tapStatus").textContent = "Guardado «" + song.title + "» en Mis canciones (" +
+          chart.notes.length + " notas).";
+      } catch (err) { $("tapStatus").textContent = err.message; }
+    }
+  });
+});
+$("tapStopBtn").addEventListener("click", stopTapRecording);
+$("recordingStopBtn").addEventListener("click", stopTapRecording);
+
+/* ---------- Hooks del motor: backing, embed, posición, entrada ---------- */
+window.__v3PressHook = function(value, velocity, source, eventTimeMs){
+  if (V3.calib.active){
+    calibTap(eventTimeMs);
+    return true;
+  }
+  if (V3.tap.recording && source !== "preview"){
+    const time = tapEventTimeSec(eventTimeMs);
+    if (time >= -0.05){
+      V3.tap.events.push({time: Math.max(0, time), value});
+      tapStatus("● Grabando: " + V3.tap.events.length +
+        " golpes. Pulsa Parar cuando termines.");
+      $("recordingText").textContent = "● Grabando tu chart… " +
+        V3.tap.events.length + " golpes";
+    }
+  }
+  return false;
+};
+window.__v3ReleaseHook = function(value, eventTimeMs){
+  if (!V3.tap.recording || V3.tap.mode !== "keys") return;
+  const end = tapEventTimeSec(eventTimeMs);
+  for (let i = V3.tap.events.length - 1; i >= 0; i--){
+    const ev = V3.tap.events[i];
+    if (ev.value === value && !ev.durationSec){
+      ev.durationSec = Math.max(0.05, end - ev.time);
+      break;
+    }
+  }
+};
+window.__v3MidiHook = function(note, velocity, deviceName, eventTimeMs){
+  const st = V3.setup;
+  if (V3.calib.active){ calibTap(eventTimeMs); return true; }
+  if (st.open && st.wizard){
+    st.wizard.push(note);
+    if (st.wizard.length < 4){
+      $("setupStatus").textContent = "Asistente de 4 toques: toca el pad " +
+        WIZARD_CORNERS[st.wizard.length] + " (" + st.wizard.length + " de 4).";
+    } else {
+      const deduced = Logic.deducePadMapFromCorners(st.wizard);
+      st.wizard = null;
+      if (deduced){
+        st.draft.pads = deduced.map;
+        st.step = 2;
+        $("setupStatus").textContent =
+          "Rejilla deducida de tus 4 toques. Comprueba tocando: todo debe iluminarse en su sitio.";
+      } else {
+        $("setupStatus").textContent =
+          "Esos 4 toques no forman una rejilla regular. Repite el asistente o corrige pad a pad.";
+      }
+      renderSetup();
+    }
+    return true;
+  }
+  if (st.open && st.correcting){
+    const target = st.correcting;
+    if (target.type === "pad"){
+      Object.keys(st.draft.pads).forEach(k => {
+        if (st.draft.pads[k] === target.value) delete st.draft.pads[k];
+      });
+      st.draft.pads[note] = target.value;
+      playPad(target.value, velocity / 127);
+      flashPreview($("setupPreview"), target.value, true);
+      $("setupStatus").textContent = "Pad «" + PADS[target.value].name +
+        "» asignado a la nota MIDI " + note + ". Corrige otro o guarda.";
+    } else {
+      st.draft.keys[note] = target.value;
+      playPiano(target.value, velocity / 127);
+      flashPreview($("setupPreview"), target.value, false);
+      $("setupStatus").textContent = "Tecla " + midiNameEs(target.value) +
+        " asignada a la nota MIDI " + note + ". Corrige otra o guarda.";
+    }
+    st.correcting = null;
+    renderSetup();
+    return true;
+  }
+  if (st.open){
+    st.received++;
+    if (game.mode === "pads"){
+      const pad = st.draft.pads[note] !== undefined ? st.draft.pads[note]
+        : Logic.gmPadForNote(note);
+      if (pad !== null && pad !== undefined){
+        pressValue(pad, velocity / 127, "midi", eventTimeMs);
+        flashPreview($("setupPreview"), pad, true);
+      }
+    } else {
+      const key = st.draft.keys[note] !== undefined ? st.draft.keys[note]
+        : (progress.foldKeys ? Logic.foldMidiToRange(note, KEYS_LOW, KEYS_HIGH) : note);
+      pressValue(key, velocity / 127, "midi", eventTimeMs);
+      flashPreview($("setupPreview"), key, false);
+    }
+    if (st.step === 2) renderSetupTextOnly();
+    return true;
+  }
+  return false;
+};
+function renderSetupTextOnly(){
+  const st = V3.setup;
+  if (st.step === 2){
+    $("setupText").textContent =
+      "Toca tu instrumento real: cada tecla/pad debe iluminarse aquí en su sitio. " +
+      "Notas recibidas: " + st.received + ". Si todo coincide, guarda; si algo cae en otro sitio, corrígelo.";
+  }
+}
+window.__v3Hooks = {
+  onStart: function(){
+    stopListening();
+    $("positionPanel").hidden = true;
+    const song = V3.currentSong;
+    const isCurrent = song && game.customSongId === song.id;
+    if (isCurrent && song.source === "audio"){
+      startBackingAt(0, Math.max(0, (game.startAt - performance.now()) / 1000));
+    }
+    if (isCurrent && song.source === "link"){
+      const offsetSec = (song.offsetMs || 0) / 1000;
+      const countdownSec = game.countdownBeats * secPerBeat();
+      const slot = $("embedSlot");
+      slot.hidden = false;
+      if (V3.embed.wrap && V3.embed.wrap.parentElement !== slot){
+        slot.appendChild(V3.embed.wrap);
+      }
+      embedSeek(Math.max(0, offsetSec - countdownSec));
+      embedPlay();
+      game.externalClock = function(){
+        const embed = V3.embed;
+        if (embed.seekTarget !== null){
+          const t = embedTimeSec();
+          const settled = Math.abs(t - embed.seekTarget) < 1.6 ||
+            performance.now() - embed.seekStartedAt > 2600;
+          if (!settled) return -countdownSec;
+          embed.seekTarget = null;
+        }
+        return embedTimeSec() - offsetSec;
+      };
+    }
+  },
+  onPauseToggle: function(resuming){
+    const song = V3.currentSong;
+    if (!song || game.customSongId !== song.id) return;
+    if (song.source === "audio"){
+      if (resuming){
+        startBackingAt(Math.max(0, V3.backing.pausedPos || 0), 0);
+      } else {
+        V3.backing.pausedPos = songPos();
+        stopBackingSource();
+      }
+    }
+    if (song.source === "link"){
+      if (resuming) embedPlay(); else embedPause();
+    }
+  },
+  onStop: function(){
+    stopBackingSource();
+    if (game.externalClock){ embedPause(); game.externalClock = null; }
+    $("embedSlot").hidden = true;
+    if (V3.embed.wrap && V3.pendingLink &&
+        V3.embed.id === V3.pendingLink.link.id){
+      $("linkEmbedHome").appendChild(V3.embed.wrap);
+    }
+    $("positionPanel").hidden = false;
+  },
+  onFinish: function(){
+    stopBackingSource();
+    if (game.externalClock){ embedPause(); game.externalClock = null; }
+    $("positionPanel").hidden = false;
+  },
+  onDevicesChanged: function(names){
+    renderDeviceUI();
+    renderLatencyUI();
+    const fresh = names.find(name => !progress.deviceMaps[name]);
+    if (fresh && !V3.setup.open && $("calibModal").hidden &&
+        !["playing","preview","countdown"].includes(game.state) &&
+        V3.setup.autoOpenedFor !== fresh){
+      V3.setup.autoOpenedFor = fresh;
+      openSetup(fresh);
+    }
+  },
+  onMidiNote: function(note, deviceName){
+    renderLatencyUI();
+    if (game.mode === "pads"){
+      const pad = padForMidi(note, deviceName);
+      if (pad !== null) flashPreview($("devicePreview"), pad, true);
+    } else {
+      flashPreview($("devicePreview"), keyForMidi(note, deviceName), false);
+    }
+  }
+};
+window.__v3 = {
+  currentOffsetMs, playSong, playSongById, openSetup, openCalibration,
+  renderPosition, renderSongs, songs: () => V3.songs,
+  modalOpen: () => !$("calibModal").hidden || !$("setupModal").hidden,
+  state: V3
+};
+Object.assign(window.__ritmia, {v3: window.__v3});
+
+/* ---------- Arranque v3 ---------- */
+(async function initV3(){
+  renderLatencyUI();
+  renderMusicUI();
+  renderPosition();
+  renderDeviceUI();
+  try {
+    V3.songs = (await idbAll() || []).sort((a, b) => b.createdAt - a.createdAt);
+    V3.songs.forEach(registerSong);
+  } catch (e) {
+    $("storageLine").textContent =
+      "IndexedDB no está disponible en este navegador: Mis canciones no podrá guardar archivos aquí.";
+  }
+  renderSongs();
+  /* Vigila cambios de lección/paso/modo/dispositivo para refrescar paneles. */
+  let signature = "";
+  setInterval(() => {
+    const sig = [game.mode, game.lesson && game.lesson.id, game.step,
+      game.playMode, lastMidiDeviceName, progress.padFlip].join("|");
+    if (sig !== signature){
+      signature = sig;
+      renderPosition();
+      renderDeviceUI();
+      renderLatencyUI();
+      if (["idle","finished"].includes(game.state)) $("positionPanel").hidden = false;
+    }
+  }, 600);
+})();
 </script>
 </body>
 </html>

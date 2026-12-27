@@ -31,6 +31,12 @@ pub fn judge(delta_ms: f32) -> Judgement {
     }
 }
 
+/// Juicio aplicando el offset de calibración del dispositivo/teclado:
+/// el delta crudo se corrige restando la latencia medida de la cadena.
+pub fn judge_with_offset(raw_delta_ms: f32, offset_ms: f32) -> Judgement {
+    judge(raw_delta_ms - offset_ms.clamp(-200.0, 200.0))
+}
+
 pub fn points(j: Judgement) -> u32 {
     match j {
         Judgement::Perfect => 300,
@@ -98,5 +104,15 @@ mod tests {
         assert_eq!(stars(50.0), 1);
         assert_eq!(stars(10.0), 0);
         assert!(precision(0, 0, 0, 10, 0) < 1.0);
+    }
+
+    #[test]
+    fn juicio_con_offset_de_calibracion() {
+        // Golpe registrado a +85 ms por latencia de la cadena: sin calibrar
+        // sale «tarde», con offset +80 es perfecto.
+        assert_eq!(judge_with_offset(85.0, 0.0), Judgement::Late);
+        assert_eq!(judge_with_offset(85.0, 80.0), Judgement::Perfect);
+        assert_eq!(judge_with_offset(-85.0, -80.0), Judgement::Perfect);
+        assert_eq!(judge_with_offset(0.0, 80.0), Judgement::Early);
     }
 }

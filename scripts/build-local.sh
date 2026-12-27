@@ -2,7 +2,7 @@
 # Build local de Ritmia (desarrollo / prueba rapida).
 #
 # Uso (siempre con bash, el repo no conserva el bit ejecutable):
-#   bash scripts/build-local.sh [version]     # defecto: 2.0.0
+#   bash scripts/build-local.sh [version]     # defecto: 3.0.0
 #
 # - En Linux: compila el binario nativo y, si esta el toolchain
 #   x86_64-pc-windows-gnu (+ mingw), tambien el portable de Windows
@@ -19,7 +19,7 @@
 # ningun binario se commitea al repo.
 set -euo pipefail
 
-VERSION="${1:-2.0.0}"
+VERSION="${1:-3.0.0}"
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 mkdir -p dist
 

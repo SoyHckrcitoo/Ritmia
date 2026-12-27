@@ -1,41 +1,71 @@
-# Ritmia — web jugable (v2.0.0)
+# Ritmia — web jugable (v3.0.0)
 
-Web estática de Ritmia 2.0, pensada para GitHub Pages desde el repo `SoyHckrcitoo/Ritmia`.
-Sin CDN ni fuentes externas: todo el audio se sintetiza con WebAudio, el arte de
-géneros/cursos/lecciones es SVG original generado en el navegador y el progreso
-vive en `localStorage` (misma clave que la v1: las estrellas se conservan).
+Web estática de Ritmia 3.0.0, todo gratis, sin suscripción y sin cuentas, pensada
+para GitHub Pages desde el repo `SoyHckrcitoo/Ritmia`. Sin CDN ni fuentes externas
+(salvo los reproductores oficiales incrustados de YouTube/Spotify cuando el usuario
+pega un link): el audio se sintetiza con WebAudio, el arte es SVG original y el
+progreso vive en `localStorage` (misma clave que la v1: las estrellas se conservan).
+Mis canciones (archivos y charts) se guardan en IndexedDB, solo en el navegador.
 
 ## Archivos
 
-- `index.html` — portada premium con mockup de la app dibujado en CSS/SVG,
-  instrumentos, géneros, cursos, juego (sidebar + reproductor), progreso y descargas.
-- `logic.js` — lógica pura compartida (scoring, revisión, Auto BPM, loop, Wait Mode,
-  pasos, objetivo diario/semanal, cursos, filtros, buscador, nota S/A/B/C) y el
-  catálogo completo: 24 lecciones Keys + 24 Pads y 8 cursos, con patrones originales
-  (parte escritos a mano y parte generados por código desde motivos por género).
-  Se carga como script clásico, así que también funciona abriendo el archivo en local.
-- `tests.mjs` — tests de esa lógica y del catálogo con Node: `node tests.mjs`.
+- `index.html` — portada, instrumentos, géneros, cursos, juego (sidebar +
+  reproductor), Mis canciones, progreso, ajustes y descargas.
+- `logic.js` — lógica pura compartida y catálogo completo (24 Keys + 24 Pads,
+  8 cursos). En v3 suma: calibración de latencia sin outliers, perfiles de
+  dispositivos MIDI y asistente de 4 toques, parseo de links Spotify/YouTube,
+  parser MIDI (.mid) propio, análisis local de audio (onsets/tempo/croma),
+  chart desde análisis o tap recording y duraciones de notas largas Keys.
+- `tests.mjs` — tests con Node: `node tests.mjs` (22 tests).
 
-## Qué incluye
+## Qué incluye la v3.0.0
 
-- 48 lecciones (24 Keys + 24 Pads) en 13 géneros, con tarjetas con arte por género,
-  buscador sin acentos y biblioteca filtrable por género/modo/dificultad o ruta por niveles.
-- 8 cursos originales por técnica/objetivo con secuencia, progreso y siguiente
-  lección recomendada (desbloqueo suave).
-- Lecciones en 4 pasos progresivos con progreso por paso.
-- Reproductor inmersivo: carriles con brillo, estelas de luz, juicios flotantes,
-  partículas al acertar, combo, progreso por compases y cuenta atrás con anillo.
-- Modos Tocar (tempo objetivo, evaluado, con nota S/A/B/C y anillo de precisión) y
-  Práctica (slider BPM, Auto BPM +10, loop por compases, Wait Mode, metrónomo con
-  sonidos y subdivisiones).
-- Revisión nota a nota por compases con consejo y «Practicar esta sección».
-- Objetivo diario configurable (5 min por defecto), calendario, racha, semana,
-  trofeos, rango «Estrella Ritmia» y temas desbloqueables.
-- Web MIDI real (Chrome/Edge/Brave) con mapeo learn de pads, más teclado del
-  ordenador, ratón y táctil. Responsive móvil sin desbordamiento horizontal.
+- Pantalla previa «Escucha y posición» antes de cada paso: rejilla 4×4 gris con
+  solo los pads del paso encendidos en su color (kick cian, clap amarillo…) o
+  piano con solo las teclas usadas, manos/dedos guía con número y color,
+  «Escuchar el paso», editar distribución y girar distribución (guardado).
+- Keys vertical: carriles por tecla, notas-línea cuya longitud es la duración;
+  hay que mantener la tecla mientras la línea cruza la zona de golpeo (60 % por
+  entrar a tiempo + 40 % por mantener; soltar antes = fallo parcial). Duración
+  real si viene de MIDI/tap grabado; si no, derivada del hueco hasta el
+  siguiente ataque (notas largas reales en pasos avanzados).
+- Pads horizontal: timeline hacia playhead vertical fijo con triángulo, líneas
+  de compás/beat, carriles por sonido con etiqueta y mini-rejilla 4×4, notas
+  cuadradas del color del pad, pestañas Tocar/Práctica, progreso y botones
+  circulares atrás/pausa/reiniciar.
+- Latencia mínima: WebAudio `latencyHint: "interactive"`, juicio con timestamp
+  del evento (MIDI/teclado/ratón), asistente de calibración guiado (clic regular,
+  10 toques, desfase medio sin outliers, ajuste fino, verificación
+  Perfecto/Adelantado/Tarde antes de guardar), offset por dispositivo y
+  latencia estimada visible. Sin prometer «0 delay» literal.
+- Detección automática Web MIDI con perfiles por nombre (Akai MPK/MPD/MPC,
+  Novation Launchpad/Launchkey, NI Maschine/Komplete, Arturia
+  MiniLab/BeatStep/KeyLab, Korg nano, Roland, Yamaha, Alesis, M-Audio, Nektar
+  y genéricos/GM) y configuración guiada por pasos: detectado → comprobar
+  tocando (vista previa que se ilumina) → corregir con learn o asistente de
+  4 toques → guardar por dispositivo. Sin Web MIDI: mensaje claro y fallback
+  teclado/ratón/táctil.
+- Mis canciones (solo en esta web): importar MIDI (pistas, tempo, densidad,
+  transposición), importar audio MP3/WAV/OGG con análisis local y backing
+  sincronizado, links Spotify/YouTube con oEmbed y reproductor oficial
+  incrustado (chart de archivo/MIDI/biblioteca o grabado tocando encima,
+  desfase ajustable; sin descargar ni convertir audio), tap recording con
+  metrónomo/audio/link, biblioteca en IndexedDB con jugar/práctica/resultados,
+  renombrar/borrar y aviso si no cabe.
+- Nada se mueve hasta t=0: en posición, vista previa y cuenta atrás notas,
+  líneas de compás y playhead quedan quietos en la posición inicial; el
+  movimiento (y la música) empieza exactamente tras la cuenta atrás, sin
+  salto. Pausa congela y reiniciar vuelve a la posición inicial quieta.
+- Música integrada original por género (batería, bajo y acordes WebAudio, sin
+  samples), sincronizada con tempo/compases, con volumen separado de
+  instrumento y metrónomo en reproductor y Ajustes, y opción de apagarla.
+- 48 lecciones, 8 cursos, Práctica (BPM, Auto BPM, loop, Wait Mode, metrónomo),
+  revisión nota a nota, objetivo diario/racha/trofeos. Con audio de fondo o
+  reproductor oficial el tempo lo manda la canción: loop/Wait/cambio de BPM
+  no aplican y la UI lo dice.
 
-## Descargas de la app (v2.0.0)
+## Descargas de la app (v3.0.0)
 
-Solo dos: **Windows x64** y **Mac Apple Silicon (M1/M2/M3/M4)**, desde la última
-release de GitHub. Sin firmar (SmartScreen/Gatekeeper piden confirmación la
-primera vez) y con auto-actualización desde dentro de la app.
+Solo dos: **Windows x64** (zip portable) y **Mac Apple Silicon (M1/M2/M3/M4)**
+(dmg), desde la última release de GitHub. Sin firmar (SmartScreen/Gatekeeper
+piden confirmación la primera vez) y con auto-actualización desde dentro.
