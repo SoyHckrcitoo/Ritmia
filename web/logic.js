@@ -1380,11 +1380,42 @@
     return playheadX + ((noteTimeSec - pos) / secPerBeat) * pxPerBeat;
   }
 
-  /* ============ v3: música integrada generada por género ============
-     Backing original sintetizado (sin samples): batería, bajo y acordes
-     sincronizados con tempo y compases de la lección. En Pads no mete
-     kick/caja/clap para dejar hueco a tus golpes; en Keys va suave para
-     no tapar tu piano. Patrones de 16 pasos por compás, propios. */
+  /* ============ Música de acompañamiento: una canción por lección ============
+     Cada lección Keys/Pads tiene su propia canción de fondo reconocible,
+     no el mismo bucle por género. El género solo da el carácter de la
+     batería (patrones de 16 pasos, propios, sin samples); la tonalidad,
+     la progresión, el bajo y la melodía salen de una semilla determinista
+     del id de la lección, así que la canción es distinta en cada lección
+     y siempre la misma al volver a ella.
+
+     Semilla: hash FNV-1a de 32 bits sobre el id (p. ej. "keys-7"):
+     h = 0x811c9dc5; por cada carácter h ^= código; h *= 0x01000193
+     (con Math.imul, aritmética de 32 bits). De la semilla se alimenta un
+     PRNG mulberry32 para elegir progresión, bajo, melodía y adornos.
+
+     Derechos: nada protegido ni grabaciones de terceros. Donde encaja
+     (géneros melódicos) la melodía es un motivo de dominio público
+     adaptado y transpuesto a la tonalidad de la lección:
+       - «Oda a la Alegría», Beethoven, 1824: dominio público.
+       - Canon en re, Pachelbel, c. 1694: dominio público (melodía y su
+         progresión I–V–vi–iii–IV–I–IV–V de 8 compases).
+       - «Estrellita dónde estás» («Ah! vous dirai-je maman»), melodía
+         tradicional del s. XVIII: dominio público.
+       - «Greensleeves», melodía tradicional inglesa (s. XVI): dominio
+         público; aquí adaptada de 6/8 a 4/4.
+     El resto de lecciones lleva melodía original generada por la semilla
+     (frase con pregunta/respuesta y cierre en la tónica). Todo se
+     sintetiza con WebAudio en el navegador: sin samples.
+
+     En Keys la tonalidad se ajusta a las notas de la propia lección
+     (mejor ajuste a escala mayor/menor natural, o su relativa) para que
+     el acompañamiento no choque con tu piano, y la melodía va suave y
+     por debajo del registro que tocas. En Pads la tonalidad es libre
+     (de la semilla) y no suenan kick/caja/clap: hueco para tus golpes.
+     Variación por paso: paso 1 arreglo simple (pulso, raíz, melodía a
+     negras), paso 4 arreglo completo (batería entera, bajo, adornos y
+     arpegio). Sincronizada con tempo y compases; pausa/salida la paran
+     como hasta ahora (ver scheduleBacking en index.html). */
   var BACKING_PATTERNS = {
     "House":        {kick:[0,4,8,12], snare:[], clap:[4,12], hat:[2,6,10,14], openhat:[14],
                      bass:[0,10], roots:[0,0,-4,5], minor:true},
@@ -1416,34 +1447,337 @@
   function backingPattern(genre) {
     return BACKING_PATTERNS[genre] || BACKING_PATTERNS["Pop"];
   }
-  /* Eventos de un compás: [{step:0-15, type, midi?, durSteps}] */
-  function backingEventsForBar(genre, mode, barIndex) {
-    var pattern = backingPattern(genre);
-    var root = pattern.roots[((barIndex % 4) + 4) % 4];
-    var events = [];
-    function addSteps(steps, type) {
-      (steps || []).forEach(function (step) { events.push({ step: step, type: type }); });
+
+  /* Hash FNV-1a de 32 bits: misma entrada, misma semilla, siempre. */
+  function lessonSeed(lessonId) {
+    var h = 0x811c9dc5, s = String(lessonId || "");
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
     }
-    if (mode === "pads") {
-      /* Hueco para tus golpes: sin kick/caja/clap, solo hat suave, bajo y acorde. */
-      addSteps(pattern.hat.filter(function (s) { return s % 4 === 2; }), "hat");
-    } else {
-      addSteps(pattern.kick, "kick");
-      addSteps(pattern.snare, "snare");
-      addSteps(pattern.clap, "clap");
-      addSteps(pattern.hat, "hat");
-      addSteps(pattern.openhat, "openhat");
-    }
-    pattern.bass.forEach(function (step) {
-      events.push({ step: step, type: "bass", midi: 36 + root, durSteps: 3 });
-    });
-    var third = pattern.minor ? 3 : 4;
-    [0, third, 7].forEach(function (interval) {
-      events.push({ step: 0, type: "chord", midi: 57 + root + interval, durSteps: 16 });
-    });
-    return events.sort(function (a, b) { return a.step - b.step; });
+    return h >>> 0;
+  }
+  /* PRNG mulberry32: rápido, determinista y suficiente para elegir notas. */
+  function mulberry32(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
   }
 
+  /* Motivos de dominio público (ver derechos arriba). notes:
+     [paso absoluto de semicorchea desde el compás 1, semitonos desde la
+     tónica, duración en pasos]. progression: raíces en semitonos desde
+     la tónica y si cada acorde es menor. Adaptados al bucle de la
+     lección (transposición y, en Greensleeves, compás 4/4). */
+  var PUBLIC_DOMAIN_MOTIFS = [
+    { name: "Oda a la Alegría (Beethoven, 1824)", minor: false,
+      progression: { roots: [0, 5, 0, 7], minor: [false, false, false, false] },
+      notes: [[0,4,4],[4,4,4],[8,5,4],[12,7,4], [16,7,4],[20,5,4],[24,4,4],[28,2,4],
+              [32,0,4],[36,0,4],[40,2,4],[44,4,4], [48,4,6],[54,2,2],[56,2,8]] },
+    { name: "Canon en re (Pachelbel, c. 1694)", minor: false,
+      progression: { roots: [0, 7, 9, 4, 5, 0, 5, 7],
+                     minor: [false, false, true, true, false, false, false, false] },
+      notes: [[0,4,8],[8,2,8],[16,0,8],[24,-1,8],[32,-3,8],[40,-5,8],[48,-3,8],[56,-1,8],
+              [64,0,8],[72,-1,8],[80,-3,8],[88,-5,8],[96,-7,8],[104,-8,8],[112,-7,8],[120,-10,8]] },
+    { name: "Estrellita dónde estás (tradicional, s. XVIII)", minor: false,
+      progression: { roots: [0, 5, 5, 0], minor: [false, false, false, false] },
+      notes: [[0,0,4],[4,0,4],[8,7,4],[12,7,4], [16,9,4],[20,9,4],[24,7,8],
+              [32,5,4],[36,5,4],[40,4,4],[44,4,4], [48,2,4],[52,2,4],[56,0,8]] },
+    { name: "Greensleeves (tradicional inglesa, s. XVI)", minor: true,
+      progression: { roots: [0, 8, 10, 4], minor: [true, false, false, false] },
+      notes: [[0,0,4],[4,3,4],[8,5,4],[12,7,4], [16,8,8],[24,7,4],[28,5,4],
+              [32,2,8],[40,-2,4],[44,0,4], [48,2,4],[52,3,4],[56,0,8]] }
+  ];
+  /* Géneros donde un motivo clásico reconocible encaja sin forzarlo. */
+  var MOTIF_GENRES = { "Pop": 1, "Ambient": 1, "R&B": 1, "Rock": 1,
+                       "Latin": 1, "Electrónica": 1 };
+
+  var PROGRESSIONS = {
+    major: [
+      { roots: [0, 7, 9, 5], minor: [false, false, true, false] },  /* I V vi IV */
+      { roots: [0, 9, 5, 7], minor: [false, true, false, false] },  /* I vi IV V */
+      { roots: [9, 5, 0, 7], minor: [true, false, false, false] },  /* vi IV I V */
+      { roots: [0, 5, 7, 5], minor: [false, false, false, false] }, /* I IV V IV */
+      { roots: [2, 7, 0, 9], minor: [true, false, false, true] },   /* ii V I vi */
+      { roots: [0, 4, 5, 7], minor: [false, true, false, false] }   /* I iii IV V */
+    ],
+    minor: [
+      { roots: [0, 8, 3, 10], minor: [true, false, false, false] }, /* i VI III VII */
+      { roots: [0, 5, 8, 7], minor: [true, true, false, false] },   /* i iv VI V */
+      { roots: [0, 10, 8, 10], minor: [true, false, false, false] },/* i VII VI VII */
+      { roots: [0, 5, 0, 7], minor: [true, true, true, false] },    /* i iv i V */
+      { roots: [0, 3, 10, 7], minor: [true, false, false, false] }  /* i III VII V */
+    ]
+  };
+  /* Plantillas de bajo por energía del género; la semilla elige una y
+     luego varía intervalos (quinta/octava) y algún hueco por compás. */
+  var BASS_TEMPLATES = {
+    sparse: [[0], [0, 8], [0, 10], [0, 6]],
+    mid: [[0, 8], [0, 6, 8], [0, 8, 10], [0, 4, 8, 12], [0, 3, 8, 10]],
+    driving: [[0, 4, 8, 12], [0, 6, 8, 14], [2, 6, 10, 14], [0, 2, 8, 10], [0, 7, 8, 14]]
+  };
+  function bassEnergy(genre) {
+    if (genre === "Ambient" || genre === "R&B") return "sparse";
+    if (["House", "Techno", "Drum and bass", "Electrónica", "Breakbeat"].indexOf(genre) !== -1)
+      return "driving";
+    return "mid";
+  }
+
+  /* Tonalidad que mejor encaja con las notas de una lección Keys:
+     escala mayor o menor natural con menos notas fuera (ponderado por
+     duración). Devuelve {tonic: clase de altura 0-11, minor}. */
+  function fitKeyForLesson(lesson) {
+    var scales = [{ minor: false, steps: [0, 2, 4, 5, 7, 9, 11] },
+                  { minor: true, steps: [0, 2, 3, 5, 7, 8, 10] }];
+    var best = null;
+    scales.forEach(function (sc) {
+      for (var tonic = 0; tonic < 12; tonic++) {
+        var out = 0, total = 0;
+        lesson.notes.forEach(function (n) {
+          var w = n[2] || 1, pc = ((n[1] - tonic) % 12 + 12) % 12;
+          total += w;
+          if (sc.steps.indexOf(pc) === -1) out += w;
+        });
+        var score = total ? out / total : 1;
+        if (!best || score < best.score)
+          best = { tonic: tonic, minor: sc.minor, score: score };
+      }
+    });
+    return best;
+  }
+
+  /* Melodía original generada: frase de 4 compases a corcheas con
+     pregunta/respuesta (el compás 3 retoma el ritmo del 1) y cierre en
+     la tónica. En los pulsos fuertes la nota cae en tono del acorde. */
+  function generatedMelody(rng, minor, progression, genre) {
+    var scale = minor ? [0, 3, 5, 7, 10, 12, 15] : [0, 2, 4, 7, 9, 12, 14];
+    var density = genre === "Ambient" ? 0.35 : genre === "R&B" ? 0.5 : 0.68;
+    var notes = [], barRhythms = [], degree = 2 + Math.floor(rng() * 3);
+    function chordTones(bar) {
+      var root = progression.roots[bar % progression.roots.length];
+      var third = progression.minor[bar % progression.roots.length] ? 3 : 4;
+      return [root % 12, (root + third) % 12, (root + 7) % 12];
+    }
+    function snapToChord(bar, deg) {
+      var tones = chordTones(bar), bestDeg = deg, bestDist = 99;
+      scale.forEach(function (semi, i) {
+        if (tones.indexOf(((semi % 12) + 12) % 12) === -1) return;
+        if (Math.abs(i - deg) < bestDist) { bestDist = Math.abs(i - deg); bestDeg = i; }
+      });
+      return bestDeg;
+    }
+    for (var bar = 0; bar < 4; bar++) {
+      var rhythm;
+      if (bar === 2) rhythm = barRhythms[0].slice(); /* respuesta: mismo ritmo */
+      else {
+        rhythm = [];
+        for (var slot = 0; slot < 8; slot++)
+          if (slot === 0 || rng() < density) rhythm.push(slot * 2);
+        if (bar === 3) rhythm = rhythm.filter(function (s) { return s < 8; });
+      }
+      barRhythms.push(rhythm);
+      rhythm.forEach(function (step, i) {
+        if (bar === 3 && i === rhythm.length - 1) return; /* el cierre va aparte */
+        degree += Math.floor(rng() * 5) - 2;
+        degree = Math.max(0, Math.min(scale.length - 1, degree));
+        var deg = (step === 0 || step === 8) ? snapToChord(bar, degree) : degree;
+        var next = rhythm[i + 1];
+        notes.push({ bar: bar, step: step, semi: scale[deg],
+                     durSteps: next !== undefined ? Math.min(4, next - step) : 4,
+                     ornament: false });
+      });
+    }
+    /* Cierre: tónica larga en la segunda mitad del compás 4. */
+    notes.push({ bar: 3, step: 8, semi: 0, durSteps: 8, ornament: false });
+    return notes;
+  }
+
+  var songCache = {};
+  /* La canción de una lección: {seed, tonic, minor, motif, progression,
+     bars, melody, bass, inversion, seventh, arpSteps, extraHat}.
+     melody: [{bar, step, semi, durSteps, ornament}] con semi en
+     semitonos desde la tónica. bass: [{bar, step, interval}] con
+     interval en semitonos desde la raíz del acorde de ese compás. */
+  function lessonSong(lessonId, genre, mode) {
+    var cacheKey = lessonId + "|" + genre + "|" + mode;
+    if (songCache[cacheKey]) return songCache[cacheKey];
+    var seed = lessonSeed(lessonId), rng = mulberry32(seed);
+    var pattern = backingPattern(genre);
+    /* Motivo de dominio público en ~2 de cada 3 lecciones melódicas. */
+    var motif = (MOTIF_GENRES[genre] && seed % 3 !== 2)
+      ? PUBLIC_DOMAIN_MOTIFS[seed % PUBLIC_DOMAIN_MOTIFS.length] : null;
+    var minor = motif ? motif.minor : rng() < (pattern.minor ? 0.75 : 0.3);
+    var tonic;
+    var lesson = LESSON_BY_ID[lessonId];
+    if (mode === "keys" && lesson) {
+      var fit = fitKeyForLesson(lesson);
+      /* Misma colección de notas que la lección; si el modo elegido es
+         el contrario, se usa la relativa mayor/menor. */
+      tonic = fit.minor === minor ? fit.tonic
+        : (fit.tonic + (minor ? 9 : 3)) % 12;
+    } else {
+      tonic = Math.floor(rng() * 12);
+    }
+    var progression = motif ? motif.progression
+      : PROGRESSIONS[minor ? "minor" : "major"][
+          Math.floor(rng() * PROGRESSIONS[minor ? "minor" : "major"].length)];
+    var bars = progression.roots.length;
+
+    var melody;
+    if (motif) {
+      melody = motif.notes.map(function (n) {
+        return { bar: Math.floor(n[0] / 16), step: n[0] % 16, semi: n[1],
+                 durSteps: n[2], ornament: false };
+      });
+      /* Dos notas de paso propias (solo paso 4): adaptación reconocible
+         pero no idéntica entre lecciones con el mismo motivo. */
+      var longNotes = melody.filter(function (n) { return n.durSteps >= 4; });
+      for (var o = 0; o < 2 && longNotes.length; o++) {
+        var host = longNotes[Math.floor(rng() * longNotes.length)];
+        melody.push({ bar: host.bar, step: Math.min(14, host.step + host.durSteps - 2),
+                      semi: host.semi + (rng() < 0.5 ? 2 : -2), durSteps: 2,
+                      ornament: true });
+      }
+    } else {
+      melody = generatedMelody(rng, minor, progression, genre);
+    }
+
+    var templates = BASS_TEMPLATES[bassEnergy(genre)];
+    var bassSteps = templates[Math.floor(rng() * templates.length)];
+    var bass = [];
+    for (var bar = 0; bar < bars; bar++) {
+      bassSteps.forEach(function (step, i) {
+        if (step !== 0 && rng() < 0.15) return; /* hueco propio por compás */
+        var interval = 0;
+        if (step >= 10 && rng() < 0.35) interval = 7;       /* quinta */
+        else if (i === bassSteps.length - 1 && step >= 8 && rng() < 0.25) interval = 12;
+        bass.push({ bar: bar, step: step, interval: interval });
+      });
+      if (!bass.some(function (b) { return b.bar === bar; }))
+        bass.push({ bar: bar, step: 0, interval: 0 });
+    }
+
+    var arpSteps = [2, 6, 10, 14].filter(function () { return rng() < 0.75; });
+    if (arpSteps.length < 2) arpSteps = [2, 10];
+    var song = {
+      seed: seed, tonic: tonic, minor: minor,
+      motif: motif ? motif.name : null,
+      progression: progression, bars: bars, melody: melody, bass: bass,
+      inversion: Math.floor(rng() * 3), seventh: rng() < 0.4,
+      arpSteps: arpSteps,
+      extraHat: [1, 3, 5, 9, 11, 13][Math.floor(rng() * 6)]
+    };
+    songCache[cacheKey] = song;
+    return song;
+  }
+
+  /* Eventos de un compás: [{step:0-15, type, midi?, durSteps}].
+     Con lessonId suena la canción de esa lección en el paso dado
+     (1 simple -> 4 completo). Sin lessonId, el bucle por género de
+     siempre (compatibilidad). */
+  function backingEventsForBar(genre, mode, barIndex, lessonId, step) {
+    var pattern = backingPattern(genre);
+    var events = [];
+    function addSteps(steps, type) {
+      (steps || []).forEach(function (s) { events.push({ step: s, type: type }); });
+    }
+    if (!lessonId) {
+      var root0 = pattern.roots[((barIndex % 4) + 4) % 4];
+      if (mode === "pads") {
+        addSteps(pattern.hat.filter(function (s) { return s % 4 === 2; }), "hat");
+      } else {
+        addSteps(pattern.kick, "kick"); addSteps(pattern.snare, "snare");
+        addSteps(pattern.clap, "clap"); addSteps(pattern.hat, "hat");
+        addSteps(pattern.openhat, "openhat");
+      }
+      pattern.bass.forEach(function (s) {
+        events.push({ step: s, type: "bass", midi: 36 + root0, durSteps: 3 });
+      });
+      var third0 = pattern.minor ? 3 : 4;
+      [0, third0, 7].forEach(function (interval) {
+        events.push({ step: 0, type: "chord", midi: 57 + root0 + interval, durSteps: 16 });
+      });
+      return events.sort(function (a, b) { return a.step - b.step; });
+    }
+
+    var level = Math.max(1, Math.min(4, Math.round(step) || 4));
+    var song = lessonSong(lessonId, genre, mode);
+    var bar = ((barIndex % song.bars) + song.bars) % song.bars;
+    var chordRoot = song.progression.roots[bar];
+    var chordMinor = song.progression.minor[bar];
+    var third = chordMinor ? 3 : 4;
+    var chordPc = ((song.tonic + chordRoot) % 12 + 12) % 12;
+
+    /* Batería del género, creciendo con el paso. En Pads nunca
+       kick/caja/clap: solo hat suave en contratiempo. */
+    if (mode === "pads") {
+      if (level >= 2)
+        addSteps(pattern.hat.filter(function (s) { return s % 4 === 2; }), "hat");
+      else if (pattern.hat.indexOf(2) !== -1) addSteps([2], "hat");
+    } else if (level === 1) {
+      addSteps(pattern.kick.filter(function (s) { return s === 0; }), "kick");
+    } else if (level === 2) {
+      addSteps(pattern.kick, "kick"); addSteps(pattern.snare, "snare");
+      addSteps(pattern.clap, "clap");
+      addSteps(pattern.hat.filter(function (s) { return s % 4 === 2; }), "hat");
+    } else {
+      addSteps(pattern.kick, "kick"); addSteps(pattern.snare, "snare");
+      addSteps(pattern.clap, "clap"); addSteps(pattern.hat, "hat");
+      if (level >= 4) {
+        addSteps(pattern.openhat, "openhat");
+        if (pattern.hat.indexOf(song.extraHat) === -1)
+          addSteps([song.extraHat], "hat"); /* golpe propio de la lección */
+      }
+    }
+
+    /* Bajo de la canción sobre la raíz del acorde del compás. */
+    song.bass.filter(function (b) { return b.bar === bar; }).forEach(function (b, i) {
+      if (level === 1 && b.step !== 0) return;
+      if (level === 2 && i > 1 && b.step % 8 !== 0) return;
+      events.push({ step: b.step, type: "bass",
+                    midi: 36 + ((chordPc + b.interval) % 12), durSteps: 3 });
+    });
+
+    /* Acorde en bloque (inversión propia; séptima solo en paso 4). */
+    var chordBase = 48 + chordPc;
+    var tones = [0, third, 7];
+    for (var inv = 0; inv < song.inversion; inv++) tones.push(tones.shift() + 12);
+    if (level === 1) tones = [0, 7];
+    tones.forEach(function (interval) {
+      events.push({ step: 0, type: "chord", midi: chordBase + interval, durSteps: 16 });
+    });
+    if (level >= 4 && song.seventh)
+      events.push({ step: 0, type: "chord",
+                    midi: chordBase + (chordMinor ? 10 : 11), durSteps: 16 });
+
+    /* Melodía: en Keys suave y bajo tu registro; en Pads más presente. */
+    var melodyBase = 53 + song.tonic;
+    if (melodyBase > 59) melodyBase -= 12;
+    if (mode === "pads") melodyBase += 7;
+    song.melody.filter(function (n) { return n.bar === bar; }).forEach(function (n) {
+      if (n.ornament && level < 4) return;
+      if (level === 1 && n.step % 4 !== 0) return;
+      if (level === 2 && n.step % 4 !== 0 && n.durSteps < 4) return;
+      events.push({ step: n.step, type: "melody", midi: melodyBase + n.semi,
+                    durSteps: n.durSteps });
+    });
+
+    /* Arpegio del acorde, solo en el arreglo completo (paso 4). */
+    if (level >= 4) {
+      var arpTones = [0, third, 7, 12];
+      song.arpSteps.forEach(function (s, i) {
+        events.push({ step: s, type: "arp",
+                      midi: chordBase + 12 + arpTones[i % arpTones.length],
+                      durSteps: 2 });
+      });
+    }
+    return events.sort(function (a, b) { return a.step - b.step; });
+  }
 
   /* Paso que toca en una lección: el primero sin completar (estrellas>=1);
      lección nueva = Paso 1; los 4 completos = Paso 4. stars: [s1,s2,s3,s4]. */
@@ -1481,6 +1815,8 @@
     frozenPos: frozenPos, keysNoteBottomY: keysNoteBottomY, padsNoteX: padsNoteX,
     BACKING_PATTERNS: BACKING_PATTERNS, backingPattern: backingPattern,
     backingEventsForBar: backingEventsForBar,
+    lessonSeed: lessonSeed, lessonSong: lessonSong,
+    PUBLIC_DOMAIN_MOTIFS: PUBLIC_DOMAIN_MOTIFS,
     deriveDurations: deriveDurations, withDurations: withDurations,
     analyzeAudio: analyzeAudio, chartFromAnalysis: chartFromAnalysis,
     chartFromTapEvents: chartFromTapEvents,

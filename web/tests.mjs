@@ -2,6 +2,7 @@
    No afecta a GitHub Pages: es solo un archivo más en la carpeta web. */
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
+const requireFs = () => createRequire(import.meta.url)("node:fs");
 const L = createRequire(import.meta.url)("./logic.js");
 
 let passed = 0;
@@ -556,5 +557,104 @@ test("regresión: tap con tiempos inválidos y audio cortísimo no rompen", () =
   const tiny = L.analyzeAudio(new Float32Array(100), 44100);
   assert.deepEqual(tiny.onsets, []);
 });
+
+test("canción por lección: semilla única, determinista y distinta en las 48", () => {
+  const seeds = L.ALL_LESSONS.map(l => L.lessonSeed(l.id));
+  assert.equal(new Set(seeds).size, 48, "hash FNV-1a único entre ids reales");
+  const signatures = new Set();
+  for (const lesson of L.ALL_LESSONS) {
+    const song = L.lessonSong(lesson.id, lesson.genre, lesson.mode);
+    // Determinista: misma lección, misma canción y mismos eventos
+    assert.deepEqual(L.lessonSong(lesson.id, lesson.genre, lesson.mode), song);
+    const bars = [];
+    for (let bar = 0; bar < song.bars; bar++)
+      bars.push(L.backingEventsForBar(lesson.genre, lesson.mode, bar, lesson.id, 4));
+    assert.deepEqual(
+      L.backingEventsForBar(lesson.genre, lesson.mode, 0, lesson.id, 4), bars[0]);
+    signatures.add(JSON.stringify(bars));
+    // Hay melodía propia y bajo sobre la progresión, no solo batería
+    const flat = bars.flat();
+    assert.ok(flat.some(e => e.type === "melody"), lesson.id + " con melodía");
+    assert.ok(flat.some(e => e.type === "bass"), lesson.id + " con bajo");
+    assert.ok(flat.some(e => e.type === "chord"), lesson.id + " con acordes");
+  }
+  assert.equal(signatures.size, 48, "ninguna canción se repite entre lecciones");
+});
+
+test("canción por lección: offsets en el compás y hueco en Pads", () => {
+  for (const lesson of L.ALL_LESSONS) {
+    for (let step = 1; step <= 4; step++) {
+      for (let bar = 0; bar < 8; bar++) {
+        const events = L.backingEventsForBar(lesson.genre, lesson.mode, bar, lesson.id, step);
+        for (const e of events) {
+          assert.ok(Number.isInteger(e.step) && e.step >= 0 && e.step <= 15,
+            lesson.id + " offset dentro del compás");
+          if (e.midi != null)
+            assert.ok(e.midi >= 30 && e.midi <= 84, lesson.id + " midi saneado");
+        }
+        if (lesson.mode === "pads")
+          assert.ok(!events.some(e => ["kick", "snare", "clap"].includes(e.type)),
+            lesson.id + " en Pads deja hueco a tus golpes (paso " + step + ")");
+      }
+    }
+  }
+});
+
+test("canción por lección: paso 1 simple, paso 4 arreglo completo", () => {
+  for (const lesson of L.ALL_LESSONS) {
+    const counts = [1, 2, 3, 4].map(step =>
+      [0, 1, 2, 3].reduce((acc, bar) =>
+        acc + L.backingEventsForBar(lesson.genre, lesson.mode, bar, lesson.id, step).length, 0));
+    assert.ok(counts[0] < counts[3],
+      lesson.id + " paso 1 (" + counts[0] + ") con menos eventos que paso 4 (" + counts[3] + ")");
+    assert.ok(counts[0] < counts[1] && counts[1] <= counts[2] && counts[2] < counts[3],
+      lesson.id + " el arreglo crece paso a paso: " + counts.join("/"));
+    // El arpegio y los adornos solo entran en el arreglo completo
+    const step1 = [0, 1, 2, 3].flatMap(bar =>
+      L.backingEventsForBar(lesson.genre, lesson.mode, bar, lesson.id, 1));
+    assert.ok(!step1.some(e => e.type === "arp"), lesson.id + " sin arpegio en paso 1");
+  }
+});
+
+test("motivos de dominio público donde encajan y resto original", () => {
+  const used = {};
+  for (const lesson of L.ALL_LESSONS) {
+    const song = L.lessonSong(lesson.id, lesson.genre, lesson.mode);
+    used[song.motif || "original"] = (used[song.motif || "original"] || 0) + 1;
+  }
+  for (const motif of L.PUBLIC_DOMAIN_MOTIFS)
+    assert.ok(used[motif.name] >= 1, "se usa " + motif.name);
+  assert.ok(used["original"] >= 20, "la mayoría lleva melodía original generada");
+});
+
+test("subida de canciones: selector, accept con .m4a y errores en español", () => {
+  const { readFileSync } = requireFs();
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  // Los tres selectores de archivo existen, visibles (sin hidden) y con accept
+  for (const id of ["midiFileInput", "audioFileInput", "linkMidiInput"]) {
+    const tag = html.match(new RegExp('<input type="file" id="' + id + '"[^>]*>'));
+    assert.ok(tag, id + " existe");
+    assert.ok(!/hidden/.test(tag[0]), id + " visible: el selector abre al tocarlo");
+    if (id !== "audioFileInput")
+      assert.match(tag[0], /accept="[^"]*\.midi?/, id + " acepta MIDI");
+  }
+  const audioTag = html.match(/<input type="file" id="audioFileInput"[^>]*>/)[0];
+  assert.match(audioTag, /\.m4a/, "audio acepta .m4a explícito");
+  assert.match(audioTag, /audio\/\*/, "audio acepta audio/*");
+  // Guardar y jugar cableados, errores en español (nada de mensajes del navegador)
+  for (const id of ["midiSaveBtn", "midiPlayBtn", "audioSaveBtn", "audioPlayBtn",
+                    "linkLoadBtn", "linkSaveBtn"])
+    assert.ok(html.includes('$("' + id + '").addEventListener'), id + " con handler");
+  assert.match(html, /ese formato no se pudo decodificar en este navegador/);
+  assert.match(html, /Ese archivo está vacío/);
+  assert.match(html, /Ese link no parece de Spotify ni de YouTube/);
+  // Links: variantes reales que pega la gente
+  assert.equal(L.parseMediaLink("https://open.spotify.com/intl-es/track/4uLU6hMCjMI75M1A2tKUQC?si=abc").platform, "spotify");
+  assert.equal(L.parseMediaLink("https://youtu.be/dQw4w9WgXcQ?t=3").platform, "youtube");
+  assert.equal(L.parseMediaLink("https://www.youtube.com/shorts/dQw4w9WgXcQ").platform, "youtube");
+  assert.equal(L.parseMediaLink("https://ejemplo.com/cancion"), null);
+  assert.equal(L.parseMediaLink(""), null);
+});
+
 
 console.log("\n" + passed + " tests OK");

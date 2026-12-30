@@ -6,7 +6,7 @@
 //! 1. Añadir a `main.rs`: `mod songs;`
 //! 2. Flujo MIDI: [`parse_midi_file`] → enseñar `MidiFile::tracks`
 //!    (nombre/notas/rango/`suggested_mode()`) → [`chart_from_midi`].
-//! 3. Flujo audio: [`decode_audio_file`] (WAV/MP3/OGG/FLAC) → [`analyze_audio`].
+//! 3. Flujo audio: [`decode_audio_file`] (WAV/MP3/OGG/FLAC/M4A/AAC) → [`analyze_audio`].
 //!    El chart automático es aproximado: decirlo en la UI.
 //! 4. Flujo enlace: [`parse_link`] → reproducir con `embed_url` en el
 //!    reproductor oficial de la plataforma y grabar con [`TapRecorder`]
@@ -16,7 +16,7 @@
 //!    `entry.chart.to_events()` (eventos compatibles con `lessons::Event`)
 //!    y `entry.tempo_bpm`.
 //!
-//! Parser SMF y decodificador WAV a mano; MP3/OGG/FLAC con symphonia
+//! Parser SMF y decodificador WAV a mano; MP3/OGG/FLAC/M4A/AAC con symphonia
 //! (Rust puro, sin dependencias de sistema). oEmbed usa `ureq`.
 
 use crate::lessons::{Event, Mode, KEYS_HIGH, KEYS_LOW};
@@ -760,12 +760,116 @@ pub fn decode_wav(data: &[u8]) -> Result<WavData, String> {
 }
 
 /// Formatos de audio que el importador acepta de verdad.
-pub const SUPPORTED_AUDIO_EXTS: &[&str] = &["wav", "mp3", "ogg", "oga", "flac"];
+pub const SUPPORTED_AUDIO_EXTS: &[&str] =
+    &["wav", "mp3", "ogg", "oga", "flac", "m4a", "aac"];
+
+/// Ruta pegada a mano, tolerante con lo que la gente pega de verdad:
+/// comillas simples/dobles envolventes (copiar como ruta en Finder/
+/// Explorador a veces las añade), `~/` inicial y URLs `file://` con
+/// `%20` y demás escapes. Función pura salvo el directorio personal.
+pub fn normalize_import_path(input: &str) -> PathBuf {
+    normalize_import_path_with_home(input, dirs::home_dir().as_deref())
+}
+
+fn normalize_import_path_with_home(input: &str, home: Option<&Path>) -> PathBuf {
+    let mut s = input.trim();
+    // Comillas envolventes, también repetidas («"'/ruta'"»).
+    loop {
+        let stripped = s
+            .strip_prefix('"')
+            .and_then(|t| t.strip_suffix('"'))
+            .or_else(|| s.strip_prefix('\'').and_then(|t| t.strip_suffix('\'')));
+        match stripped {
+            Some(inner) => s = inner.trim(),
+            None => break,
+        }
+    }
+    if s.is_empty() {
+        return PathBuf::new();
+    }
+    // URL file:// (el esquema puede venir en mayúsculas).
+    if s.len() >= 7 && s[..7].eq_ignore_ascii_case("file://") {
+        return PathBuf::from(decode_file_url(&s[7..]));
+    }
+    // ~/… y ~\… (y «~» a secas): al directorio personal.
+    if s == "~" {
+        if let Some(home) = home {
+            return home.to_path_buf();
+        }
+    } else if let Some(rest) = s.strip_prefix("~/").or_else(|| s.strip_prefix("~\\")) {
+        if let Some(home) = home {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(s)
+}
+
+/// `file://` sin el esquema → ruta local: quita el host (`localhost` o
+/// vacío), el fragmento/consulta y decodifica los `%XX` como UTF-8
+/// (`%20` = espacio, `%C3%B3` = ó). Un `%` que no forma escape válido
+/// se queda tal cual, y `+` es un más literal, no un espacio.
+fn decode_file_url(rest: &str) -> String {
+    // Host: lo que hay hasta la primera barra. file:///ruta → host vacío;
+    // file://localhost/ruta → localhost. Otro host (recurso de red) se
+    // conserva como //host/ruta, que es como lo entiende el sistema.
+    let path = if let Some(after) = rest.strip_prefix('/') {
+        format!("/{after}")
+    } else {
+        match rest.split_once('/') {
+            Some((host, after)) if host.eq_ignore_ascii_case("localhost") => {
+                format!("/{after}")
+            }
+            Some(_) => format!("//{rest}"),
+            None => format!("/{rest}"),
+        }
+    };
+    let path = path.split(['#', '?']).next().unwrap_or("");
+    let bytes = path.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && (bytes[i + 1] as char).is_ascii_hexdigit()
+            && (bytes[i + 2] as char).is_ascii_hexdigit()
+        {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+            if let Ok(v) = u8::from_str_radix(hex, 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    let decoded = String::from_utf8_lossy(&out).into_owned();
+    // file:///C:/Users/… en Windows es C:\Users\…: sobra la barra inicial
+    // delante de la letra de unidad.
+    let b = decoded.as_bytes();
+    if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
+        decoded[1..].to_string()
+    } else {
+        decoded
+    }
+}
+
+/// Salida del selector nativo de archivos → ruta elegida. Solo se quita
+/// el salto de línea final: la ruta puede llevar espacios y acentos, y
+/// recortarla por los lados la rompería. Vacío = canceló.
+pub fn picker_output_path(stdout: &str) -> Option<PathBuf> {
+    let s = stdout.trim_end_matches(['\r', '\n']);
+    if s.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(s))
+    }
+}
 
 /// Lee un archivo de audio del usuario: WAV (decodificador propio) y
-/// MP3/OGG(Vorbis)/FLAC con symphonia (Rust puro, sin dependencias de
-/// sistema: compila igual en Linux, Windows-gnu y Mac). El resto da un
-/// error claro en español, sin fingir soporte.
+/// MP3/OGG(Vorbis)/FLAC/M4A/AAC con symphonia (Rust puro, sin
+/// dependencias de sistema: compila igual en Linux, Windows-gnu y Mac).
+/// El resto da un error claro en español, sin fingir soporte.
 pub fn decode_audio_file(path: &Path) -> Result<WavData, String> {
     let ext = path
         .extension()
@@ -777,13 +881,13 @@ pub fn decode_audio_file(path: &Path) -> Result<WavData, String> {
             let data = std::fs::read(path).map_err(|e| io_error_es("No se pudo leer", path, &e))?;
             decode_wav(&data)
         }
-        "mp3" | "ogg" | "oga" | "flac" => decode_with_symphonia(path, &ext),
-        "m4a" | "aac" | "opus" | "wma" => Err(format!(
-            "El formato .{ext} no está soportado. Convierte la canción a MP3, WAV, OGG o FLAC (o impórtala como MIDI) y vuelve a intentarlo."
+        "mp3" | "ogg" | "oga" | "flac" | "m4a" | "aac" => decode_with_symphonia(path, &ext),
+        "opus" | "wma" => Err(format!(
+            "El formato .{ext} no está soportado. Convierte la canción a MP3, WAV, OGG, FLAC o M4A (o impórtala como MIDI) y vuelve a intentarlo."
         )),
-        "" => Err("El archivo no tiene extensión; usa un .mp3, .wav o un .mid.".into()),
+        "" => Err("El archivo no tiene extensión; usa un .mp3, .m4a, .wav o un .mid.".into()),
         other => Err(format!(
-            "Formato .{other} no soportado; usa MP3, WAV, OGG, FLAC o MIDI (.mid)."
+            "Formato .{other} no soportado; usa MP3, WAV, OGG, FLAC, M4A o MIDI (.mid)."
         )),
     }
 }
@@ -809,7 +913,7 @@ fn decode_with_symphonia(path: &Path, ext: &str) -> Result<WavData, String> {
         .probe(&hint, mss, FormatOptions::default(), MetadataOptions::default())
         .map_err(|_| {
             if ext == "ogg" || ext == "oga" {
-                "No se pudo leer el .ogg: puede estar dañado o ser Opus (no soportado; usa Vorbis, MP3, WAV o FLAC).".to_string()
+                "No se pudo leer el .ogg: puede estar dañado o ser Opus (no soportado; usa Vorbis, MP3, WAV, FLAC o M4A).".to_string()
             } else {
                 format!(
                     "No se pudo leer el archivo .{ext}: puede estar dañado o no ser {} de verdad.",
@@ -2025,11 +2129,141 @@ mod tests {
 
     #[test]
     fn audio_no_soportado_error_claro() {
-        // MP3/OGG/FLAC ya se decodifican (symphonia); lo no soportado
-        // sigue dando un error claro que nombra las alternativas.
-        let err = decode_audio_file(Path::new("cancion.m4a")).unwrap_err();
+        // MP3/OGG/FLAC/M4A/AAC ya se decodifican (symphonia); lo no
+        // soportado sigue dando un error claro que nombra las alternativas.
+        let err = decode_audio_file(Path::new("cancion.opus")).unwrap_err();
         assert!(err.contains("no está soportado") && err.contains("MP3"), "{err}");
         assert!(decode_audio_file(Path::new("cancion.xyz")).is_err());
+        assert!(SUPPORTED_AUDIO_EXTS.contains(&"m4a"));
+        assert!(SUPPORTED_AUDIO_EXTS.contains(&"aac"));
+    }
+
+    #[test]
+    fn m4a_y_aac_se_decodifican_con_symphonia() {
+        // Regresión: el .m4a (formato típico de Mac) estaba rechazado.
+        // Se genera un AAC real con ffmpeg; sin ffmpeg (CI pelada) el
+        // test se salta limpio en vez de fallar.
+        let dir = std::env::temp_dir().join(format!("ritmia-test-m4a-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for ext in ["m4a", "aac"] {
+            let path = dir.join(format!("tono con espacios.{ext}"));
+            let gen = std::process::Command::new("ffmpeg")
+                .args([
+                    "-y", "-v", "error", "-f", "lavfi", "-i",
+                    "sine=frequency=440:duration=2:sample_rate=44100",
+                    "-c:a", "aac", "-b:a", "64k",
+                ])
+                .arg(&path)
+                .output();
+            let out = match gen {
+                Ok(out) => out,
+                Err(_) => {
+                    eprintln!("sin ffmpeg: se salta el test .m4a/.aac");
+                    let _ = std::fs::remove_dir_all(&dir);
+                    return;
+                }
+            };
+            assert!(
+                out.status.success(),
+                "ffmpeg no generó el .{ext}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let wav = decode_audio_file(&path)
+                .unwrap_or_else(|e| panic!(".{ext} debería decodificarse: {e}"));
+            assert_eq!(wav.sample_rate, 44_100, ".{ext}");
+            assert!(
+                wav.duration_secs() > 1.5 && wav.duration_secs() < 2.5,
+                ".{ext}: duración {}",
+                wav.duration_secs()
+            );
+            assert!(wav.samples.iter().any(|s| s.abs() > 0.05), ".{ext} no es silencio");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ruta_pegada_tolerante() {
+        let home = Path::new("/home/prueba");
+        let norm = |s: &str| normalize_import_path_with_home(s, Some(home));
+        // Espacios y acentos tal cual, con aire alrededor.
+        assert_eq!(
+            norm("  /Users/papá/Música/mi canción.m4a  "),
+            PathBuf::from("/Users/papá/Música/mi canción.m4a")
+        );
+        // Comillas simples y dobles envolventes.
+        assert_eq!(
+            norm("\"/Users/papá/Música/mi canción.m4a\""),
+            PathBuf::from("/Users/papá/Música/mi canción.m4a")
+        );
+        assert_eq!(
+            norm("'/home/prueba/mi tema.mp3'"),
+            PathBuf::from("/home/prueba/mi tema.mp3")
+        );
+        // ~/ se expande al directorio personal.
+        assert_eq!(
+            norm("~/Música/mi canción.m4a"),
+            PathBuf::from("/home/prueba/Música/mi canción.m4a")
+        );
+        assert_eq!(norm("~"), PathBuf::from("/home/prueba"));
+        // Sin home conocido, ~/ se queda como está (error claro después).
+        assert_eq!(
+            normalize_import_path_with_home("~/x.mp3", None),
+            PathBuf::from("~/x.mp3")
+        );
+        // file:// con %20 y acentos escapados en UTF-8.
+        assert_eq!(
+            norm("file:///Users/pap%C3%A1/M%C3%BAsica/mi%20canci%C3%B3n.m4a"),
+            PathBuf::from("/Users/papá/Música/mi canción.m4a")
+        );
+        assert_eq!(
+            norm("FILE://localhost/home/prueba/mi%20tema.mp3"),
+            PathBuf::from("/home/prueba/mi tema.mp3")
+        );
+        // file:///C:/… pierde la barra delante de la unidad.
+        assert_eq!(
+            norm("file:///C:/Users/pap%C3%A1/mi%20tema.m4a"),
+            PathBuf::from("C:/Users/papá/mi tema.m4a")
+        );
+        // Un % que no es escape y un + se quedan literales.
+        assert_eq!(norm("/tmp/100%+real.mp3"), PathBuf::from("/tmp/100%+real.mp3"));
+        assert_eq!(norm("   "), PathBuf::new());
+        // Comillas dentro del nombre no se tocan si no envuelven todo.
+        assert_eq!(
+            norm("/tmp/la \"buena\".mp3"),
+            PathBuf::from("/tmp/la \"buena\".mp3")
+        );
+    }
+
+    #[test]
+    fn salida_del_selector_conserva_la_ruta() {
+        // Solo cae el salto final; espacios y acentos intactos.
+        assert_eq!(
+            picker_output_path("/Users/papá/Música/mi canción.m4a\n"),
+            Some(PathBuf::from("/Users/papá/Música/mi canción.m4a"))
+        );
+        assert_eq!(
+            picker_output_path("C:\\Users\\papá\\mi canción.m4a\r\n"),
+            Some(PathBuf::from("C:\\Users\\papá\\mi canción.m4a"))
+        );
+        assert_eq!(picker_output_path(""), None);
+        assert_eq!(picker_output_path("\n"), None);
+    }
+
+    #[test]
+    fn archivo_inexistente_error_en_espanol() {
+        // Nada de «No such file or directory» en la cara del usuario.
+        for path in [
+            "/no/existe/mi canción.m4a",
+            "/no/existe/mi canción.mp3",
+            "/no/existe/mi canción.wav",
+        ] {
+            let err = decode_audio_file(Path::new(path)).unwrap_err();
+            assert!(err.contains("ya no está ahí"), "{path}: {err}");
+            assert!(!err.contains("No such file"), "{path}: {err}");
+        }
+        let err = parse_midi_file(Path::new("/no/existe/tema.mid")).unwrap_err();
+        assert!(err.contains("ya no está ahí"), "{err}");
+        assert!(!err.contains("No such file"), "{err}");
     }
 
     #[test]
@@ -2282,7 +2516,7 @@ mod tests {
         assert!(wav.samples.iter().any(|s| s.abs() > 0.05), "no es silencio");
         let _ = std::fs::remove_dir_all(&dir);
         // Formatos no soportados: error claro en español.
-        let err = decode_audio_file(Path::new("cancion.m4a")).unwrap_err();
+        let err = decode_audio_file(Path::new("cancion.wma")).unwrap_err();
         assert!(err.contains("MP3"), "{err}");
     }
 

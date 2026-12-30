@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ritmia — Aprende piano y finger drumming tocando</title>
-<meta name="description" content="Ritmia 3.0.1 es una plataforma original y todo gratis, sin suscripción y sin cuentas, para aprender Keys (piano MIDI) y Pads (finger drumming) tocando de verdad: notas que caen, feedback al instante, 48 lecciones y 8 cursos jugables en el navegador.">
+<meta name="description" content="Ritmia 3.0.2 es una plataforma original y todo gratis, sin suscripción y sin cuentas, para aprender Keys (piano MIDI) y Pads (finger drumming) tocando de verdad: notas que caen, feedback al instante, 48 lecciones y 8 cursos jugables en el navegador.">
 <meta name="theme-color" content="#101214">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23101214'/%3E%3Crect x='10' y='34' width='9' height='20' rx='2' fill='%2335d0a5'/%3E%3Crect x='23' y='22' width='9' height='32' rx='2' fill='%23f2f4f3'/%3E%3Crect x='36' y='28' width='9' height='26' rx='2' fill='%23ff9f43'/%3E%3Crect x='49' y='14' width='9' height='40' rx='2' fill='%23a78bfa'/%3E%3C/svg%3E">
 <style>
@@ -541,7 +541,7 @@ footer p{margin:.3rem 0}
   <div class="wrap nav">
     <a class="logo" href="#inicio" aria-label="Ritmia, inicio">
       <svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="#171a1e"/><rect x="10" y="34" width="9" height="20" rx="2" fill="#35d0a5"/><rect x="23" y="22" width="9" height="32" rx="2" fill="#f2f4f3"/><rect x="36" y="28" width="9" height="26" rx="2" fill="#ff9f43"/><rect x="49" y="14" width="9" height="40" rx="2" fill="#a78bfa"/></svg>
-      Ritmia <span class="ver">3.0.1</span>
+      Ritmia <span class="ver">3.0.2</span>
     </a>
     <nav aria-label="Secciones">
       <a href="#jugar">Jugar</a>
@@ -569,8 +569,8 @@ footer p{margin:.3rem 0}
         <a class="btn" href="#jugar">▶ Jugar ahora en el navegador</a>
         <a class="btn secondary" href="#descargar">Descargar la app</a>
       </div>
-      <p class="hero-note">Todo gratis, sin suscripción y sin cuentas: sin instalar nada para jugar aquí, y tu progreso se guarda en este navegador. En la v3.0.1 además calibras la latencia, tu instrumento se asigna solo y puedes tocar tus propias canciones (archivo MIDI/audio o link de Spotify/YouTube con su reproductor oficial).</p>
-      <div class="hero-stats" aria-label="Catálogo de Ritmia 3.0.1">
+      <p class="hero-note">Todo gratis, sin suscripción y sin cuentas: sin instalar nada para jugar aquí, y tu progreso se guarda en este navegador. En la v3.0.2 además calibras la latencia, tu instrumento se asigna solo y puedes tocar tus propias canciones (archivo MIDI/audio o link de Spotify/YouTube con su reproductor oficial).</p>
+      <div class="hero-stats" aria-label="Catálogo de Ritmia 3.0.2">
         <div><span class="n">48</span><span class="t">Lecciones</span></div>
         <div><span class="n">8</span><span class="t">Cursos</span></div>
         <div><span class="n">13</span><span class="t">Géneros</span></div>
@@ -580,7 +580,7 @@ footer p{margin:.3rem 0}
     <div>
       <div class="app-mock" aria-hidden="true">
         <div class="mock-bar"><span class="dotw"></span><span class="dotw"></span><span class="dotw"></span>
-          <span class="mock-title">Ritmia 3.0.1 — Keys · Frase de neón · 112 BPM</span></div>
+          <span class="mock-title">Ritmia 3.0.2 — Keys · Frase de neón · 112 BPM</span></div>
         <div class="mock-body">
           <div class="mock-side">
             <div class="ms-logo">Ritmia</div>
@@ -938,9 +938,9 @@ footer p{margin:.3rem 0}
         </article>
 
         <article class="import-card">
-          <h3>Archivo de audio (MP3/WAV/OGG)</h3>
+          <h3>Archivo de audio (MP3/WAV/OGG/M4A)</h3>
           <p>Análisis local de golpes, tempo y tono para crear un chart automático que suena con tu archivo de fondo. Es una aproximación automática, no una transcripción perfecta: ajusta la densidad a tu gusto.</p>
-          <label>Archivo de audio<input type="file" id="audioFileInput" accept="audio/*,.mp3,.wav,.ogg,.m4a"></label>
+          <label>Archivo de audio<input type="file" id="audioFileInput" accept="audio/*,.mp3,.wav,.ogg,.oga,.m4a,.aac,.flac,.opus,.webm"></label>
           <div class="import-panel" id="audioImportPanel" hidden>
             <label>Modo<select id="audioModeSelect"><option value="pads">Pads — Batería</option><option value="keys">Keys — Piano</option></select></label>
             <label>Densidad del chart <span id="audioDensityVal"></span><input type="range" id="audioDensity" min="10" max="100" step="5" value="60"></label>
@@ -967,7 +967,7 @@ footer p{margin:.3rem 0}
             <label>Tempo del chart (BPM)<input type="number" id="linkBpmInput" min="40" max="220" step="1" value="100"></label>
             <label>Desfase chart ↔ reproductor <span id="linkOffsetVal"></span><input type="range" id="linkOffset" min="-2000" max="2000" step="25" value="0"></label>
             <label>Chart desde tu biblioteca<select id="linkChartSelect"><option value="">— elige una canción guardada —</option></select></label>
-            <label>O importa un MIDI para este link<input type="file" id="linkMidiInput" accept=".mid,.midi,audio/midi"></label>
+            <label>O importa un MIDI para este link<input type="file" id="linkMidiInput" accept=".mid,.midi,audio/midi,audio/x-midi"></label>
             <p class="status-line" id="linkChartInfo"></p>
             <div class="row-flex">
               <button class="btn small" id="linkTapBtn" type="button">Grabar chart tocando encima</button>
@@ -1073,7 +1073,7 @@ footer p{margin:.3rem 0}
         </article>
         <article class="settings-card">
           <h3>Música integrada</h3>
-          <p>Backing original generado por género de cada lección (batería, bajo y acordes sincronizados con el tempo), sin samples. En Keys va suave para no tapar tu piano; en Pads deja hueco a tus golpes. En Mis canciones la música es tu propio archivo o el reproductor oficial del link.</p>
+          <p>Cada lección tiene su propia canción de acompañamiento (tonalidad, progresión, bajo y melodía propios, sincronizados con el tempo y creciendo del paso 1 al 4), sin samples: motivos de dominio público adaptados —Oda a la Alegría, Canon de Pachelbel, Estrellita, Greensleeves— o melodía original generada. En Keys va suave para no tapar tu piano; en Pads deja hueco a tus golpes. En Mis canciones la música es tu propio archivo o el reproductor oficial del link.</p>
           <label style="display:flex;gap:.45rem;align-items:center;font-size:.92rem;color:var(--muted)">
             <input type="checkbox" id="musicToggle2" checked style="accent-color:var(--accent);width:1.05rem;height:1.05rem">
             Música integrada activada
@@ -1093,19 +1093,19 @@ footer p{margin:.3rem 0}
 
   <section id="descargar">
     <div class="wrap">
-      <p class="kicker">App de escritorio · v3.0.1</p>
+      <p class="kicker">App de escritorio · v3.0.2</p>
       <h2>Descarga la app de Ritmia</h2>
       <p class="section-lead">La web ya trae las 48 lecciones, los 8 cursos, Práctica con loop/Wait Mode/Auto BPM, revisión nota a nota y objetivo diario. La app de escritorio es la experiencia completa y <strong>se actualiza sola desde dentro</strong>: no tendrás que descargar versiones nuevas a mano, y tu progreso se conserva al actualizar.</p>
       <p class="section-lead" id="osHint">Dos descargas: Windows x64 (zip portable, sin instalar) y Mac con chip Apple Silicon (dmg). Ambas están siempre aquí; resaltamos la probable para tu equipo, pero eliges tú. La versión jugable en el navegador funciona en cualquier equipo.</p>
       <div class="downloads">
         <article class="dl-card" data-os="windows">
           <h3>Windows x64</h3>
-          <p>Zip portable para Windows de 64 bits, versión 3.0.1: sin instalar. Descomprime y abre Ritmia.exe. Sin firmar: SmartScreen te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
+          <p>Zip portable para Windows de 64 bits, versión 3.0.2: sin instalar. Descomprime y abre Ritmia.exe. Sin firmar: SmartScreen te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
           <a class="btn" href="https://github.com/SoyHckrcitoo/Ritmia/releases/latest/download/Ritmia-Windows-x64-portable.zip">Windows (zip portable, sin instalar)</a>
         </article>
         <article class="dl-card" data-os="mac-arm">
           <h3>Mac — Apple Silicon</h3>
-          <p>Para Mac con chip Apple Silicon (M1/M2/M3/M4), versión 3.0.1. Sin firmar: Gatekeeper te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
+          <p>Para Mac con chip Apple Silicon (M1/M2/M3/M4), versión 3.0.2. Sin firmar: Gatekeeper te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
           <a class="btn" href="https://github.com/SoyHckrcitoo/Ritmia/releases/latest/download/Ritmia-Mac-AppleSilicon.dmg">Descargar para Mac Apple Silicon</a>
         </article>
       </div>
@@ -1217,7 +1217,7 @@ footer p{margin:.3rem 0}
 
 <footer>
   <div class="wrap">
-    <p><strong style="color:var(--muted)">Ritmia v3.0.1</strong> — plataforma original para aprender Keys y Pads tocando, todo gratis, sin suscripción y sin cuentas: 48 lecciones, 8 cursos, carriles verticales, calibración de latencia, asignación automática de tu instrumento y Mis canciones (MIDI, audio o links con reproductor oficial). Lecciones, sonidos y diseño propios, generados en tu navegador sin samples.</p>
+    <p><strong style="color:var(--muted)">Ritmia v3.0.2</strong> — plataforma original para aprender Keys y Pads tocando, todo gratis, sin suscripción y sin cuentas: 48 lecciones, 8 cursos, carriles verticales, calibración de latencia, asignación automática de tu instrumento y Mis canciones (MIDI, audio o links con reproductor oficial). Lecciones, sonidos y diseño propios, generados en tu navegador sin samples.</p>
     <p>Sin cuentas y sin rastreo en esta página: tu progreso se guarda solo en tu navegador. El MIDI se lee en local y no sale de tu equipo.</p>
   </div>
 </footer>
@@ -1225,7 +1225,7 @@ footer p{margin:.3rem 0}
 <script>
 "use strict";
 const Logic = window.RitmiaLogic;
-/* ============ Ritmia web v3.0.1 — todo en local, sin CDN salvo embeds oficiales ============ */
+/* ============ Ritmia web v3.0.2 — todo en local, sin CDN salvo embeds oficiales ============ */
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -1495,7 +1495,8 @@ function playPad(padIndex, velocity){
     case "perc": toneDrop(t, pad.freq || 520, (pad.freq || 520) * 0.8, 0.12, 0.3 * vel, "square"); noiseHit(t, 0.04, "bandpass", 3200, 0.15 * vel, 2); break;
   }
 }
-/* Música integrada: batería/bajo/acordes sintetizados por género. */
+/* Música integrada: la canción propia de cada lección (ver logic.js:
+   semilla por id, motivos de dominio público o melodía original). */
 function playBackingEvent(event, when, spb, mode){
   const ctx = audioCtx; if (!ctx || !musicGain) return;
   const soft = mode === "keys" ? 0.55 : 0.8;
@@ -1512,18 +1513,23 @@ function playBackingEvent(event, when, spb, mode){
     noiseHit(when, 0.045, "highpass", 7600, 0.16 * soft, 0.8, musicGain, true);
   } else if (event.type === "openhat"){
     noiseHit(when, 0.34, "highpass", 7200, 0.14 * soft, 0.8, musicGain, true);
-  } else if (event.type === "bass" || event.type === "chord"){
+  } else if (["bass","chord","melody","arp"].includes(event.type)){
     const freq = 440 * Math.pow(2, (event.midi - 69) / 12);
     const dur = (event.durSteps || 4) * spb / 4;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     const filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
-    filter.frequency.value = event.type === "bass" ? 520 : 1500;
-    osc.type = event.type === "bass" ? "triangle" : "sine";
+    filter.frequency.value = event.type === "bass" ? 520
+      : event.type === "chord" ? 1500 : 2400;
+    osc.type = event.type === "bass" || event.type === "melody" ? "triangle" : "sine";
     osc.frequency.value = freq;
     if (event.type === "chord") osc.detune.value = (event.midi % 3 - 1) * 5;
-    const peak = event.type === "bass" ? 0.34 : 0.085;
+    /* En Keys todo va por debajo de tu piano; en Pads la melodía manda. */
+    const peak = event.type === "bass" ? 0.34 * (mode === "keys" ? 0.8 : 1)
+      : event.type === "chord" ? 0.07
+      : event.type === "melody" ? (mode === "keys" ? 0.055 : 0.1)
+      : (mode === "keys" ? 0.028 : 0.045); /* arp */
     gain.gain.setValueAtTime(0, when);
     gain.gain.linearRampToValueAtTime(peak, when + (event.type === "chord" ? 0.4 : 0.015));
     gain.gain.setValueAtTime(peak * 0.8, when + Math.max(0.05, dur - 0.12));
@@ -1533,6 +1539,7 @@ function playBackingEvent(event, when, spb, mode){
     osc.start(when); osc.stop(when + dur + 0.05);
   }
 }
+let backingBarCache = {key: "", events: []};
 function scheduleBacking(pos){
   /* La música no empieza hasta t=0 y va sincronizada con el movimiento. */
   if (!progress.musicOn || !audioCtx || !game.lesson || game.customSongId) return;
@@ -1547,7 +1554,12 @@ function scheduleBacking(pos){
       const bar = Math.floor(step / 16);
       const stepInBar = step % 16;
       const when = audioCtx.currentTime + Math.max(0, stepTime - pos);
-      Logic.backingEventsForBar(game.lesson.genre, game.mode, bar)
+      const cacheKey = [game.lesson.id, game.mode, game.step, bar].join("|");
+      if (backingBarCache.key !== cacheKey){
+        backingBarCache = {key: cacheKey, events: Logic.backingEventsForBar(
+          game.lesson.genre, game.mode, bar, game.lesson.id, game.step)};
+      }
+      backingBarCache.events
         .filter(e => e.step === stepInBar)
         .forEach(e => playBackingEvent(e, when, spb, game.mode));
     }
@@ -3710,7 +3722,7 @@ Object.assign(window.__ritmia, {renderCourses, renderProgressSection, continueCo
 </script>
 <script>
 "use strict";
-/* ============ Ritmia v3.0.1 web: latencia, instrumento, Mis canciones ============
+/* ============ Ritmia v3.0.2 web: latencia, instrumento, Mis canciones ============
    Solo en esta web: archivos/links se guardan en tu navegador (IndexedDB).
    Links = reproductor oficial incrustado, sin descargar ni convertir audio. */
 const escHtml = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
@@ -4558,6 +4570,14 @@ $("midiFileInput").addEventListener("change", async e => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
+  if (!file.size){
+    $("midiImportStatus").textContent = "Ese archivo está vacío. Elige un .mid con notas.";
+    return;
+  }
+  if (file.size > 10 * 1048576){
+    $("midiImportStatus").textContent = "Ese MIDI pesa más de 10 MB; exporta solo las pistas que necesites.";
+    return;
+  }
   try {
     const buffer = await file.arrayBuffer();
     const parsed = Logic.parseMidiFile(new Uint8Array(buffer));
@@ -4609,7 +4629,12 @@ $("midiPlayBtn").addEventListener("click", () => savePendingMidi(true));
 async function decodeAudioFile(file){
   ensureAudio();
   const buffer = await file.arrayBuffer();
-  return audioCtx.decodeAudioData(buffer.slice(0));
+  try {
+    return await audioCtx.decodeAudioData(buffer.slice(0));
+  } catch (e) {
+    throw new Error("ese formato no se pudo decodificar en este navegador; " +
+      "prueba MP3, WAV, OGG o M4A");
+  }
 }
 function audioChartPreview(){
   const pending = V3.pendingAudio;
@@ -4628,6 +4653,14 @@ $("audioFileInput").addEventListener("change", async e => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
+  if (!file.size){
+    $("audioImportStatus").textContent = "Ese archivo está vacío. Elige un audio con música.";
+    return;
+  }
+  if (file.size > 60 * 1048576){
+    $("audioImportStatus").textContent = "Ese audio pesa más de 60 MB y el análisis local se quedaría sin memoria. Prueba una versión más ligera (MP3/M4A).";
+    return;
+  }
   $("audioImportStatus").textContent = "Decodificando y analizando «" + file.name +
     "» en tu navegador (no se sube a ningún servidor)…";
   try {
@@ -4649,7 +4682,7 @@ $("audioFileInput").addEventListener("change", async e => {
     audioChartPreview();
   } catch (err) {
     $("audioImportStatus").textContent =
-      "No se pudo analizar ese audio (" + err.message + "). Prueba MP3, WAV u OGG.";
+      "No se pudo analizar ese audio: " + err.message + ".";
   }
 });
 ["audioModeSelect", "audioDensity", "audioBpmInput"].forEach(id =>
@@ -4903,6 +4936,9 @@ async function ensureEmbedForSong(song){
   slot.hidden = false;
   await ensureEmbedPlayer(link, slot);
 }
+$("linkInput").addEventListener("keydown", e => {
+  if (e.key === "Enter"){ e.preventDefault(); $("linkLoadBtn").click(); }
+});
 $("linkLoadBtn").addEventListener("click", async () => {
   const link = Logic.parseMediaLink($("linkInput").value);
   if (!link){
@@ -4957,6 +4993,12 @@ $("linkMidiInput").addEventListener("change", async e => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file || !V3.pendingLink) return;
+  if (!file.size || file.size > 10 * 1048576){
+    $("linkChartInfo").textContent = !file.size
+      ? "Ese archivo está vacío. Elige un .mid con notas."
+      : "Ese MIDI pesa más de 10 MB; exporta solo las pistas que necesites.";
+    return;
+  }
   try {
     const parsed = Logic.parseMidiFile(new Uint8Array(await file.arrayBuffer()));
     const mode = $("linkModeSelect").value;

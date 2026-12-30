@@ -4,7 +4,7 @@ Aprende a tocar **Keys** (piano/teclado MIDI) y **Pads** (finger drumming) tocan
 
 **Web jugable y descargas:** https://soyhckrcitoo.github.io/Ritmia/
 
-Versión actual: **v3.0.1** — rejilla 4×4 grande otra vez mientras juegas a Pads y una pasada de corrección de bugs (actualizador, perfiles, puntuación, canciones y audio).
+Versión actual: **v3.0.2** — selector de archivos nativo en «Mis canciones» (con soporte M4A) y una canción de acompañamiento distinta para cada lección y paso.
 
 ## Descargar
 
@@ -34,7 +34,7 @@ Sin firmar (no hay certificado de pago), así que la primera vez:
 - Objetivo diario de 5 minutos (configurable), calendario de progreso, racha, objetivo semanal (3 días), XP, trofeos y rangos de constancia «Estrella Ritmia» con desbloqueos.
 - MIDI real con **detección automática del dispositivo** (Akai, Novation, Native Instruments, Arturia, Korg y más): propone la asignación completa, la compruebas tocando y se guarda por dispositivo. Sin hardware, teclado del ordenador (A–K piano, 1234/QWER/ASDF/ZXCV pads) y ratón.
 - **Latencia mínima + calibración guiada**: juicio con el instante real del golpe y asistente para medir y corregir el desfase de tu equipo, guardado por dispositivo.
-- **Mis canciones**: importa tus archivos MIDI o de audio (MP3/WAV/OGG/FLAC) y Ritmia genera el chart en local, o pega un link de Spotify/YouTube y juega sobre el reproductor oficial (sin descargar ni ripear nada). También puedes grabar tu propio chart tocando encima.
+- **Mis canciones**: importa tus archivos MIDI o de audio (MP3/WAV/OGG/FLAC/M4A) y Ritmia genera el chart en local, o pega un link de Spotify/YouTube y juega sobre el reproductor oficial (sin descargar ni ripear nada). También puedes grabar tu propio chart tocando encima.
 - Música de acompañamiento integrada y original por género, con volumen separado. Audio sintetizado propio, sin samples de terceros.
 - La web incluye la misma versión jugable en el navegador (Web MIDI en Brave/Chrome, embeds oficiales de Spotify/YouTube) con progreso en el navegador.
 

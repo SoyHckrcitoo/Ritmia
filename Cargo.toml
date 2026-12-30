@@ -1,6 +1,6 @@
 [package]
 name = "ritmia"
-version = "3.0.1"
+version = "3.0.2"
 edition = "2021"
 description = "Ritmia: aprende piano (Keys) y finger drumming (Pads) tocando de verdad con MIDI, teclado o ratón."
 license = "MIT"
@@ -18,9 +18,9 @@ serde_json = "1"
 dirs = "5"
 ureq = { version = "2", features = ["json"] }
 sha2 = "0.10"
-# Decodificador MP3/OGG/FLAC en Rust puro (sin dependencias de sistema:
+# Decodificador MP3/OGG/FLAC/M4A/AAC en Rust puro (sin dependencias de sistema:
 # compila igual en Linux, Windows-gnu y Mac Apple Silicon).
-symphonia = { version = "0.6", default-features = false, features = ["mp3", "ogg", "vorbis", "flac", "id3v2"] }
+symphonia = { version = "0.6", default-features = false, features = ["mp3", "ogg", "vorbis", "flac", "id3v2", "aac", "isomp4"] }
 
 [profile.release]
 opt-level = 3
@@ -28,4 +28,4 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
-# v3.0.1: relanzamiento de la release (job Mac cancelado en cola por GitHub).
+# v3.0.2: relanzamiento de la release (job Mac cancelado en cola por GitHub).

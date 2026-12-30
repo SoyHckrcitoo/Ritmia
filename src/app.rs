@@ -757,6 +757,9 @@ struct SongsUi {
     pending: Option<PendingImport>,
     link_draft: Option<LinkDraft>,
     job_rx: Option<Receiver<SongJob>>,
+    /// Selector nativo de archivos abierto (en otro hilo: la UI no se
+    /// congela mientras el sistema enseña su ventana). Ok(None) = canceló.
+    picker_rx: Option<Receiver<Result<Option<std::path::PathBuf>, String>>>,
     busy: Option<String>,
     error: Option<String>,
     notice: Option<String>,
@@ -775,6 +778,7 @@ impl SongsUi {
             pending: None,
             link_draft: None,
             job_rx: None,
+            picker_rx: None,
             busy: None,
             error: None,
             notice: None,
@@ -2231,10 +2235,12 @@ impl RitmiaApp {
                     let first_bar = (g.music_cursor / 4.0).floor().max(0.0) as u32;
                     let last_bar = (horizon / 4.0).floor().max(0.0) as u32;
                     for bar in first_bar..=last_bar {
-                        for ev in audio::backing_pattern(
+                        for ev in audio::backing_pattern_lesson(
+                            g.lesson.id,
                             g.lesson.genre,
                             g.lesson.mode == Mode::Pads,
                             bar,
+                            g.step,
                         ) {
                             let at = bar as f32 * 4.0 + ev.offset;
                             if at > g.music_cursor && at <= horizon && at < end_beat {
@@ -10747,6 +10753,117 @@ fn open_external(url: &str) -> Result<(), String> {
         .map_err(|e| format!("No se pudo abrir el navegador: {e}"))
 }
 
+/// Selector de archivos nativo del sistema, sin dependencias nuevas:
+/// `osascript` en Mac, PowerShell/WinForms en Windows y `zenity` en
+/// Linux. Bloquea hasta que el usuario elige o cancela: llamarlo
+/// siempre desde un hilo aparte. Cancelar = Ok(None), sin error.
+fn pick_file_native() -> Result<Option<std::path::PathBuf>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        // Sin «of type»: con UTIs/extensiones a medias, Finder deja en
+        // gris archivos válidos (p. ej. .m4a) y parece que no se puede
+        // subir nada. Sin filtro se elige lo que sea y el importador ya
+        // dice en español si el formato no vale. La app no va firmada
+        // ni en sandbox, así que osascript no necesita permisos extra.
+        let script = "POSIX path of (choose file with prompt \
+                      \"Elige una canción (MIDI o audio MP3, WAV, OGG, FLAC, M4A)\")";
+        let out = std::process::Command::new("osascript")
+            .args(["-e", script])
+            .output()
+            .map_err(|e| {
+                profile::log_line(&format!("selector de archivos (osascript): {e}"));
+                "No se pudo abrir el selector de archivos. Arrastra el archivo a la ventana o pega su ruta.".to_string()
+            })?;
+        if out.status.success() {
+            // Stdout tal cual (solo cae el salto final): espacios y
+            // acentos de la ruta quedan intactos.
+            return Ok(songs::picker_output_path(&String::from_utf8_lossy(&out.stdout)));
+        }
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        // Cancelar en AppleScript: error -128 «User canceled».
+        if stderr.contains("-128") || stderr.to_ascii_lowercase().contains("cancel") {
+            return Ok(None);
+        }
+        profile::log_line(&format!("selector de archivos (osascript): {stderr}"));
+        return Err(
+            "No se pudo abrir el selector de archivos. Arrastra el archivo a la ventana o pega su ruta."
+                .into(),
+        );
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        // Script fijo, sin datos del usuario que escapar. OutputEncoding
+        // a UTF-8 para que una ruta con acentos no llegue rota.
+        let script = r#"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$d = New-Object System.Windows.Forms.OpenFileDialog
+$d.Title = 'Elige una canción para Ritmia'
+$d.Filter = 'Canciones (MIDI y audio)|*.mid;*.midi;*.mp3;*.wav;*.wave;*.ogg;*.oga;*.flac;*.m4a;*.aac|Todos los archivos|*.*'
+$d.Multiselect = $false
+if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.FileName) }
+"#;
+        let mut cmd = std::process::Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-STA", "-Command", script])
+            .creation_flags(0x0800_0000); // CREATE_NO_WINDOW: sin consola fugaz
+        let out = cmd.output().map_err(|e| {
+            profile::log_line(&format!("selector de archivos (powershell): {e}"));
+            "No se pudo abrir el selector de archivos. Arrastra el archivo a la ventana o pega su ruta.".to_string()
+        })?;
+        if out.status.success() {
+            // Vacío = canceló el diálogo.
+            return Ok(songs::picker_output_path(&String::from_utf8_lossy(&out.stdout)));
+        }
+        profile::log_line(&format!(
+            "selector de archivos (powershell): {}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
+        return Err(
+            "No se pudo abrir el selector de archivos. Arrastra el archivo a la ventana o pega su ruta."
+                .into(),
+        );
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let out = std::process::Command::new("zenity")
+            .args([
+                "--file-selection",
+                "--title=Elige una canción para Ritmia",
+                "--file-filter=Canciones (MIDI y audio) | *.mid *.midi *.mp3 *.wav *.wave *.ogg *.oga *.flac *.m4a *.aac",
+                "--file-filter=Todos los archivos | *",
+            ])
+            .output()
+            .map_err(|e| {
+                profile::log_line(&format!("selector de archivos (zenity): {e}"));
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    "No se encontró «zenity», que es lo que abre el selector de archivos en Linux. Instálalo o, mientras tanto, arrastra el archivo a la ventana o pega su ruta.".to_string()
+                } else {
+                    "No se pudo abrir el selector de archivos. Arrastra el archivo a la ventana o pega su ruta.".to_string()
+                }
+            })?;
+        if out.status.success() {
+            return Ok(songs::picker_output_path(&String::from_utf8_lossy(&out.stdout)));
+        }
+        // Zenity devuelve 1 al cancelar (a veces con avisos Gtk en stderr).
+        if out.status.code() == Some(1) {
+            return Ok(None);
+        }
+        profile::log_line(&format!(
+            "selector de archivos (zenity): {}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
+        return Err(
+            "No se pudo abrir el selector de archivos. Arrastra el archivo a la ventana o pega su ruta."
+                .into(),
+        );
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        Err("En este sistema no hay selector de archivos: arrastra el archivo a la ventana o pega su ruta.".into())
+    }
+}
+
 fn file_title(path: &std::path::Path) -> String {
     path.file_stem()
         .and_then(|s| s.to_str())
@@ -10785,10 +10902,48 @@ impl RitmiaApp {
 
     // ----- importación de archivos -----
 
+    /// Botón «Elegir archivo…» (y clic en la zona de arrastre): abre el
+    /// selector nativo en un hilo aparte y, al elegir, entra por el
+    /// mismo flujo que arrastrar/pegar. Cancelar no dice nada.
+    fn open_file_picker(&mut self) {
+        if self.songs.picker_rx.is_some() {
+            return; // ya hay un selector abierto: no apilar ventanas
+        }
+        if self.songs.busy.is_some() {
+            self.songs.error =
+                Some("Espera a que termine la importación en curso.".into());
+            return;
+        }
+        self.songs.error = None;
+        self.songs.notice = None;
+        self.songs.busy = Some("Eligiendo archivo…".into());
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.songs.picker_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(pick_file_native());
+        });
+    }
+
     fn start_import_path(&mut self, path: std::path::PathBuf) {
         if self.songs.busy.is_some() {
             self.songs.error =
                 Some("Espera a que termine la importación en curso.".into());
+            return;
+        }
+        // Ruta pegada mal o archivo movido: mensaje claro al momento,
+        // sin esperar al hilo ni enseñar el error crudo del sistema.
+        if path.is_dir() {
+            self.songs.error = Some(format!(
+                "«{}» es una carpeta: elige el archivo de la canción.",
+                path.display()
+            ));
+            return;
+        }
+        if !path.exists() {
+            self.songs.error = Some(format!(
+                "No encuentro «{}»: el archivo ya no está ahí. Revisa la ruta o pulsa «Elegir archivo…».",
+                path.display()
+            ));
             return;
         }
         self.songs.error = None;
@@ -10829,7 +10984,7 @@ impl RitmiaApp {
                         difficulty: ChartDifficulty::Normal,
                     }
                 }),
-                "wav" | "wave" | "mp3" | "ogg" | "oga" | "flac" => {
+                "wav" | "wave" | "mp3" | "ogg" | "oga" | "flac" | "m4a" | "aac" => {
                     songs::decode_audio_file(&path).map(|wav| {
                         let wav = std::sync::Arc::new(wav);
                         let (analysis, error) = match songs::analyze_audio(
@@ -10854,15 +11009,22 @@ impl RitmiaApp {
                         }
                     })
                 }
-                _ => Err(format!(
-                    "Formato .{ext} no soportado; arrastra un MIDI (.mid) o audio MP3, WAV, OGG o FLAC."
-                )),
+                _ => Err(if ext.is_empty() {
+                    "El archivo no tiene extensión; elige un MIDI (.mid) o audio MP3, WAV, OGG, FLAC o M4A.".into()
+                } else {
+                    format!(
+                        "Formato .{ext} no soportado; elige un MIDI (.mid) o audio MP3, WAV, OGG, FLAC o M4A."
+                    )
+                }),
             };
             let _ = tx.send(SongJob::Import(result));
         });
     }
 
     fn reanalyze_pending_audio(&mut self) {
+        if self.songs.busy.is_some() {
+            return; // p. ej. selector de archivos abierto (no es modal en Mac)
+        }
         let Some(PendingImport::Audio { wav, mode, difficulty, sensitivity, .. }) =
             &self.songs.pending
         else {
@@ -11031,6 +11193,29 @@ impl RitmiaApp {
     // ----- trabajos en segundo plano -----
 
     fn poll_song_jobs(&mut self, ctx: &egui::Context) {
+        // Selector de archivos: al elegir, mismo flujo que arrastrar;
+        // cancelar es silencio (ni error ni aviso).
+        let picked = self.songs.picker_rx.as_ref().map(|rx| rx.try_recv());
+        match picked {
+            Some(Ok(result)) => {
+                self.songs.picker_rx = None;
+                self.songs.busy = None;
+                match result {
+                    Ok(Some(path)) => self.start_import_path(path),
+                    Ok(None) => {}
+                    Err(e) => self.songs.error = Some(e),
+                }
+            }
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+                self.songs.picker_rx = None;
+                self.songs.busy = None;
+                self.songs.error = Some(
+                    "No se pudo abrir el selector de archivos. Arrastra el archivo a la ventana o pega su ruta."
+                        .into(),
+                );
+            }
+            _ => {}
+        }
         let mut jobs = Vec::new();
         if let Some(rx) = &self.songs.job_rx {
             while let Ok(job) = rx.try_recv() {
@@ -11422,7 +11607,7 @@ impl RitmiaApp {
             ui.add_space(6.0);
             ui.label(
                 egui::RichText::new(
-                    "Tus canciones, jugables: importa un MIDI o un archivo de audio (MP3, WAV, OGG, FLAC), \
+                    "Tus canciones, jugables: importa un MIDI o un archivo de audio (MP3, WAV, OGG, FLAC, M4A), \
                      pega un enlace de Spotify o YouTube, o graba los golpes tú. Todo gratis y en tu equipo: \
                      de Spotify/YouTube nunca se descarga audio, suena su reproductor oficial.",
                 )
@@ -11473,27 +11658,55 @@ impl RitmiaApp {
                         section_title(
                             ui,
                             "Importar archivo",
-                            Some("MIDI (.mid) o audio MP3, WAV, OGG, FLAC. Se copia a tu biblioteca."),
+                            Some("MIDI (.mid) o audio MP3, WAV, OGG, FLAC, M4A. Se copia a tu biblioteca."),
                         );
-                        // Zona de arrastre (el soltar se captura en la ventana).
-                        let (rect, _) = ui.allocate_exact_size(
+                        // Lo normal: clicar y que salga el selector del
+                        // sistema. Botón grande, a todo el ancho.
+                        if primary_button(ui, "Elegir archivo…", accent(), col_w - 36.0)
+                            .clicked()
+                        {
+                            app.open_file_picker();
+                        }
+                        ui.add_space(10.0);
+                        // Zona de arrastre (el soltar se captura en la
+                        // ventana) y también clicable: abre el selector.
+                        let (rect, drop_resp) = ui.allocate_exact_size(
                             Vec2::new(col_w - 36.0, 64.0),
-                            Sense::hover(),
+                            Sense::click(),
                         );
+                        let drop_resp =
+                            drop_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                         let painter = ui.painter_at(rect);
-                        painter.rect_filled(rect, 12.0, alpha(accent(), 16));
+                        painter.rect_filled(
+                            rect,
+                            12.0,
+                            alpha(accent(), if drop_resp.hovered() { 34 } else { 16 }),
+                        );
                         painter.rect_stroke(
                             rect,
                             12.0,
-                            Stroke::new(1.4_f32, alpha(accent(), 130)),
+                            Stroke::new(
+                                1.4_f32,
+                                alpha(accent(), if drop_resp.hovered() { 200 } else { 130 }),
+                            ),
                         );
                         painter.text(
-                            rect.center(),
+                            rect.center() - Vec2::new(0.0, 10.0),
                             Align2::CENTER_CENTER,
                             "Arrastra aquí tu archivo desde el explorador",
                             FontId::proportional(14.5),
                             TEXT,
                         );
+                        painter.text(
+                            rect.center() + Vec2::new(0.0, 12.0),
+                            Align2::CENTER_CENTER,
+                            "o haz clic para elegirlo",
+                            FontId::proportional(12.5),
+                            MUTED,
+                        );
+                        if drop_resp.clicked() {
+                            app.open_file_picker();
+                        }
                         ui.add_space(10.0);
                         ui.label(
                             egui::RichText::new("O pega la ruta del archivo:")
@@ -11512,9 +11725,13 @@ impl RitmiaApp {
                             || (resp.lost_focus()
                                 && ui.ctx().input(|i| i.key_pressed(Key::Enter)));
                         if go && !app.songs.import_path.trim().is_empty() {
+                            // Tolerante: comillas envolventes, ~/ y
+                            // file:// con %20 se entienden igual.
                             let path =
-                                std::path::PathBuf::from(app.songs.import_path.trim());
-                            app.start_import_path(path);
+                                songs::normalize_import_path(&app.songs.import_path);
+                            if !path.as_os_str().is_empty() {
+                                app.start_import_path(path);
+                            }
                         }
                         ui.add_space(8.0);
                         ui.label(
@@ -12176,7 +12393,7 @@ impl RitmiaApp {
                     );
                     ui.label(
                         egui::RichText::new(
-                            "Arrastra un MIDI o un MP3 a la ventana, pega un enlace de Spotify/YouTube o graba un patrón a golpes.",
+                            "Pulsa «Elegir archivo…» o arrastra un MIDI o audio (MP3, M4A…) a la ventana, pega un enlace de Spotify/YouTube o graba un patrón a golpes.",
                         )
                         .size(14.0)
                         .color(MUTED),

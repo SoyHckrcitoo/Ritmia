@@ -1,6 +1,6 @@
-# Ritmia — web jugable (v3.0.1)
+# Ritmia — web jugable (v3.0.2)
 
-Web estática de Ritmia 3.0.1, todo gratis, sin suscripción y sin cuentas, pensada
+Web estática de Ritmia 3.0.2, todo gratis, sin suscripción y sin cuentas, pensada
 para GitHub Pages desde el repo `SoyHckrcitoo/Ritmia`. Sin CDN ni fuentes externas
 (salvo los reproductores oficiales incrustados de YouTube/Spotify cuando el usuario
 pega un link): el audio se sintetiza con WebAudio, el arte es SVG original y el
@@ -16,9 +16,9 @@ Mis canciones (archivos y charts) se guardan en IndexedDB, solo en el navegador.
   dispositivos MIDI y asistente de 4 toques, parseo de links Spotify/YouTube,
   parser MIDI (.mid) propio, análisis local de audio (onsets/tempo/croma),
   chart desde análisis o tap recording y duraciones de notas largas Keys.
-- `tests.mjs` — tests con Node: `node tests.mjs` (27 tests).
+- `tests.mjs` — tests con Node: `node tests.mjs` (32 tests).
 
-## Qué incluye la v3.0.1
+## Qué incluye la v3.0.2
 
 - Pantalla previa «Escucha y posición» antes de cada paso: rejilla 4×4 gris con
   solo los pads del paso encendidos en su color (kick cian, clap amarillo…) o
@@ -48,7 +48,7 @@ Mis canciones (archivos y charts) se guardan en IndexedDB, solo en el navegador.
   4 toques → guardar por dispositivo. Sin Web MIDI: mensaje claro y fallback
   teclado/ratón/táctil.
 - Mis canciones (solo en esta web): importar MIDI (pistas, tempo, densidad,
-  transposición), importar audio MP3/WAV/OGG con análisis local y backing
+  transposición), importar audio MP3/WAV/OGG/M4A con análisis local y backing
   sincronizado, links Spotify/YouTube con oEmbed y reproductor oficial
   incrustado (chart de archivo/MIDI/biblioteca o grabado tocando encima,
   desfase ajustable; sin descargar ni convertir audio), tap recording con
@@ -58,15 +58,21 @@ Mis canciones (archivos y charts) se guardan en IndexedDB, solo en el navegador.
   líneas de compás y playhead quedan quietos en la posición inicial; el
   movimiento (y la música) empieza exactamente tras la cuenta atrás, sin
   salto. Pausa congela y reiniciar vuelve a la posición inicial quieta.
-- Música integrada original por género (batería, bajo y acordes WebAudio, sin
-  samples), sincronizada con tempo/compases, con volumen separado de
-  instrumento y metrónomo en reproductor y Ajustes, y opción de apagarla.
+- Música integrada: cada lección tiene su propia canción de acompañamiento
+  (semilla determinista por id de lección: tonalidad, progresión, bajo y
+  melodía propios; el género solo da el carácter de la batería), con motivos
+  de dominio público adaptados donde encajan (Oda a la Alegría 1824, Canon de
+  Pachelbel c. 1694, Estrellita s. XVIII, Greensleeves tradicional) y melodía
+  original generada en el resto. Crece del paso 1 (simple) al 4 (arreglo
+  completo), sincronizada con tempo/compases, sin samples, con volumen
+  separado de instrumento y metrónomo en reproductor y Ajustes, y opción de
+  apagarla. En Keys va suave y bajo tu registro; en Pads sin kick/caja/clap.
 - 48 lecciones, 8 cursos, Práctica (BPM, Auto BPM, loop, Wait Mode, metrónomo),
   revisión nota a nota, objetivo diario/racha/trofeos. Con audio de fondo o
   reproductor oficial el tempo lo manda la canción: loop/Wait/cambio de BPM
   no aplican y la UI lo dice.
 
-## Descargas de la app (v3.0.1)
+## Descargas de la app (v3.0.2)
 
 Solo dos: **Windows x64** (zip portable) y **Mac Apple Silicon (M1/M2/M3/M4)**
 (dmg), desde la última release de GitHub. Sin firmar (SmartScreen/Gatekeeper

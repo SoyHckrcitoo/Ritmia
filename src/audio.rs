@@ -13,7 +13,9 @@
 //! `status`, `set_volume`, `set_muted`, `piano`, `drum`, `click`,
 //! `click_kind`. Añadidos opcionales, sin tocar app.rs:
 //! `set_layer_volumes(piano, drums, metronome)` y `countdown(final_beat)`
-//! (también `click_kind(_, 4)`).
+//! (también `click_kind(_, 4)`). Canción de acompañamiento propia por
+//! lección: `backing_pattern_lesson(lesson_id, genre, pads, bar, step)`
+//! (sustituye a `backing_pattern` al cablearla; ver su documentación).
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -370,6 +372,47 @@ impl PadVoice {
     }
 }
 
+/// Melodía suave de la canción de cada lección: seno con armónicos,
+/// ataque corto pero redondo y vibrato leve en notas largas. Suena
+/// distinta del piano del usuario (sin martillo ni inarmonicidad) y por
+/// debajo de él; es capa «Música» (volumen propio, para con
+/// `clear_music`).
+#[derive(Clone, Copy)]
+struct MelodyVoice {
+    freq: f32,
+    t: f32,
+    dur: f32,
+    vel: f32,
+    phase: f32,
+}
+
+impl MelodyVoice {
+    fn next(&mut self, sr: f32) -> f32 {
+        let dt = 1.0 / sr.max(1.0);
+        let time = self.t;
+        self.t += dt;
+        if time < 0.0 {
+            return 0.0;
+        }
+        // Vibrato que entra poco a poco, solo en notas sostenidas.
+        let vib_depth = 0.004 * ((time - 0.18) / 0.4).clamp(0.0, 1.0);
+        let freq = self.freq * (1.0 + vib_depth * (TAU * 5.0 * time).sin());
+        self.phase += TAU * freq * dt;
+        if self.phase > TAU {
+            self.phase %= TAU;
+        }
+        let attack = (time / 0.014).min(1.0);
+        let attack = attack * attack * (3.0 - 2.0 * attack);
+        // Golpe inicial suave + sustain: la nota se reconoce sin tapar.
+        let env = 0.62 + 0.38 * (-3.2 * time).exp();
+        let release = ((self.dur - time) / 0.09).clamp(0.0, 1.0);
+        let s = self.phase.sin()
+            + 0.32 * (2.0 * self.phase).sin()
+            + 0.10 * (3.0 * self.phase).sin();
+        s * attack * env * release * self.vel * 0.40
+    }
+}
+
 /// Archivo de audio importado («Mis canciones») sonando como base:
 /// muestras mono ya decodificadas, con posición y velocidad (la velocidad
 /// sigue al tempo de Práctica; el tono cambia con ella, sin time-stretch).
@@ -413,6 +456,7 @@ enum Voice {
     Click(ClickVoice),
     Bass(BassVoice),
     Pad(PadVoice),
+    Melody(MelodyVoice),
     Sample(SampleVoice),
 }
 
@@ -425,6 +469,7 @@ impl Voice {
             Voice::Click(v) => v.t < v.dur(),
             Voice::Bass(v) => v.t < v.dur,
             Voice::Pad(v) => v.t < v.dur,
+            Voice::Melody(v) => v.t < v.dur,
             Voice::Sample(v) => v.pos.is_finite() && (v.pos as usize) < v.data.len(),
         }
     }
@@ -442,12 +487,15 @@ impl Voice {
             Voice::Click(_) => 2,
             // La base generada y el archivo importado comparten la capa
             // «Música» (volumen/apagar de la UI les afecta a ambos).
-            Voice::Bass(_) | Voice::Pad(_) | Voice::Sample(_) => 3,
+            Voice::Bass(_) | Voice::Pad(_) | Voice::Melody(_) | Voice::Sample(_) => 3,
         }
     }
 
     fn is_music(&self) -> bool {
-        matches!(self, Voice::Bass(_) | Voice::Pad(_) | Voice::Sample(_))
+        matches!(
+            self,
+            Voice::Bass(_) | Voice::Pad(_) | Voice::Melody(_) | Voice::Sample(_)
+        )
             || matches!(self, Voice::Drum(v) if v.music)
     }
 
@@ -455,6 +503,7 @@ impl Voice {
         match self {
             Voice::Piano(v) => v.pan,
             Voice::Drum(v) => v.pan,
+            Voice::Melody(_) => 0.15,
             Voice::Click(_) | Voice::Bass(_) | Voice::Pad(_) | Voice::Sample(_) => 0.0,
         }
     }
@@ -466,6 +515,7 @@ impl Voice {
             Voice::Click(v) => v.next(sr),
             Voice::Bass(v) => v.next(sr),
             Voice::Pad(v) => v.next(sr),
+            Voice::Melody(v) => v.next(sr),
             Voice::Sample(v) => v.next(sr),
         }
     }
@@ -816,8 +866,29 @@ impl AudioEngine {
         }));
     }
 
-    /// Acorde ambiente de la base (3 notas).
+    /// Nota de la melodía de la canción de la lección, programada con
+    /// `delay_secs` de antelación. Capa «Música»: respeta su volumen y
+    /// para con `clear_music`, como el resto de la base.
+    pub fn music_melody(&mut self, midi: u8, dur_secs: f32, velocity: u8, delay_secs: f32) {
+        self.push(Voice::Melody(MelodyVoice {
+            freq: Self::midi_freq(midi),
+            t: -delay_secs.max(0.0),
+            dur: dur_secs.max(0.05),
+            vel: (velocity.max(1) as f32 / 127.0).clamp(0.05, 1.0),
+            phase: 0.0,
+        }));
+    }
+
+    /// Acorde ambiente de la base (3 notas). Un acorde en unísono
+    /// `[n, n, n]` es como `backing_pattern_lesson` codifica una nota de
+    /// melodía (ver su documentación): suena con la voz de melodía, no
+    /// con la de acorde, así el despacho actual de app.rs ya la toca
+    /// bien sin cambios.
     pub fn music_chord(&mut self, notes: [u8; 3], dur_secs: f32, velocity: u8, delay_secs: f32) {
+        if notes[0] == notes[1] && notes[1] == notes[2] {
+            self.music_melody(notes[0], dur_secs, velocity, delay_secs);
+            return;
+        }
         self.push(Voice::Pad(PadVoice {
             freqs: [
                 Self::midi_freq(notes[0]),
@@ -959,7 +1030,11 @@ impl AudioEngine {
 pub enum BackingKind {
     /// Bajo con nota MIDI.
     Bass(u8),
-    /// Acorde ambiente (3 notas MIDI).
+    /// Acorde ambiente (3 notas MIDI). En unísono `[n, n, n]` codifica
+    /// una nota de la melodía de la lección (ver
+    /// `backing_pattern_lesson`): `music_chord` la toca con la voz de
+    /// melodía, así no hace falta una variante nueva que rompa el
+    /// `match` exhaustivo que ya usa app.rs.
     Chord([u8; 3]),
     /// Batería: 0 kick, 1 snare, 2 hat, 3 clap.
     Drum(u8),
@@ -977,11 +1052,15 @@ pub struct BackingEvent {
 
 /// Progresión por compás según familia: (raíz del bajo, acorde).
 /// Mayor I–V–vi–IV o menor i–VI–III–VII, original y genérica.
-fn progression(genre: &str, bar: u32) -> (u8, [u8; 3]) {
-    let minor = matches!(
+fn genre_is_minor(genre: &str) -> bool {
+    matches!(
         genre,
         "techno" | "drum and bass" | "hip-hop" | "R&B" | "breakbeat" | "ambient"
-    );
+    )
+}
+
+fn progression(genre: &str, bar: u32) -> (u8, [u8; 3]) {
+    let minor = genre_is_minor(genre);
     let idx = (bar % 4) as usize;
     if minor {
         // Am – F – C – G
@@ -1134,6 +1213,530 @@ pub fn backing_pattern(genre: &str, pads_mode: bool, bar: u32) -> Vec<BackingEve
     ev.sort_by(|a, b| a.offset.partial_cmp(&b.offset).unwrap_or(std::cmp::Ordering::Equal));
     ev
 }
+
+
+// ---------- canción propia por lección ----------
+//
+// Cada lección tiene su canción de acompañamiento, distinta y
+// reconocible, generada de forma determinista desde su `lesson_id`:
+// tonalidad/transposición propia, variante de progresión, patrón de
+// bajo propio, voicing y ritmo de acordes propios y una melodía suave
+// encima (frase de 8 compases que se repite, sincronizada con el tempo
+// porque todo va en pulsos dentro del compás, igual que
+// `backing_pattern`). La batería sigue siendo la del género (con su
+// hueco en Pads), para que la canción acompañe lo que tocas sin taparlo.
+//
+// Derechos: nada de canciones protegidas ni grabaciones/arreglos de
+// terceros. En ~1 de cada 4 lecciones la melodía es un motivo de
+// dominio público verificable, adaptado y transpuesto por nosotros
+// (arreglo, ritmo y acompañamiento propios):
+// - «Oda a la Alegría»: Beethoven, 9ª sinfonía (1824; murió en 1827).
+// - Canon en Re: Pachelbel, c. 1694 (murió en 1706); se usa su línea
+//   melódica inicial y su progresión de acordes, estiradas a nuestro
+//   compás de 4 pulsos.
+// - «Estrellita» («Ah! vous dirai-je maman»): melodía tradicional
+//   francesa publicada en 1761; sin letra.
+// - «Greensleeves»: tradicional inglesa, registrada en 1580; adaptada
+//   de 6/8 a 4/4.
+// - «Para Elisa»: Beethoven, compuesta en 1810 (murió en 1827; se
+//   publicó póstuma en 1867, la obra es de dominio público).
+// El resto de lecciones lleva melodía original generada por semilla en
+// la escala pentatónica de su progresión (frase A–A' con semicadencia
+// y cierre en la tónica, para que se reconozca al repetirse).
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SongMotif {
+    Original,
+    OdeToJoy,
+    Twinkle,
+    Canon,
+    Greensleeves,
+    FuerElise,
+}
+
+/// Huella musical de una lección: todo sale de la semilla de su id.
+#[derive(Clone, Copy, Debug)]
+struct SongProfile {
+    /// Transposición en semitonos respecto a Do/La menor (-4..=7).
+    transpose: i16,
+    minor: bool,
+    progression: usize,
+    bass_pattern: usize,
+    voicing: usize,
+    chord_rhythm: usize,
+    melody_template: usize,
+    motif: SongMotif,
+    melody_seed: u64,
+}
+
+fn splitmix64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+fn song_profile(lesson_id: &str, genre: &str) -> SongProfile {
+    // FNV-1a del id (si viene vacío, del género: sigue determinista).
+    let key = if lesson_id.is_empty() { genre } else { lesson_id };
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in key.bytes() {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    let mut rng = hash;
+    let transpose = (splitmix64(&mut rng) % 12) as i16 - 4;
+    let progression = (splitmix64(&mut rng) % 4) as usize;
+    let bass_pattern = (splitmix64(&mut rng) % 4) as usize;
+    let voicing = (splitmix64(&mut rng) % 3) as usize;
+    let chord_rhythm = (splitmix64(&mut rng) % 3) as usize;
+    let melody_template = (splitmix64(&mut rng) % 4) as usize;
+    let minor = genre_is_minor(genre);
+    // Motivo de dominio público solo donde encaja con el modo: los
+    // mayores en géneros mayores, Greensleeves/Para Elisa en menores.
+    let motif_roll = splitmix64(&mut rng);
+    let melody_seed = splitmix64(&mut rng);
+    let motif_pick = splitmix64(&mut rng);
+    let motif = if motif_roll % 4 == 0 {
+        if minor {
+            if motif_pick % 2 == 0 {
+                SongMotif::Greensleeves
+            } else {
+                SongMotif::FuerElise
+            }
+        } else {
+            match motif_pick % 3 {
+                0 => SongMotif::OdeToJoy,
+                1 => SongMotif::Twinkle,
+                _ => SongMotif::Canon,
+            }
+        }
+    } else {
+        SongMotif::Original
+    };
+    SongProfile {
+        transpose,
+        minor,
+        progression,
+        bass_pattern,
+        voicing,
+        chord_rhythm,
+        melody_template,
+        motif,
+        melody_seed,
+    }
+}
+
+/// Segmentos de acorde del compás: (offset, grado en semitonos desde la
+/// tónica, ¿acorde menor?, longitud en pulsos). Normalmente un acorde
+/// por compás según la variante de progresión; el Canon cambia cada
+/// medio compás, como el original, y la frase cierra en la tónica.
+fn chord_segments(profile: &SongProfile, bar: u32) -> Vec<(f32, i16, bool, f32)> {
+    if profile.motif == SongMotif::Canon {
+        // I–V–vi–iii–IV–I–IV–V en 4 compases (la rueda del Canon).
+        return match bar % 4 {
+            0 => vec![(0.0, 0, false, 2.0), (2.0, 7, false, 2.0)],
+            1 => vec![(0.0, 9, true, 2.0), (2.0, 4, true, 2.0)],
+            2 => vec![(0.0, 5, false, 2.0), (2.0, 0, false, 2.0)],
+            _ => vec![(0.0, 5, false, 2.0), (2.0, 7, false, 2.0)],
+        };
+    }
+    if bar % 8 == 7 {
+        // Cierre de frase en la tónica.
+        return vec![(0.0, 0, profile.minor, 4.0)];
+    }
+    let table: [[(i16, bool); 4]; 4] = if profile.minor {
+        [
+            [(0, true), (8, false), (3, false), (10, false)], // i–VI–III–VII
+            [(0, true), (5, true), (8, false), (10, false)],  // i–iv–VI–VII
+            [(0, true), (3, false), (10, false), (8, false)], // i–III–VII–VI
+            [(0, true), (10, false), (8, false), (3, false)], // i–VII–VI–III
+        ]
+    } else {
+        [
+            [(0, false), (7, false), (9, true), (5, false)], // I–V–vi–IV
+            [(0, false), (9, true), (5, false), (7, false)], // I–vi–IV–V
+            [(9, true), (5, false), (0, false), (7, false)], // vi–IV–I–V
+            [(0, false), (5, false), (2, true), (7, false)], // I–IV–ii–V
+        ]
+    };
+    let (degree, chord_minor) = table[profile.progression][(bar % 4) as usize];
+    vec![(0.0, degree, chord_minor, 4.0)]
+}
+
+/// Voicing del acorde según la huella de la lección: posición
+/// fundamental, primera inversión o abierto.
+fn voicing_notes(profile: &SongProfile, degree: i16, chord_minor: bool) -> [u8; 3] {
+    let third: i16 = if chord_minor { 3 } else { 4 };
+    let mut root = 60 + profile.transpose + degree;
+    while root > 62 {
+        root -= 12;
+    }
+    while root < 53 {
+        root += 12;
+    }
+    let notes = match profile.voicing {
+        0 => [root, root + third, root + 7],
+        1 => [root + third, root + 7, root + 12],
+        _ => [root, root + 7, root + 12 + third],
+    };
+    notes.map(|n| n.clamp(40, 84) as u8)
+}
+
+fn bass_root(profile: &SongProfile, degree: i16) -> i16 {
+    let mut root = 36 + profile.transpose + degree;
+    while root > 47 {
+        root -= 12;
+    }
+    while root < 31 {
+        root += 12;
+    }
+    root
+}
+
+/// Nota de melodía: (offset en pulsos, semitonos desde la tónica,
+/// duración en pulsos).
+type MelodyNote = (f32, i16, f32);
+
+fn quarters(notes: &[i16]) -> Vec<MelodyNote> {
+    notes
+        .iter()
+        .enumerate()
+        .map(|(i, &n)| (i as f32, n, 1.0))
+        .collect()
+}
+
+/// Melodías de dominio público (ver cabecera de la sección), adaptadas
+/// y en semitonos desde la tónica para transponerlas a cada lección.
+/// Frase de 8 compases (`bar8` = compás % 8).
+fn pd_melody(motif: SongMotif, bar8: usize) -> Vec<MelodyNote> {
+    match motif {
+        SongMotif::OdeToJoy => match bar8 {
+            0 | 4 => quarters(&[4, 4, 5, 7]),
+            1 | 5 => quarters(&[7, 5, 4, 2]),
+            2 | 6 => quarters(&[0, 0, 2, 4]),
+            3 => vec![(0.0, 4, 1.0), (1.0, 2, 1.0), (2.0, 2, 1.9)],
+            _ => vec![(0.0, 2, 1.0), (1.0, 0, 1.0), (2.0, 0, 1.9)],
+        },
+        SongMotif::Twinkle => match bar8 {
+            0 => quarters(&[0, 0, 7, 7]),
+            1 => vec![(0.0, 9, 1.0), (1.0, 9, 1.0), (2.0, 7, 1.9)],
+            2 | 6 => quarters(&[5, 5, 4, 4]),
+            3 | 7 => vec![(0.0, 2, 1.0), (1.0, 2, 1.0), (2.0, 0, 1.9)],
+            4 => quarters(&[7, 7, 5, 5]),
+            _ => vec![(0.0, 4, 1.0), (1.0, 4, 1.0), (2.0, 2, 1.9)],
+        },
+        // Línea inicial del Canon en notas blancas; la rueda de
+        // acordes dura 4 compases y la melodía se repite con ella.
+        SongMotif::Canon => match bar8 % 4 {
+            0 => vec![(0.0, 4, 1.9), (2.0, 2, 1.9)],
+            1 => vec![(0.0, 0, 1.9), (2.0, -1, 1.9)],
+            2 => vec![(0.0, -3, 1.9), (2.0, -5, 1.9)],
+            _ => vec![(0.0, -3, 1.9), (2.0, -1, 1.9)],
+        },
+        SongMotif::Greensleeves => {
+            if bar8 == 7 {
+                return vec![(0.0, 0, 3.9)];
+            }
+            match bar8 % 4 {
+                0 => quarters(&[0, 3, 5, 7]),
+                1 => vec![(0.0, 8, 1.5), (1.5, 7, 0.5), (2.0, 5, 1.0), (3.0, 2, 1.0)],
+                2 => quarters(&[-2, 0, 2, 3]),
+                _ => vec![(0.0, 0, 1.5), (1.5, 0, 0.5), (2.0, 3, 1.0), (3.0, 5, 1.0)],
+            }
+        }
+        SongMotif::FuerElise => match bar8 {
+            // El giro inicial en corcheas (Mi–Re#–Mi–Re#–Mi–Si–Re–Do).
+            0 | 2 | 4 | 6 => [7, 6, 7, 6, 7, 2, 5, 3]
+                .iter()
+                .enumerate()
+                .map(|(i, &n)| (i as f32 * 0.5, n, 0.5))
+                .collect(),
+            1 | 5 => vec![(0.0, 0, 1.5), (1.5, -5, 0.5), (2.0, 0, 1.0), (3.0, 2, 1.0)],
+            3 => vec![(0.0, 0, 1.5), (1.5, -5, 0.5), (2.0, 7, 1.0), (3.0, 6, 1.0)],
+            _ => vec![(0.0, 0, 3.9)],
+        },
+        SongMotif::Original => Vec::new(),
+    }
+}
+
+/// Melodía original por semilla: paseo por la pentatónica del modo con
+/// ritmo propio de la lección, frase A (compases 0-3, semicadencia en
+/// la quinta) y A' (4-7, cierre en la tónica).
+fn original_melody(profile: &SongProfile, bar8: usize) -> Vec<MelodyNote> {
+    let scale: &[i16] = if profile.minor {
+        &[0, 3, 5, 7, 10, 12, 15]
+    } else {
+        &[0, 2, 4, 7, 9, 12, 14]
+    };
+    let template: &[(f32, f32)] = match profile.melody_template {
+        0 => &[(0.0, 1.0), (1.0, 1.0), (2.0, 1.0), (3.0, 1.0)],
+        1 => &[
+            (0.0, 0.5),
+            (0.5, 0.5),
+            (1.0, 1.0),
+            (2.0, 0.5),
+            (2.5, 0.5),
+            (3.0, 1.0),
+        ],
+        2 => &[(0.0, 1.5), (1.5, 0.5), (2.0, 1.0), (3.0, 1.0)],
+        _ => &[
+            (0.0, 0.5),
+            (1.0, 0.5),
+            (1.5, 0.5),
+            (2.0, 1.0),
+            (3.0, 0.5),
+            (3.5, 0.5),
+        ],
+    };
+    let mut rng = profile.melody_seed;
+    let mut idx: i32 = 2 + (splitmix64(&mut rng) % 2) as i32;
+    let mut bars: Vec<Vec<MelodyNote>> = Vec::new();
+    for _ in 0..4 {
+        let mut notes = Vec::new();
+        for &(offset, dur) in template {
+            notes.push((offset, scale[idx as usize], dur));
+            let delta = [-2, -1, -1, 0, 1, 1, 2][(splitmix64(&mut rng) % 7) as usize];
+            idx = (idx + delta).clamp(0, scale.len() as i32 - 1);
+        }
+        bars.push(notes);
+    }
+    if let Some(last) = bars[3].last_mut() {
+        last.1 = 7; // semicadencia: la frase pregunta en la quinta
+    }
+    for bar in 0..4 {
+        bars.push(bars[bar].clone());
+    }
+    if let Some(last) = bars[7].last_mut() {
+        last.1 = 0; // cierre en la tónica
+        last.2 = (4.0 - last.0).max(0.5);
+    }
+    bars[bar8].clone()
+}
+
+fn lesson_melody(profile: &SongProfile, bar8: usize) -> Vec<MelodyNote> {
+    match profile.motif {
+        SongMotif::Original => original_melody(profile, bar8),
+        motif => pd_melody(motif, bar8),
+    }
+}
+
+/// Canción de acompañamiento de una lección: un compás de su canción
+/// propia (ver cabecera de la sección), sincronizada en pulsos como
+/// `backing_pattern`, al que sustituye al cablearla en app.rs:
+///
+/// `backing_pattern_lesson(&g.lesson.id, g.lesson.genre, pads, bar, g.step)`
+///
+/// - `step` 1..=4 (se satura): el paso 1 suena simple (acorde, bajo
+///   raíz, media melodía y batería a pulsos) y el 4 completo (todas
+///   las capas, melodía entera y un fill de hat al cerrar cada 4
+///   compases); es la misma canción creciendo, no otra distinta.
+/// - En Pads kick/snare/clap siguen suaves o ausentes (hueco a tus
+///   golpes) y la melodía manda; en Keys la melodía va suave y por
+///   encima del rango del piano para no taparlo.
+/// - La melodía viaja como `BackingKind::Chord([n, n, n])` (unísono):
+///   el despacho actual de app.rs la toca con la voz de melodía vía
+///   `music_chord`, o se puede despachar a `music_melody` si se quiere
+///   distinguir. En ambos casos es capa «Música»: respeta su volumen
+///   y para con `clear_music`.
+/// - «mis canciones» queda como estaba: devuelve `backing_pattern` tal
+///   cual, sin canción generada encima del archivo/enlace del usuario.
+pub fn backing_pattern_lesson(
+    lesson_id: &str,
+    genre: &str,
+    pads_mode: bool,
+    bar: u32,
+    step: u8,
+) -> Vec<BackingEvent> {
+    if genre == "mis canciones" {
+        return backing_pattern(genre, pads_mode, bar);
+    }
+    let step = step.clamp(1, 4);
+    let profile = song_profile(lesson_id, genre);
+    let bar8 = (bar % 8) as usize;
+    let mut ev: Vec<BackingEvent> = Vec::new();
+
+    // Batería del género (con su hueco en Pads), recortada por paso.
+    for e in backing_pattern(genre, pads_mode, bar) {
+        if let BackingKind::Drum(kind) = e.kind {
+            let keep = match step {
+                1 => e.offset.fract() == 0.0,
+                2 => (e.offset * 2.0).fract() == 0.0,
+                _ => true,
+            };
+            if keep {
+                let scale = match step {
+                    1 => 0.75,
+                    2 => 0.9,
+                    _ => 1.0,
+                };
+                ev.push(BackingEvent {
+                    offset: e.offset,
+                    kind: BackingKind::Drum(kind),
+                    velocity: ((e.velocity as f32 * scale).round() as i16).clamp(1, 110) as u8,
+                    dur_beats: e.dur_beats,
+                });
+            }
+        }
+    }
+    // Fill de cierre en el paso completo (hat: no pisa kick/snare).
+    if step == 4
+        && bar % 4 == 3
+        && genre != "ambient"
+        && !ev
+            .iter()
+            .any(|e| e.offset == 3.75 && e.kind == BackingKind::Drum(2))
+    {
+        ev.push(BackingEvent {
+            offset: 3.75,
+            kind: BackingKind::Drum(2),
+            velocity: if pads_mode { 56 } else { 60 },
+            dur_beats: 0.25,
+        });
+    }
+    let mut push = |offset: f32, kind: BackingKind, velocity: i16, dur_beats: f32| {
+        ev.push(BackingEvent {
+            offset,
+            kind,
+            velocity: velocity.clamp(1, 110) as u8,
+            dur_beats,
+        });
+    };
+
+    // Acordes y bajo de la progresión propia.
+    let chord_vel: i16 = if genre == "ambient" {
+        80
+    } else if pads_mode {
+        58
+    } else {
+        50
+    };
+    let segments = chord_segments(&profile, bar);
+    for &(seg_off, degree, chord_minor, seg_len) in &segments {
+        let notes = voicing_notes(&profile, degree, chord_minor);
+        let chord_hits: Vec<(f32, f32, i16)> = if segments.len() > 1 || step == 1 {
+            vec![(seg_off, seg_len - 0.1, 0)]
+        } else if genre == "ambient" {
+            if step == 4 {
+                vec![(0.0, 1.9, -6), (2.0, 1.9, -10)]
+            } else {
+                vec![(0.0, 3.9, 0)]
+            }
+        } else {
+            match profile.chord_rhythm {
+                0 => {
+                    if step >= 4 {
+                        vec![(0.0, 1.9, 0), (2.0, 1.9, -6)]
+                    } else {
+                        vec![(0.0, 3.9, 0)]
+                    }
+                }
+                1 => vec![(0.0, 1.9, 0), (2.0, 1.9, -4)],
+                _ => vec![(0.0, 2.9, 0), (3.0, 0.9, 8)],
+            }
+        };
+        for (offset, dur, dv) in chord_hits {
+            push(offset, BackingKind::Chord(notes), chord_vel + dv, dur);
+        }
+
+        let root = bass_root(&profile, degree);
+        let third: i16 = if chord_minor { 3 } else { 4 };
+        // (offset, intervalo desde la raíz, duración, velocidad)
+        let bass_template: Vec<(f32, i16, f32, i16)> = if segments.len() > 1 {
+            // Canon: raíz en cada acorde y quinta a mitad de segmento.
+            let mut v = vec![(seg_off, 0, 1.7, 84)];
+            if step >= 3 {
+                v.push((seg_off + 1.0, 7, 0.9, 70));
+            }
+            v
+        } else if genre == "ambient" {
+            vec![(0.0, 0, 3.6, 66), (2.0, 7, 1.7, 54)]
+        } else {
+            match profile.bass_pattern {
+                0 => vec![(0.0, 0, 1.8, 86), (2.0, 7, 1.8, 78)],
+                1 => vec![
+                    (0.0, 0, 0.45, 88),
+                    (1.5, 0, 0.4, 76),
+                    (2.5, 12, 0.45, 84),
+                    (3.5, 7, 0.4, 78),
+                ],
+                2 => vec![
+                    (0.0, 0, 0.4, 90),
+                    (0.75, 12, 0.3, 74),
+                    (1.5, 7, 0.35, 80),
+                    (2.0, 0, 0.4, 86),
+                    (3.0, third, 0.35, 76),
+                ],
+                _ => vec![
+                    (0.0, 0, 0.42, 86),
+                    (0.5, 0, 0.42, 74),
+                    (1.0, 12, 0.42, 80),
+                    (1.5, 0, 0.42, 74),
+                    (2.0, 7, 0.42, 84),
+                    (2.5, 0, 0.42, 74),
+                    (3.0, 12, 0.42, 80),
+                    (3.5, 7, 0.42, 78),
+                ],
+            }
+        };
+        let keep_n = match step {
+            1 => 1,
+            2 => (bass_template.len() + 1) / 2,
+            _ => bass_template.len(),
+        };
+        for (offset, interval, dur, vel) in bass_template.into_iter().take(keep_n) {
+            let at = if segments.len() > 1 {
+                offset
+            } else {
+                seg_off + offset
+            };
+            let note = (root + interval).clamp(28, 60) as u8;
+            push(at, BackingKind::Bass(note), vel, dur);
+        }
+    }
+
+    // Melodía suave encima, recortada por paso y en ambient a blancas.
+    let melody_vel: i16 = if genre == "ambient" {
+        42
+    } else if pads_mode {
+        62
+    } else {
+        48
+    } + match step {
+        1 => -4,
+        4 => 4,
+        _ => 0,
+    };
+    for (offset, semitone, dur) in lesson_melody(&profile, bar8) {
+        let keep = match step {
+            1 => offset < 2.0,
+            2 => offset.fract() == 0.0,
+            _ => true,
+        };
+        if !keep || (genre == "ambient" && offset != 0.0 && offset != 2.0) {
+            continue;
+        }
+        let mut note = 72 + profile.transpose + semitone;
+        while note > 84 {
+            note -= 12;
+        }
+        while note < 62 {
+            note += 12;
+        }
+        let note = note as u8;
+        let dur = if genre == "ambient" { 1.9 } else { dur * 0.92 };
+        push(offset, BackingKind::Chord([note, note, note]), melody_vel, dur);
+    }
+
+    ev.sort_by(|a, b| {
+        a.offset
+            .partial_cmp(&b.offset)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    ev
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -1472,4 +2075,231 @@ mod tests {
         }
         assert!(v.phases.iter().all(|p| p.is_finite() && *p <= TAU + 12.0), "{:?}", v.phases);
     }
+    // ----- canción propia por lección -----
+
+    fn event_tuple(e: &BackingEvent) -> (u32, String, u8, u32) {
+        (
+            e.offset.to_bits(),
+            format!("{:?}", e.kind),
+            e.velocity,
+            e.dur_beats.to_bits(),
+        )
+    }
+
+    fn pattern_hash(events: &[BackingEvent]) -> u64 {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for e in events {
+            for b in format!("{:?}", event_tuple(e)).bytes() {
+                hash ^= b as u64;
+                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+        hash
+    }
+
+    fn lesson_song(lesson: &crate::lessons::Lesson, step: u8, bars: u32) -> Vec<BackingEvent> {
+        (0..bars)
+            .flat_map(|bar| {
+                backing_pattern_lesson(
+                    lesson.id,
+                    lesson.genre,
+                    lesson.mode == crate::lessons::Mode::Pads,
+                    bar,
+                    step,
+                )
+            })
+            .collect()
+    }
+
+    fn is_melody(e: &BackingEvent) -> bool {
+        matches!(e.kind, BackingKind::Chord([n, m, k]) if n == m && m == k)
+    }
+
+    #[test]
+    fn cada_leccion_tiene_su_cancion_distinta_y_determinista() {
+        let lessons = crate::lessons::all_lessons();
+        assert!(lessons.len() >= 40, "catálogo inesperado: {}", lessons.len());
+        // Hash de 4 compases en el paso completo: único por lección.
+        let mut hashes = std::collections::HashSet::new();
+        for lesson in &lessons {
+            let song = lesson_song(lesson, 4, 4);
+            assert!(!song.is_empty(), "{} sin canción", lesson.id);
+            assert!(
+                hashes.insert(pattern_hash(&song)),
+                "{} comparte canción con otra lección",
+                lesson.id
+            );
+            // Determinista: misma entrada, mismo patrón exacto.
+            let again = lesson_song(lesson, 4, 4);
+            assert_eq!(
+                song.iter().map(event_tuple).collect::<Vec<_>>(),
+                again.iter().map(event_tuple).collect::<Vec<_>>(),
+                "{} no es determinista",
+                lesson.id
+            );
+            // Hay melodía (la capa que hace reconocible la canción).
+            assert!(
+                song.iter().any(is_melody),
+                "{} sin melodía en 4 compases",
+                lesson.id
+            );
+        }
+    }
+
+    #[test]
+    fn cancion_sincronizada_y_crece_con_el_paso() {
+        for lesson in crate::lessons::all_lessons() {
+            for step in 1..=4u8 {
+                for bar in 0..8u32 {
+                    let ev = backing_pattern_lesson(
+                        lesson.id,
+                        lesson.genre,
+                        lesson.mode == crate::lessons::Mode::Pads,
+                        bar,
+                        step,
+                    );
+                    assert!(!ev.is_empty(), "{} paso {step} compás {bar} vacío", lesson.id);
+                    assert!(
+                        ev.iter().all(|e| (0.0..4.0).contains(&e.offset)
+                            && e.dur_beats > 0.0
+                            && e.velocity > 0),
+                        "{} paso {step} compás {bar} fuera de compás",
+                        lesson.id
+                    );
+                    assert!(
+                        ev.windows(2).all(|w| w[0].offset <= w[1].offset),
+                        "{} paso {step} compás {bar} desordenado",
+                        lesson.id
+                    );
+                }
+            }
+            // Paso 1 más simple que el 4, y es la misma canción: la
+            // primera nota de melodía coincide.
+            let simple = lesson_song(&lesson, 1, 4);
+            let completa = lesson_song(&lesson, 4, 4);
+            assert!(
+                simple.len() < completa.len(),
+                "{}: paso 1 ({} eventos) no es más simple que el 4 ({})",
+                lesson.id,
+                simple.len(),
+                completa.len()
+            );
+            let primera = |ev: &[BackingEvent]| {
+                ev.iter().find(|e| is_melody(e)).map(|e| e.kind)
+            };
+            assert_eq!(
+                primera(&simple),
+                primera(&completa),
+                "{}: el paso 1 no suena a la misma canción que el 4",
+                lesson.id
+            );
+        }
+    }
+
+    #[test]
+    fn cancion_pads_deja_hueco_y_keys_no_tapa_el_piano() {
+        for lesson in crate::lessons::all_lessons() {
+            let song = lesson_song(&lesson, 4, 8);
+            if lesson.mode == crate::lessons::Mode::Pads {
+                for e in &song {
+                    if let BackingKind::Drum(kind) = e.kind {
+                        if kind != 2 {
+                            assert!(
+                                e.velocity <= 34,
+                                "{}: drum {kind} demasiado fuerte en Pads ({})",
+                                lesson.id,
+                                e.velocity
+                            );
+                        }
+                    }
+                }
+            } else {
+                // En Keys la melodía va suave (por debajo del piano).
+                for e in song.iter().filter(|e| is_melody(e)) {
+                    assert!(
+                        e.velocity <= 52,
+                        "{}: melodía demasiado fuerte en Keys ({})",
+                        lesson.id,
+                        e.velocity
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn motivos_dominio_publico_y_originales_conviven() {
+        let lessons = crate::lessons::all_lessons();
+        let mut counts = std::collections::HashMap::new();
+        for lesson in &lessons {
+            let motif = song_profile(lesson.id, lesson.genre).motif;
+            *counts.entry(format!("{motif:?}")).or_insert(0usize) += 1;
+            // El motivo encaja con el modo del género.
+            match motif {
+                SongMotif::OdeToJoy | SongMotif::Twinkle | SongMotif::Canon => {
+                    assert!(!genre_is_minor(lesson.genre), "{}: motivo mayor en género menor", lesson.id)
+                }
+                SongMotif::Greensleeves | SongMotif::FuerElise => {
+                    assert!(genre_is_minor(lesson.genre), "{}: motivo menor en género mayor", lesson.id)
+                }
+                SongMotif::Original => {}
+            }
+        }
+        // Cada motivo PD suena en alguna lección y la mayoría es original.
+        for motif in ["OdeToJoy", "Twinkle", "Canon", "Greensleeves", "FuerElise"] {
+            assert!(
+                counts.get(motif).copied().unwrap_or(0) >= 1,
+                "motivo {motif} sin usar: {counts:?}"
+            );
+        }
+        let originales = counts.get("Original").copied().unwrap_or(0);
+        assert!(
+            originales * 2 > lessons.len(),
+            "la mayoría debería ser original: {counts:?}"
+        );
+    }
+
+    #[test]
+    fn mis_canciones_sin_cancion_generada_encima() {
+        for bar in 0..4 {
+            let lesson = backing_pattern_lesson("keys-01", "mis canciones", false, bar, 4);
+            let base = backing_pattern("mis canciones", false, bar);
+            assert_eq!(
+                lesson.iter().map(event_tuple).collect::<Vec<_>>(),
+                base.iter().map(event_tuple).collect::<Vec<_>>(),
+                "«mis canciones» debe quedar como estaba"
+            );
+            assert!(!lesson.iter().any(is_melody));
+        }
+    }
+
+    #[test]
+    fn voz_de_melodia_suena_y_es_capa_musica() {
+        let mut v = Voice::Melody(MelodyVoice {
+            freq: 659.25,
+            t: -0.05,
+            dur: 0.8,
+            vel: 0.5,
+            phase: 0.0,
+        });
+        assert_eq!(v.layer(), 3, "la melodía debe respetar el volumen de música");
+        assert!(v.is_music(), "la melodía debe parar con clear_music");
+        let xs: Vec<f32> = (0..(0.9 * SR) as usize).map(|_| v.next(SR)).collect();
+        assert!(xs[..(0.04 * SR) as usize].iter().all(|x| *x == 0.0), "retardo no respetado");
+        assert_sana(&xs[(0.1 * SR) as usize..], "melodía");
+        // Suave de verdad: pico por debajo de un piano a igual velocidad.
+        let piano = render(Voice::Piano(PianoVoice::new(76, 64)), 0.5);
+        let melodia = render(
+            Voice::Melody(MelodyVoice {
+                freq: AudioEngine::midi_freq(76),
+                t: 0.0,
+                dur: 0.5,
+                vel: 64.0 / 127.0,
+                phase: 0.0,
+            }),
+            0.5,
+        );
+        assert!(peak(&melodia) < peak(&piano), "la melodía tapa al piano");
+    }
+
 }
