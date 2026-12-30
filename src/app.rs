@@ -182,6 +182,10 @@ struct Game {
     start_preview: bool,
     combo_at: Option<Instant>,
     burst_seed: u32,
+    /// Terminó llegando al final (no con «Terminar» a mitad).
+    natural_finish: bool,
+    /// Combo máximo de toda la sesión (los contadores se reinician por vuelta).
+    session_max_combo: u32,
 }
 
 /// Duración de cada evento Keys en pulsos, derivada sin tocar lessons.rs
@@ -200,27 +204,28 @@ fn derive_durations(lesson: &Lesson, step: u8) -> Vec<f32> {
         3 => 1.8,
         _ => 3.6,
     };
-    lesson
-        .events
-        .iter()
-        .map(|e| {
-            let next_any = lesson
-                .events
-                .iter()
-                .map(|o| o.beat)
-                .filter(|b| *b > e.beat + 0.001)
-                .fold(f32::INFINITY, f32::min);
-            let next_same = lesson
-                .events
-                .iter()
-                .filter(|o| o.target == e.target && o.beat > e.beat + 0.001)
-                .map(|o| o.beat)
-                .fold(f32::INFINITY, f32::min);
-            let gap = (next_any - e.beat).min(next_same - e.beat);
-            let gap = if gap.is_finite() { gap } else { 2.0 };
-            (gap * 0.9).clamp(0.35, cap)
-        })
-        .collect()
+    // O(n) con escaneo inverso (antes O(n^2): un chart importado grande
+    // congelaba el arranque en equipos modestos). Eventos ordenados por
+    // pulso (Game::new los ordena); la duración llega hasta la siguiente
+    // nota distinta, sin pasar de la siguiente del mismo objetivo.
+    let n = lesson.events.len();
+    let mut durations = vec![0.35f32; n];
+    let mut next_any = f32::INFINITY;
+    let mut next_same: HashMap<u8, f32> = HashMap::new();
+    for i in (0..n).rev() {
+        let e = &lesson.events[i];
+        let gap = (next_any - e.beat)
+            .min(next_same.get(&e.target).copied().unwrap_or(f32::INFINITY) - e.beat);
+        let gap = if gap.is_finite() && gap > 0.0 { gap } else { 2.0 };
+        durations[i] = (gap * 0.9).clamp(0.35, cap);
+        // El grupo de eventos en este pulso ve como «siguiente» el pulso
+        // posterior, no el suyo: solo se actualiza al bajar de pulso.
+        if i == 0 || lesson.events[i - 1].beat < e.beat - 0.001 {
+            next_any = e.beat;
+        }
+        next_same.insert(e.target, e.beat);
+    }
+    durations
 }
 
 /// Paso que toca en una lección según las estrellas de cada paso:
@@ -244,7 +249,39 @@ fn display_beats_for(beats: f32, start_beat: f32) -> f32 {
 const LONG_NOTE_BEATS: f32 = 0.85;
 
 impl Game {
-    fn new(lesson: Lesson, preview: bool, play_mode: PlayMode, step: u8, loop_range: Option<LoopRange>) -> Self {
+    fn new(mut lesson: Lesson, preview: bool, play_mode: PlayMode, step: u8, loop_range: Option<LoopRange>) -> Self {
+        let step = step.clamp(1, 4);
+        if !lesson.bpm.is_finite() || lesson.bpm <= 0.0 {
+            lesson.bpm = 80.0;
+        }
+        lesson.bpm = lesson.bpm.clamp(30.0, 240.0);
+        // Orden por pulso: Wait Mode, revisión y escucha asumen secuencia.
+        lesson
+            .events
+            .sort_by(|a, b| a.beat.partial_cmp(&b.beat).unwrap_or(std::cmp::Ordering::Equal));
+        // Set Loop dentro de la lección: un rango fuera (p. ej. activar
+        // Set Loop tras el final) dejaba una sección vacía en bucle eterno.
+        let loop_range = loop_range.and_then(|lr| {
+            if lesson.events.is_empty() {
+                return None;
+            }
+            let total_bars = ((lesson.total_beats() / 4.0).ceil() as u32).max(1);
+            let start = lr.start_bar.min(total_bars - 1);
+            let end = lr.end_bar.clamp(start + 1, total_bars);
+            let range = LoopRange::new(start, end);
+            if lesson.events.iter().any(|e| range.contains_beat(e.beat)) {
+                Some(range)
+            } else {
+                // Sección recortada sin notas: la última con notas.
+                let last_bar = lesson
+                    .events
+                    .iter()
+                    .map(|e| logic::bar_of(e.beat))
+                    .max()
+                    .unwrap_or(0);
+                Some(LoopRange::new(last_bar, last_bar + 1))
+            }
+        });
         let n = lesson.events.len();
         let auto_bpm = AutoBpm::new(lesson.bpm);
         let start_beat = loop_range.map(|l| l.start_beat()).unwrap_or(0.0);
@@ -317,6 +354,8 @@ impl Game {
             start_preview: false,
             combo_at: None,
             burst_seed: 0x9e37_79b9,
+            natural_finish: false,
+            session_max_combo: 0,
         }
     }
 
@@ -376,12 +415,22 @@ impl Game {
     }
 
     fn restart(&mut self, preview: bool) {
+        self.restart_mode(preview, self.play_mode);
+    }
+
+    /// Reinicia; si cambia Tocar<->Práctica el tempo vuelve al de ese modo
+    /// (antes Práctica a 70% seguía a 70% al pasar a Tocar, y al revés
+    /// Práctica arrancaba al 100% saltándose el Auto BPM).
+    fn restart_mode(&mut self, preview: bool, play_mode: PlayMode) {
         let tempo = self.tempo_pct;
+        let mode_changed = play_mode != self.play_mode;
         let loop_on = self.loop_on;
         let wait_mode = self.wait_mode;
         let auto = self.auto_bpm;
-        *self = Game::new(self.lesson.clone(), preview, self.play_mode, self.step, self.loop_range);
-        self.tempo_pct = tempo;
+        *self = Game::new(self.lesson.clone(), preview, play_mode, self.step, self.loop_range);
+        if !mode_changed {
+            self.tempo_pct = tempo;
+        }
         self.loop_on = loop_on || self.lesson.drill;
         self.wait_mode = wait_mode;
         self.auto_bpm = auto;
@@ -423,6 +472,12 @@ impl Game {
         self.section_snapshot = (self.perfect, self.early, self.late, self.miss, self.wrong);
     }
 
+    /// En vista previa o en pausa desde la vista previa.
+    fn is_preview_context(&self) -> bool {
+        matches!(self.phase, Phase::Preview | Phase::PreviewDone)
+            || (self.phase == Phase::Paused && self.paused_from == Phase::Preview)
+    }
+
     fn pause(&mut self) {
         if self.phase == Phase::Playing || self.phase == Phase::Preview {
             self.frozen_beats = self.beats_now();
@@ -443,7 +498,7 @@ impl Game {
     fn set_tempo(&mut self, pct: f32) {
         let now_beats = self.beats_now();
         self.tempo_pct = pct.clamp(25.0, 220.0);
-        if self.phase != Phase::Paused {
+        if self.phase != Phase::Paused && !self.waiting {
             self.offset_beats = now_beats;
             self.origin = Instant::now();
         } else {
@@ -477,6 +532,8 @@ pub struct Results {
     play_mode: PlayMode,
     step: u8,
     unlock_msg: Option<String>,
+    /// Llegó al final de la lección entera (cuenta para progreso).
+    completed_run: bool,
 }
 
 enum UpdateState {
@@ -739,6 +796,9 @@ pub struct RitmiaApp {
     results: Option<Results>,
     learn_pad: Option<u8>,
     held_notes: HashSet<u8>,
+    /// Nota que disparó cada tecla del ordenador (para soltar la misma
+    /// aunque cambie la octava o el espejo de pads mientras se mantiene).
+    kb_held: HashMap<Key, u8>,
     /// Tecla del piano mantenida con el ratón (para notas largas).
     mouse_held_note: Option<u8>,
     held_pads: HashSet<u8>,
@@ -784,6 +844,12 @@ pub struct RitmiaApp {
     song_playback: Option<SongPlayback>,
     /// Saltar la pantalla de posición en el próximo arranque (enlaces).
     suppress_position: bool,
+    /// La ventana tuvo foco alguna vez (para autopausar solo al perderlo,
+    /// no en entornos donde el foco nunca llega, p. ej. capturas demo).
+    was_focused: bool,
+    /// Guardado de perfil diferido (sliders no escriben a disco por frame).
+    profile_dirty: bool,
+    last_profile_save: Instant,
 }
 
 fn demo_review() -> Vec<ReviewNote> {
@@ -833,6 +899,7 @@ impl RitmiaApp {
             results: None,
             learn_pad: None,
             held_notes: HashSet::new(),
+            kb_held: HashMap::new(),
             mouse_held_note: None,
             held_pads: HashSet::new(),
             octave_base: 48,
@@ -861,7 +928,31 @@ impl RitmiaApp {
             songs: SongsUi::load(),
             song_playback: None,
             suppress_position: false,
+            was_focused: false,
+            profile_dirty: false,
+            last_profile_save: Instant::now() - Duration::from_secs(10),
         };
+        {
+            let rank = logic::rank_index(logic::consistency_points(
+                app.profile.total_practice_min(),
+                app.profile.lessons_completed,
+                app.profile.active_days(),
+            ));
+            if THEMES
+                .get(app.profile.theme as usize)
+                .map(|t| t.1 > rank)
+                .unwrap_or(true)
+            {
+                app.profile.theme = 0;
+            }
+            let sound_rank = [0usize, 2, 0, 4]
+                .get(app.profile.settings.metronome_sound as usize)
+                .copied()
+                .unwrap_or(0);
+            if sound_rank > rank {
+                app.profile.settings.metronome_sound = 0;
+            }
+        }
         set_theme(app.profile.theme);
         if let Some(name) = app.midi.connected.clone() {
             // Dispositivo nuevo sin confirmar: propone la configuración guiada.
@@ -1056,6 +1147,7 @@ impl RitmiaApp {
                     play_mode: PlayMode::Tocar,
                     step: 4,
                     unlock_msg: None,
+                    completed_run: true,
                 });
                 self.screen = Screen::Results;
             }
@@ -1266,9 +1358,26 @@ impl RitmiaApp {
         }
     }
 
-    fn save_profile(&self) {
-        if !self.demo {
+    fn save_profile(&mut self) {
+        if self.demo {
+            return;
+        }
+        // Máximo una escritura cada 350 ms: arrastrar un slider en
+        // Ajustes escribía el JSON entero en cada frame.
+        if self.last_profile_save.elapsed() >= Duration::from_millis(350) {
             self.profile.save();
+            self.last_profile_save = Instant::now();
+            self.profile_dirty = false;
+        } else {
+            self.profile_dirty = true;
+        }
+    }
+
+    fn flush_profile_save(&mut self) {
+        if self.profile_dirty
+            && self.last_profile_save.elapsed() >= Duration::from_millis(350)
+        {
+            self.save_profile();
         }
     }
 
@@ -1287,8 +1396,11 @@ impl RitmiaApp {
             game.phase = Phase::Position;
             game.frozen_beats = -4.0;
         }
+        self.audio.clear_music();
+        self.audio.stop_sample();
         self.game = Some(game);
         self.listen = None;
+        self.mouse_held_note = None;
         self.screen = Screen::Game;
         self.nav_at = Instant::now();
         self.show_instrument = false;
@@ -1326,7 +1438,13 @@ impl RitmiaApp {
                 return;
             }
             let beats = g.beats_at(at);
-            if beats < 0.0 {
+            // Cuenta atrás (también la de una sección que empieza en el
+            // compás N): tocar ahí no puntúa ni cuenta como fallo.
+            let end_beat = g
+                .loop_range
+                .map(|l| l.end_beat())
+                .unwrap_or_else(|| g.lesson.total_beats());
+            if beats < g.start_beat() || beats > end_beat + 1.0 {
                 g.flash = Some((target, Judgement::Perfect, Instant::now()));
                 return;
             }
@@ -1477,6 +1595,11 @@ impl RitmiaApp {
             }
         }
         if let Some(g) = &mut self.game {
+            if g.phase == Phase::Paused {
+                // Soltar en pausa no regala ni cancela el mantenimiento:
+                // al reanudar, advance_game comprueba si sigue agarrada.
+                return;
+            }
             if g.phase != Phase::Playing {
                 g.active_holds.retain(|(_, t, _, _)| *t != target);
                 return;
@@ -1549,7 +1672,7 @@ impl RitmiaApp {
                 self.octave_base = (base - base.rem_euclid(12)) as u8;
             }
             self.status_msg = Some(format!(
-                "Detectado: {} · {} · {} pads asignados. Offset {:.0} ms.",
+                "Detectado: {} · {} · {} pads asignados. Desfase {:.0} ms.",
                 assignment.model,
                 det.kind.label(),
                 assignment.assigned_pads(),
@@ -1700,6 +1823,7 @@ impl RitmiaApp {
                     .unwrap_or(0);
                 let note = (ev.note as i16 + transpose as i16).clamp(0, 127) as u8;
                 self.held_notes.remove(&ev.note);
+                self.held_notes.remove(&note);
                 self.release_input(Mode::Keys, note, ev.at);
                 if let Some(pad) =
                     self.profile.pad_for_device_note(device_name.as_deref(), ev.note)
@@ -1982,6 +2106,7 @@ impl RitmiaApp {
         // Fondo de «Mis canciones»: archivo sincronizado, enlace (silencio
         // aquí, suena el reproductor oficial) o base generada (MIDI).
         let playback_kind = self.song_playback.as_ref().map(|p| p.kind.clone());
+        let held_notes = self.held_notes.clone();
         let suppress_preview = matches!(
             playback_kind,
             Some(PlaybackKind::Audio { .. }) | Some(PlaybackKind::Link { .. })
@@ -2090,6 +2215,12 @@ impl RitmiaApp {
                         stop_music = true;
                         g.music_cursor = start - 0.001;
                     }
+                    if beats_now - g.music_cursor > 2.0 {
+                        // Lag/suspensión: la base atrasada se salta, no
+                        // suena toda de golpe al volver.
+                        stop_music = true;
+                        g.music_cursor = beats_now - 0.001;
+                    }
                     let bps = g.beats_per_sec().max(0.1);
                     let lookahead = 0.12 * bps; // 120 ms de antelación
                     let horizon = beats_now + lookahead;
@@ -2129,7 +2260,14 @@ impl RitmiaApp {
             if g.last_beat_int == i32::MIN {
                 g.last_beat_int = sub_int;
             } else if sub_int > g.last_beat_int {
-                for b in (g.last_beat_int + 1)..=sub_int {
+                // Tras un lag/suspensión no se disparan decenas de clics
+                // atrasados de golpe: solo el actual.
+                let from = if sub_int - g.last_beat_int > 8 {
+                    sub_int
+                } else {
+                    g.last_beat_int + 1
+                };
+                for b in from..=sub_int {
                     if metronome_on && beats >= -4.0 {
                         let on_beat = (b as f32 / subdiv).fract().abs() < 0.001;
                         let beat_num = (b as f32 / subdiv).round() as i32;
@@ -2189,6 +2327,30 @@ impl RitmiaApp {
                         g.push_popup("Fallo".into(), RED, target, false);
                     }
                 }
+                // Nota larga cuya tecla ya no está agarrada (soltada en
+                // pausa): fallo de mantenimiento al reanudar, no bonus.
+                let tolerance = (120.0 / g.ms_per_beat()).max(0.15);
+                let mut dropped_holds: Vec<(usize, u8, Judgement)> = Vec::new();
+                g.active_holds.retain(|(idx, target, end_beat, j)| {
+                    if beats < *end_beat - tolerance && !held_notes.contains(target) {
+                        dropped_holds.push((*idx, *target, *j));
+                        false
+                    } else {
+                        true
+                    }
+                });
+                for (idx, target, start_judgement) in dropped_holds {
+                    g.hold_failures += 1;
+                    g.hold_failed[idx] = true;
+                    g.score = g.score.saturating_sub(scoring::points(start_judgement) / 2);
+                    g.combo /= 2;
+                    if start_judgement == Judgement::Perfect {
+                        g.perfect = g.perfect.saturating_sub(1);
+                        g.late += 1;
+                    }
+                    g.flash = Some((target, Judgement::Late, Instant::now()));
+                    g.push_popup("Suelta antes de tiempo".into(), ORANGE, target, false);
+                }
                 // Notas largas mantenidas hasta el final: bonus y fuera.
                 let mut completed_holds: Vec<(usize, u8)> = Vec::new();
                 g.active_holds.retain(|(idx, target, end_beat, _)| {
@@ -2206,7 +2368,10 @@ impl RitmiaApp {
                     }
                 }
                 let no_pending = !g.states.iter().any(|st| *st == EventState::Pending);
-                if beats > end_beat || (g.wait_mode && no_pending) {
+                if g.total_expected == 0 && beats >= g.start_beat() {
+                    // Sección sin notas: terminar, no dar vueltas eternas.
+                    finish = true;
+                } else if beats > end_beat || (g.wait_mode && no_pending) {
                     // Fin de sección/vuelta: Auto BPM decide si sube.
                     let section_precision = g.section_precision();
                     let mut auto_msg: Option<String> = None;
@@ -2233,18 +2398,38 @@ impl RitmiaApp {
                         || (g.play_mode == PlayMode::Practica && g.auto_bpm.enabled && !g.auto_bpm.reached_target());
                     if keep_looping {
                         g.loops += 1;
+                        // Contadores por vuelta: resultados y revisión
+                        // hablan de la última vuelta, no de la suma de
+                        // todas (antes precisión acumulada vs revisión
+                        // de la última vuelta no cuadraban).
+                        g.session_max_combo = g.session_max_combo.max(g.max_combo);
+                        g.score = 0;
+                        g.combo = 0;
+                        g.max_combo = 0;
+                        g.perfect = 0;
+                        g.early = 0;
+                        g.late = 0;
+                        g.miss = 0;
+                        g.wrong = 0;
+                        g.hold_failures = 0;
+                        g.hold_failed = vec![false; g.lesson.events.len()];
+                        g.active_holds.clear();
                         g.reset_section();
                         if let Some(lr) = g.loop_range {
+                            let mut expected = 0u32;
                             for (i, e) in g.lesson.events.iter().enumerate() {
                                 if lr.contains_beat(e.beat) {
                                     g.states[i] = EventState::Pending;
                                     g.deltas[i] = None;
+                                    expected += 1;
                                 }
                             }
-                            g.total_expected += g.lesson.events.iter().filter(|e| lr.contains_beat(e.beat)).count() as u32;
-                            g.offset_beats = lr.start_beat();
+                            g.total_expected = expected;
+                            // Cuenta atrás breve también en sección: antes
+                            // saltaba al inicio sin respiro.
+                            g.offset_beats = lr.start_beat() - 2.0;
                         } else {
-                            g.total_expected += g.lesson.events.len() as u32;
+                            g.total_expected = g.lesson.events.len() as u32;
                             g.states = vec![EventState::Pending; g.lesson.events.len()];
                             g.deltas = vec![None; g.lesson.events.len()];
                             g.offset_beats = -2.0;
@@ -2258,6 +2443,7 @@ impl RitmiaApp {
                             Instant::now(),
                         ));
                     } else {
+                        g.natural_finish = true;
                         finish = true;
                     }
                 }
@@ -2282,7 +2468,9 @@ impl RitmiaApp {
         for accent_click in clicks {
             self.audio.click_kind(accent_click, metro_kind);
         }
-        for (mode, target) in preview_sounds {
+        // Tras un lag, solo suenan las últimas notas de la vista previa.
+        let preview_sounds: Vec<_> = preview_sounds.into_iter().rev().take(4).collect();
+        for (mode, target) in preview_sounds.into_iter().rev() {
             match mode {
                 Mode::Keys => self.audio.piano(target, 96),
                 Mode::Pads => self.audio.drum(target, 110),
@@ -2295,19 +2483,38 @@ impl RitmiaApp {
 
     fn finish_game(&mut self) {
         self.audio.clear_music();
+        self.audio.stop_sample();
         self.song_playback = None;
+        self.listen = None;
+        self.mouse_held_note = None;
         let Some(g) = self.game.take() else { return };
         self.flush_practice_time();
         let precision = g.precision();
         let stars = scoring::stars(precision);
-        if stars > 0
+        // Qué cuenta como lección completada: llegar al final de la
+        // lección entera (o dar una vuelta completa de drill) tocando de
+        // verdad. Antes «Terminar» en la cuenta atrás, practicar un solo
+        // compás en Set Loop o el Wait Mode marcaban lección/curso
+        // completados y daban estrellas de paso.
+        let judged = g.perfect + g.early + g.late + g.miss;
+        let all_judged = g.total_expected > 0 && judged >= g.total_expected;
+        let completed_run = g.loop_range.is_none()
+            && judged > 0
+            && !g.used_wait
+            && (g.natural_finish || g.loops > 0 || all_judged);
+        if completed_run
+            && stars > 0
             && self.manual_steps.get(g.lesson.id).copied() == Some(g.step)
         {
             // Paso completado: el siguiente arranque propone el paso
             // siguiente, no repite la elección manual ya cumplida.
             self.manual_steps.remove(g.lesson.id);
         }
-        let xp_gained = (g.score / 20) as u64 + stars as u64 * 25 + 10;
+        let xp_gained = if judged == 0 && g.wrong == 0 {
+            0
+        } else {
+            (g.score / 20) as u64 + if completed_run { stars as u64 * 25 } else { 0 } + 10
+        };
         // Revisión nota a nota de la última vuelta.
         let review: Vec<ReviewNote> = g
             .lesson
@@ -2346,17 +2553,21 @@ impl RitmiaApp {
             ));
             let p = &mut self.profile;
             p.xp += xp_gained;
-            p.lessons_completed += 1;
-            p.touch_day();
-            if !p.completed_lessons.iter().any(|c| c == g.lesson.id) {
-                p.completed_lessons.push(g.lesson.id.to_string());
+            if judged > 0 || g.wrong > 0 {
+                p.touch_day();
             }
-            let entry = p.stars.entry(g.lesson.id.to_string()).or_insert(0);
-            *entry = (*entry).max(stars);
-            let step_entry = p.step_stars.entry(format!("{}#{}", g.lesson.id, g.step)).or_insert(0);
-            *step_entry = (*step_entry).max(stars);
-            let best = p.best_score.entry(g.lesson.id.to_string()).or_insert(0);
-            *best = (*best).max(g.score);
+            if completed_run {
+                p.lessons_completed += 1;
+                if !p.completed_lessons.iter().any(|c| c == g.lesson.id) {
+                    p.completed_lessons.push(g.lesson.id.to_string());
+                }
+                let entry = p.stars.entry(g.lesson.id.to_string()).or_insert(0);
+                *entry = (*entry).max(stars);
+                let step_entry = p.step_stars.entry(format!("{}#{}", g.lesson.id, g.step)).or_insert(0);
+                *step_entry = (*step_entry).max(stars);
+                let best = p.best_score.entry(g.lesson.id.to_string()).or_insert(0);
+                *best = (*best).max(g.score);
+            }
             let today = profile::today();
             let goal = p.settings.daily_goal_min;
             let course_done = logic::COURSES.iter().any(|c| {
@@ -2374,21 +2585,21 @@ impl RitmiaApp {
                 ));
             }
             let checks: Vec<(&str, bool)> = vec![
-                ("primera", p.lessons_completed >= 1),
-                ("keys", g.lesson.mode == Mode::Keys),
-                ("pads", g.lesson.mode == Mode::Pads),
-                ("tres-estrellas", stars >= 3),
-                ("combo-20", g.max_combo >= 20),
-                ("cinco", p.lessons_completed >= 5),
+                ("primera", completed_run && p.lessons_completed >= 1),
+                ("keys", completed_run && g.lesson.mode == Mode::Keys),
+                ("pads", completed_run && g.lesson.mode == Mode::Pads),
+                ("tres-estrellas", completed_run && stars >= 3),
+                ("combo-20", g.max_combo.max(g.session_max_combo) >= 20),
+                ("cinco", completed_run && p.lessons_completed >= 5),
                 ("xp-1000", p.xp >= 1000),
                 ("racha-3", p.streak >= 3),
                 ("objetivo-diario", logic::daily_goal_met(&p.practice_secs, today, goal)),
                 ("objetivo-semanal", logic::weekly_goal_met(&p.practice_secs, today, goal)),
                 ("minutos-30", p.total_practice_min() >= 30.0),
-                ("practica", g.play_mode == PlayMode::Practica),
-                ("wait", g.used_wait),
+                ("practica", judged > 0 && g.play_mode == PlayMode::Practica),
+                ("wait", judged > 0 && g.used_wait),
                 ("auto-bpm", g.auto_reached),
-                ("curso", course_done),
+                ("curso", completed_run && course_done),
                 ("estrella-plata", rank_after >= 3),
             ];
             for (id, ok) in checks {
@@ -2422,6 +2633,7 @@ impl RitmiaApp {
             play_mode: g.play_mode,
             step: g.step,
             unlock_msg,
+            completed_run,
         });
         self.screen = Screen::Results;
         self.nav_at = Instant::now();
@@ -2431,6 +2643,7 @@ impl RitmiaApp {
         let secs = self.practice_accum.floor() as u64;
         if secs > 0 && !self.demo {
             self.profile.add_practice_secs(secs);
+            self.profile.touch_day();
             self.practice_accum -= secs as f32;
             self.save_profile();
         }
@@ -3098,7 +3311,15 @@ impl RitmiaApp {
             if self.screen == Screen::Game {
                 self.game = None;
                 self.song_playback = None;
+                self.listen = None;
+                self.mouse_held_note = None;
+                self.held_notes.clear();
+                self.held_pads.clear();
                 self.audio.clear_music();
+                // El archivo de la canción importada también se para:
+                // antes seguía sonando en los menús.
+                self.audio.stop_sample();
+                self.flush_practice_time();
             }
         }
         self.go(screen);
@@ -3423,7 +3644,12 @@ impl RitmiaApp {
         painter.text(
             Pos2::new(x + 26.0, rect.top() + 17.0),
             Align2::LEFT_CENTER,
-            format!("{}", self.profile.current_streak()),
+            format!(
+                "{}",
+                self.profile
+                    .current_streak()
+                    .max(logic::streak_from(&self.profile.practice_secs, today))
+            ),
             FontId::proportional(18.0),
             TEXT,
         );
@@ -5289,6 +5515,7 @@ impl RitmiaApp {
             let play_mode = r.play_mode;
             let step = r.step;
             let (score, precision, stars, xp) = (r.score, r.precision, r.stars, r.xp_gained);
+            let completed_run = r.completed_run;
             let mut rows = vec![
                 ("Perfectas", r.perfect, GREEN),
                 ("Adelantadas", r.early, ORANGE),
@@ -5466,7 +5693,20 @@ impl RitmiaApp {
                 if ghost_button(ui, &format!("Practicar compás {}", practice_bar + 1), 210.0).clicked() {
                     action = Some("practice-section");
                 }
-                if let Some(next) = &next_lesson {
+                if completed_run && step < 4 && stars > 0 {
+                    // Primero el siguiente paso de esta lección; saltar a
+                    // otra lección se salta el aprendizaje progresivo.
+                    if primary_button(
+                        ui,
+                        &format!("Siguiente: {}", logic::STEP_NAMES[step as usize]),
+                        ORANGE,
+                        250.0,
+                    )
+                    .clicked()
+                    {
+                        action = Some("next-step");
+                    }
+                } else if let Some(next) = &next_lesson {
                     if primary_button(ui, &format!("Siguiente: {}", truncate(&next.title, 22)), ORANGE, 250.0).clicked() {
                         action = Some("next");
                     }
@@ -5498,7 +5738,12 @@ impl RitmiaApp {
                 }
                 Some("practice-section") => {
                     if is_song {
-                        app.start_song(&lesson_id, PlayMode::Practica, false);
+                        app.start_song_loop(
+                            &lesson_id,
+                            PlayMode::Practica,
+                            false,
+                            Some(LoopRange::new(practice_bar, practice_bar + 1)),
+                        );
                     } else if let Some(lesson) =
                         app.lessons.iter().find(|l| l.id == lesson_id).cloned()
                     {
@@ -5509,6 +5754,13 @@ impl RitmiaApp {
                             step,
                             Some(LoopRange::new(practice_bar, practice_bar + 1)),
                         );
+                    }
+                }
+                Some("next-step") => {
+                    if let Some(lesson) =
+                        app.lessons.iter().find(|l| l.id == lesson_id).cloned()
+                    {
+                        app.start_lesson(lesson, false, PlayMode::Tocar, step + 1, None);
                     }
                 }
                 Some("next") => {
@@ -5569,6 +5821,7 @@ impl RitmiaApp {
                 });
             }
             let mut bars: Vec<u32> = review.iter().map(|n| n.bar).collect();
+            bars.sort_unstable();
             bars.dedup();
             for bar in bars {
                 let bad = inconsistent.contains(&bar);
@@ -5688,7 +5941,14 @@ impl RitmiaApp {
                 app.go(Screen::Results);
             }
             if let Some(bar) = practice_bar {
-                if let Some(lesson) = app.lessons.iter().find(|l| l.id == lesson_id).cloned() {
+                if app.songs.library.get(&lesson_id).is_some() {
+                    app.start_song_loop(
+                        &lesson_id,
+                        PlayMode::Practica,
+                        false,
+                        Some(LoopRange::new(bar, bar + 1)),
+                    );
+                } else if let Some(lesson) = app.lessons.iter().find(|l| l.id == lesson_id).cloned() {
                     app.start_lesson(lesson, false, PlayMode::Practica, step, Some(LoopRange::new(bar, bar + 1)));
                 }
             }
@@ -5740,7 +6000,7 @@ impl RitmiaApp {
                     ui.label(
                         egui::RichText::new(
                             "Keys usa la nota MIDI directa. Para Pads, la asignación se detecta sola \
-                             al conectar y se guarda por dispositivo; el learn de abajo es el ajuste fino. \
+                             al conectar y se guarda por dispositivo; la asignación de abajo es el ajuste fino. \
                              Sin instrumento puedes tocar con el teclado del ordenador y el ratón.",
                         )
                         .size(13.0)
@@ -5773,7 +6033,7 @@ impl RitmiaApp {
                                 ui.label(
                                     egui::RichText::new(match &assignment {
                                         Some(a) => format!(
-                                            "{} · {} pads asignados{} · offset {:.0} ms",
+                                            "{} · {} pads asignados{} · desfase {:.0} ms",
                                             a.layout,
                                             a.assigned_pads(),
                                             a.key_count()
@@ -5912,7 +6172,7 @@ impl RitmiaApp {
                         let mut dev_offset = app.profile.settings.offset_for_device(Some(&name));
                         ui.horizontal_wrapped(|ui| {
                             ui.label(
-                                egui::RichText::new(format!("Offset de tu instrumento ({name})"))
+                                egui::RichText::new(format!("Desfase de tu instrumento ({name})"))
                                     .size(14.0)
                                     .color(TEXT),
                             );
@@ -5929,7 +6189,7 @@ impl RitmiaApp {
                         });
                     } else {
                         ui.label(
-                            egui::RichText::new("Conecta un instrumento para calibrar su offset propio.")
+                            egui::RichText::new("Conecta un instrumento para calibrar su desfase propio.")
                                 .size(13.0)
                                 .color(MUTED),
                         );
@@ -5937,7 +6197,7 @@ impl RitmiaApp {
                     let mut kb_offset = app.profile.settings.offset_for_keyboard();
                     ui.horizontal_wrapped(|ui| {
                         ui.label(
-                            egui::RichText::new("Offset de teclado/ratón")
+                            egui::RichText::new("Desfase de teclado/ratón")
                                 .size(14.0)
                                 .color(TEXT),
                         );
@@ -5954,7 +6214,7 @@ impl RitmiaApp {
                     });
                     ui.label(
                         egui::RichText::new(
-                            "Si todo te sale «tarde» por latencia, sube el offset; si sale «adelantado», bájalo. \
+                            "Si todo te sale «tarde» por latencia, sube el desfase; si sale «adelantado», bájalo. \
                              El asistente lo mide tocando al clic y lo guarda por dispositivo.",
                         )
                         .size(13.0)
@@ -5971,7 +6231,7 @@ impl RitmiaApp {
             card_frame().show(ui, |ui| {
                 ui.vertical(|ui| {
                     ui.set_width(w - 36.0);
-                    ui.label(egui::RichText::new("Asignar pads MIDI (learn)").size(19.0).strong().color(TEXT));
+                    ui.label(egui::RichText::new("Asignar pads MIDI").size(19.0).strong().color(TEXT));
                     ui.label(
                         egui::RichText::new("Pulsa «Asignar» en un pad y luego golpea el pad físico de tu controlador. Se guarda en tu perfil.")
                             .size(13.5)
@@ -6539,7 +6799,7 @@ impl RitmiaApp {
                                     ui.label(
                                         egui::RichText::new(match &assignment {
                                             Some(a) => format!(
-                                                "{} · {} pads{} · offset {:.0} ms{}",
+                                                "{} · {} pads{} · desfase {:.0} ms{}",
                                                 a.layout,
                                                 a.assigned_pads(),
                                                 a.key_count()
@@ -6752,7 +7012,7 @@ impl RitmiaApp {
                         );
                         ui.add_space(18.0);
                         ui.horizontal(|ui| {
-                            if ghost_button(ui, "Asignar pads (learn)", 220.0).clicked() {
+                            if ghost_button(ui, "Asignar pads", 220.0).clicked() {
                                 self.show_instrument = false;
                                 self.nav_to(Screen::Settings);
                             }
@@ -7014,7 +7274,7 @@ impl RitmiaApp {
                                         );
                                         ui.label(
                                             egui::RichText::new(format!(
-                                                "Latencia: offset guardado {offset_ms:.0} ms para este dispositivo"
+                                                "Latencia: desfase guardado {offset_ms:.0} ms para este dispositivo"
                                             ))
                                             .size(14.5)
                                             .color(TEXT),
@@ -7340,12 +7600,12 @@ impl RitmiaApp {
                                                 assignment.key_high,
                                             ) {
                                                 (Some(lo), Some(hi)) => format!(
-                                                    "Teclas {} a {} · transposición {:+} semitonos · offset {offset_ms:.0} ms",
+                                                    "Teclas {} a {} · transposición {:+} semitonos · desfase {offset_ms:.0} ms",
                                                     lessons::note_name(lo),
                                                     lessons::note_name(hi),
                                                     assignment.transpose
                                                 ),
-                                                _ => format!("Offset {offset_ms:.0} ms"),
+                                                _ => format!("Desfase {offset_ms:.0} ms"),
                                             })
                                             .size(14.5)
                                             .color(TEXT),
@@ -7624,7 +7884,7 @@ impl RitmiaApp {
                         ui.add_space(12.0);
                         ui.label(
                             egui::RichText::new(format!(
-                                "Offset actual: {current_offset:.0} ms{}",
+                                "Desfase actual: {current_offset:.0} ms{}",
                                 match self.audio.buffer_ms() {
                                     Some(ms) => format!(" · buffer de audio {ms:.1} ms"),
                                     None => String::new(),
@@ -7701,7 +7961,7 @@ impl RitmiaApp {
                         ui.add_space(16.0);
                         ui.horizontal_wrapped(|ui| {
                             ui.label(
-                                egui::RichText::new("Offset propuesto (ajuste fino)")
+                                egui::RichText::new("Desfase propuesto (ajuste fino)")
                                     .size(14.0)
                                     .color(TEXT),
                             );
@@ -7770,7 +8030,7 @@ impl RitmiaApp {
                         ui.add_space(14.0);
                         ui.horizontal_wrapped(|ui| {
                             ui.label(
-                                egui::RichText::new("Offset")
+                                egui::RichText::new("Desfase")
                                     .size(14.0)
                                     .color(TEXT),
                             );
@@ -7786,7 +8046,7 @@ impl RitmiaApp {
                             if primary_button(
                                 ui,
                                 if verify_results.len() >= 4 {
-                                    "Guardar offset"
+                                    "Guardar desfase"
                                 } else {
                                     "Toca al menos 4 veces para guardar"
                                 },
@@ -7828,7 +8088,7 @@ impl RitmiaApp {
                             ui.add_space(10.0);
                             ui.label(
                                 egui::RichText::new(format!(
-                                    "Offset guardado: {:.0} ms",
+                                    "Desfase guardado: {:.0} ms",
                                     saved_ms.unwrap_or(proposed)
                                 ))
                                 .size(22.0)
@@ -7912,7 +8172,7 @@ impl RitmiaApp {
                     cal.phase = CalibPhase::Done;
                 }
                 self.status_msg = Some(format!(
-                    "Calibración guardada: offset {proposed:.0} ms para {source_label}."
+                    "Calibración guardada: desfase {proposed:.0} ms para {source_label}."
                 ));
             }
             _ => {}
@@ -7929,7 +8189,10 @@ impl RitmiaApp {
 fn used_targets(g: &Game) -> Vec<u8> {
     let mut used: Vec<u8> = Vec::new();
     for e in &g.lesson.events {
-        if !used.contains(&e.target) {
+        // En Set Loop solo los objetivos de la sección.
+        if g.loop_range.map(|lr| lr.contains_beat(e.beat)).unwrap_or(true)
+            && !used.contains(&e.target)
+        {
             used.push(e.target);
         }
     }
@@ -8069,7 +8332,7 @@ impl RitmiaApp {
             }
             return;
         }
-        let mut inputs: Vec<(u8, bool)> = Vec::new();
+        let mut inputs: Vec<(Key, u8, bool)> = Vec::new();
         let mut octave_delta = 0i32;
         // Instante del evento de teclado (egui no da timestamp por tecla:
         // se fecha al procesar el evento, antes de cualquier dibujo).
@@ -8079,10 +8342,17 @@ impl RitmiaApp {
                 Mode::Keys => {
                     for (key, semis, _) in KEY_ROW {
                         if i.key_pressed(key) {
-                            inputs.push(((self.octave_base as i32 + semis) as u8, true));
+                            inputs.push((key, (self.octave_base as i32 + semis) as u8, true));
                         }
                         if i.key_released(key) {
-                            inputs.push(((self.octave_base as i32 + semis) as u8, false));
+                            // La nota que se disparó, no la de la octava
+                            // actual si cambió con Z/X manteniendo.
+                            let note = self
+                                .kb_held
+                                .get(&key)
+                                .copied()
+                                .unwrap_or((self.octave_base as i32 + semis) as u8);
+                            inputs.push((key, note, false));
                         }
                     }
                     if i.key_pressed(Key::Z) {
@@ -8102,10 +8372,11 @@ impl RitmiaApp {
                             pad as u8
                         };
                         if i.key_pressed(*key) {
-                            inputs.push((logical, true));
+                            inputs.push((*key, logical, true));
                         }
                         if i.key_released(*key) {
-                            inputs.push((logical, false));
+                            let pad = self.kb_held.get(key).copied().unwrap_or(logical);
+                            inputs.push((*key, pad, false));
                         }
                     }
                 }
@@ -8115,10 +8386,12 @@ impl RitmiaApp {
             self.octave_base = (self.octave_base as i32 + octave_delta).clamp(36, 60) as u8;
             self.status_msg = Some(format!("Fila A–K ahora desde {}", lessons::note_name(self.octave_base)));
         }
-        for (target, pressed) in inputs {
+        for (key, target, pressed) in inputs {
             if pressed {
+                self.kb_held.insert(key, target);
                 self.handle_input(mode, target, 105, event_at, InputSource::KeyboardMouse);
             } else {
+                self.kb_held.remove(&key);
                 self.release_input(mode, target, event_at);
             }
         }
@@ -8145,7 +8418,7 @@ impl RitmiaApp {
             }
         } else if restart_key {
             if let Some(g) = &mut self.game {
-                let preview = g.phase == Phase::Preview || g.phase == Phase::PreviewDone;
+                let preview = g.is_preview_context();
                 g.restart(preview);
             }
         }
@@ -8164,8 +8437,16 @@ impl RitmiaApp {
     /// Reproduce el patrón del paso iluminando cada pad/tecla al sonar.
     fn start_listen(&mut self) {
         if let Some(g) = &self.game {
-            let mut events: Vec<(f32, u8)> =
-                g.lesson.events.iter().map(|e| (e.beat, e.target)).collect();
+            // Solo la sección en Set Loop, y desde su inicio (antes una
+            // sección del compás 5 tardaba 16 pulsos de silencio en sonar).
+            let start = g.start_beat();
+            let mut events: Vec<(f32, u8)> = g
+                .lesson
+                .events
+                .iter()
+                .filter(|e| g.loop_range.map(|lr| lr.contains_beat(e.beat)).unwrap_or(true))
+                .map(|e| (e.beat - start, e.target))
+                .collect();
             events.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
             self.listen = Some(ListenState {
                 started: Instant::now(),
@@ -8900,7 +9181,11 @@ impl RitmiaApp {
                         action = Some("link-offset-plus");
                     }
                 }
-                if g.phase == Phase::Playing || g.phase == Phase::Paused {
+                if (g.phase == Phase::Playing && g.beats_now() >= g.start_beat())
+                    || (g.phase == Phase::Paused
+                        && g.paused_from == Phase::Playing
+                        && g.frozen_beats >= g.start_beat())
+                {
                     if small_button(ui, "Terminar", false).on_hover_text("Terminar y ver resultados").clicked() {
                         action = Some("finish");
                     }
@@ -9013,7 +9298,7 @@ impl RitmiaApp {
             }
             Some("restart") => {
                 if let Some(g) = &mut self.game {
-                    let preview = g.phase == Phase::Preview || g.phase == Phase::PreviewDone;
+                    let preview = g.is_preview_context();
                     g.restart(preview);
                 }
             }
@@ -9066,7 +9351,8 @@ impl RitmiaApp {
             }
             Some("setloop-on") => {
                 if let Some(g) = &mut self.game {
-                    let bar = logic::bar_of(g.beats_now().max(0.0));
+                    let bar = logic::bar_of(g.beats_now().max(0.0))
+                        .min(g.total_bars().saturating_sub(1));
                     g.loop_range = Some(LoopRange::new(bar, (bar + 2).min(g.total_bars())));
                     g.restart(false);
                     g.feedback = Some(("Set Loop activado".into(), accent(), Instant::now()));
@@ -9170,7 +9456,8 @@ impl RitmiaApp {
             }
             Some("restart") => {
                 if let Some(g) = &mut self.game {
-                    g.restart(false);
+                    let preview = g.is_preview_context();
+                    g.restart(preview);
                 }
             }
             Some("play") => {
@@ -9218,10 +9505,11 @@ impl RitmiaApp {
         let g = self.game.as_ref()?;
         let beats = g.beats_now();
         let painter = ui.painter_at(canvas);
-        if g.phase == Phase::Playing && beats < 0.0 {
-            // Cuenta atrás con anillo de pulso.
+        if matches!(g.phase, Phase::Playing | Phase::Preview) && beats < g.start_beat() {
+            // Cuenta atrás con anillo de pulso (también en secciones que
+            // empiezan en un compás posterior y en vista previa).
             painter.rect_filled(canvas, 16.0, alpha(BG, 120));
-            let n = (-beats).ceil() as i32;
+            let n = (g.start_beat() - beats).ceil() as i32;
             let frac = 1.0 - beats.fract().abs();
             let c = Pos2::new(canvas.center().x, canvas.center().y - 26.0);
             painter.circle_filled(c, 92.0, alpha(BG, 190));
@@ -9339,13 +9627,17 @@ impl RitmiaApp {
                                 }
                                 ui.add_space(10.0);
                                 ui.horizontal(|ui| {
-                                    if ghost_button(ui, if paused { "Reiniciar" } else { "Repetir vista previa" }, 160.0).clicked() {
+                                    if ghost_button(ui, if paused { "Reiniciar" } else { "Repetir vista previa" }, 150.0).clicked() {
                                         clicked = Some(if paused { "restart".into() } else { "preview".into() });
                                     }
-                                    if paused && ghost_button(ui, "Terminar", 130.0).clicked() {
+                                    if paused
+                                        && g.paused_from == Phase::Playing
+                                        && g.frozen_beats >= g.start_beat()
+                                        && ghost_button(ui, "Terminar", 130.0).clicked()
+                                    {
                                         clicked = Some("finish".into());
                                     }
-                                    if ghost_button(ui, "Salir", 110.0).clicked() {
+                                    if ghost_button(ui, "Salir", 86.0).clicked() {
                                         clicked = Some("exit".into());
                                     }
                                 });
@@ -9528,6 +9820,27 @@ fn draw_bursts(painter: &egui::Painter, g: &Game, pos_for: impl Fn(u8) -> Pos2) 
             painter.circle_filled(p, 3.2 * (1.0 - t) + 0.8, alpha(burst.color, (235.0 * (1.0 - t)) as u8));
         }
     }
+}
+
+/// Reparto del reproductor Pads: timeline a la izquierda y rejilla 4×4
+/// GRANDE a la derecha (protagonista, como en v2/posición; en v3.0.0
+/// solo quedaban mini-rejillas de ~20 px junto a los carriles).
+/// Devuelve (timeline, rejilla, lado de celda).
+fn pads_layout(rect: Rect) -> (Rect, Rect, f32) {
+    let top_h = 36.0;
+    let rail_w = 56.0;
+    let label_w = 96.0;
+    let grid_w = (rect.width() * 0.37).clamp(248.0, 430.0);
+    let grid = Rect::from_min_max(
+        Pos2::new(rect.right() - grid_w - 8.0, rect.top() + top_h),
+        Pos2::new(rect.right() - 8.0, rect.bottom() - 8.0),
+    );
+    let timeline = Rect::from_min_max(
+        Pos2::new(rect.left() + rail_w + label_w, rect.top() + top_h),
+        Pos2::new(grid.left() - 14.0, rect.bottom() - 8.0),
+    );
+    let cell = ((grid.width() - 18.0) / 4.0).min((grid.height() - 12.0) / 4.0);
+    (timeline, grid, cell.max(40.0))
 }
 
 impl RitmiaApp {
@@ -9956,14 +10269,9 @@ impl RitmiaApp {
         }
 
         // Zonas: pestañas+progreso arriba, rail de botones a la izquierda,
-        // etiquetas/mini-rejillas y la timeline.
-        let top_h = 40.0;
-        let rail_w = 64.0;
-        let label_w = 118.0;
-        let timeline = Rect::from_min_max(
-            Pos2::new(rect.left() + rail_w + label_w, rect.top() + top_h),
-            Pos2::new(rect.right() - 12.0, rect.bottom() - 12.0),
-        );
+        // etiquetas + timeline, y rejilla 4×4 grande a la derecha.
+        let rail_w = 56.0;
+        let (timeline, grid_rect, grid_cell) = pads_layout(rect);
         let playhead_x = timeline.left() + timeline.width() * 0.34;
         // Se ven ~6 pulsos por delante y ~3 por detrás del playhead.
         let px_per_beat = (timeline.width() * 0.66 / 6.0).max(36.0);
@@ -10016,7 +10324,14 @@ impl RitmiaApp {
         // Barra de progreso de la lección.
         let prog = Rect::from_min_max(
             Pos2::new(rect.left() + 262.0, tab_y + 9.0),
-            Pos2::new(rect.right() - 16.0, tab_y + 15.0),
+            Pos2::new((grid_rect.left() - 14.0).max(rect.left() + 280.0), tab_y + 15.0),
+        );
+        painter.text(
+            Pos2::new(grid_rect.center().x, tab_y + 13.0),
+            Align2::CENTER_CENTER,
+            "Rejilla 4×4",
+            FontId::proportional(13.5),
+            MUTED,
         );
         painter.rect_filled(prog, 3.0, Color32::from_rgb(52, 60, 72));
         let total = g.lesson.total_beats().max(1.0);
@@ -10161,46 +10476,13 @@ impl RitmiaApp {
             Stroke::NONE,
         ));
 
-        // --- Etiquetas + mini-rejilla 4×4 por carril ---
+        // --- Etiquetas de carril (la rejilla grande va a la derecha) ---
         let mut clicked_pad: Option<u8> = None;
         for (idx, pad) in lanes.iter().enumerate() {
             let y = lanes_top + (idx as f32 + 0.5) * lane_h;
             let color = pad_color(*pad);
-            // Mini-rejilla marcando qué pad es (con espejo si está activo).
-            let mini = (lane_h * 0.72).clamp(22.0, 52.0);
-            let mini_rect = Rect::from_center_size(
-                Pos2::new(rect.left() + rail_w + 34.0, y),
-                Vec2::splat(mini),
-            );
-            let cell = mini / 4.0;
-            for p in 0..16u8 {
-                let (col, row) = pad_display_pos(p, flip);
-                let cr = Rect::from_min_size(
-                    Pos2::new(
-                        mini_rect.left() + col as f32 * cell + 0.7,
-                        mini_rect.top() + row as f32 * cell + 0.7,
-                    ),
-                    Vec2::splat(cell - 1.4),
-                );
-                let lit = p == *pad;
-                let held = self.held_pads.contains(&p);
-                painter.rect_filled(
-                    cr,
-                    1.5,
-                    if held {
-                        Color32::WHITE
-                    } else if lit {
-                        color
-                    } else {
-                        Color32::from_rgb(66, 73, 84)
-                    },
-                );
-            }
-            // Etiqueta principal = el sonido (KICK/CLAP/HAT/SNARE, como
-            // en la referencia); el nº de pad va pequeño y secundario,
-            // solo para distinguir filas del mismo sonido.
             let sound = lessons::pad_sound_name(*pad).to_uppercase();
-            let label_x = rect.left() + rail_w + 64.0;
+            let label_x = rect.left() + rail_w + 8.0;
             if lane_h >= 40.0 {
                 painter.text(
                     Pos2::new(label_x, y - 9.0),
@@ -10212,13 +10494,11 @@ impl RitmiaApp {
                 painter.text(
                     Pos2::new(label_x, y + 10.0),
                     Align2::LEFT_CENTER,
-                    format!("pad {} · tecla {}", pad + 1, PAD_KEYS[*pad as usize].1),
+                    format!("pad {} · {}", pad + 1, PAD_KEYS[*pad as usize].1),
                     FontId::proportional(10.5),
                     alpha(MUTED, 190),
                 );
             } else {
-                // Muchos carriles: sonido legible + nº de pad en pequeño
-                // a su derecha, en tono secundario.
                 let sound_w = painter
                     .layout_no_wrap(sound.clone(), FontId::proportional(11.5), TEXT)
                     .size()
@@ -10238,13 +10518,132 @@ impl RitmiaApp {
                     alpha(MUTED, 170),
                 );
             }
-            // Ratón: clic en el carril o su mini-rejilla golpea ese pad.
+            // Ratón: clic en el carril golpea ese pad.
             let lane_click = Rect::from_min_max(
                 Pos2::new(rect.left() + rail_w, y - lane_h / 2.0),
                 Pos2::new(timeline.right(), y + lane_h / 2.0),
             );
             if pointer_just_pressed_in(ui, lane_click).is_some() {
                 clicked_pad = Some(*pad);
+            }
+        }
+
+        // --- Rejilla 4×4 GRANDE: protagonista junto al timeline ---
+        // Pad con su color y nombre; el que toca lleva marco blanco
+        // pulsante, el tocado se ilumina y todos son clicables.
+        {
+            let used = used_targets(g);
+            let earliest = g
+                .lesson
+                .events
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| g.states[*i] == EventState::Pending)
+                .map(|(_, e)| e.beat)
+                .fold(f32::INFINITY, f32::min);
+            let gap = 6.0;
+            let grid_side = grid_cell * 4.0 + gap * 3.0;
+            let origin = Pos2::new(
+                grid_rect.center().x - grid_side / 2.0,
+                grid_rect.center().y - grid_side / 2.0,
+            );
+            let pulse = 0.5 + 0.5 * (beats * std::f32::consts::TAU).sin();
+            for pad in 0..16u8 {
+                let (col, row) = pad_display_pos(pad, flip);
+                let pr = Rect::from_min_size(
+                    Pos2::new(
+                        origin.x + col as f32 * (grid_cell + gap),
+                        origin.y + row as f32 * (grid_cell + gap),
+                    ),
+                    Vec2::splat(grid_cell),
+                );
+                let color = pad_color(pad);
+                let is_used = used.contains(&pad);
+                let is_next = next_targets.contains(&pad)
+                    || g.lesson.events.iter().enumerate().any(|(i, e)| {
+                        g.states[i] == EventState::Pending
+                            && e.target == pad
+                            && (e.beat - earliest).abs() < 0.001
+                    });
+                let held = self.held_pads.contains(&pad);
+                let flash = g
+                    .flash
+                    .filter(|(t, _, at)| *t == pad && at.elapsed() < Duration::from_millis(380));
+                // En vista previa, el pad que suena ahora se ilumina.
+                let sounding = g.phase == Phase::Preview
+                    && g.lesson.events.iter().enumerate().any(|(i, e)| {
+                        g.states[i] == EventState::Previewed
+                            && e.target == pad
+                            && (beats - e.beat).abs() < 0.18
+                    });
+                if is_next && !held {
+                    painter.rect_filled(
+                        pr.expand(4.0 + 2.0 * pulse),
+                        12.0,
+                        alpha(color, (70.0 + 60.0 * pulse) as u8),
+                    );
+                }
+                let fill = if held || sounding {
+                    Color32::WHITE
+                } else if let Some((_, j, _)) = flash {
+                    judgement_color(j)
+                } else if is_used {
+                    color
+                } else {
+                    alpha(color, 64)
+                };
+                painter.rect_filled(pr, 10.0, fill);
+                painter.rect_filled(
+                    Rect::from_min_size(pr.min, Vec2::new(pr.width(), pr.height() * 0.36)),
+                    10.0,
+                    alpha(Color32::WHITE, if is_used { 42 } else { 16 }),
+                );
+                if is_next || held {
+                    painter.rect_stroke(
+                        pr.expand(1.5),
+                        11.0,
+                        Stroke::new(3.0_f32, Color32::WHITE),
+                    );
+                } else {
+                    painter.rect_stroke(
+                        pr,
+                        10.0,
+                        Stroke::new(1.2_f32, alpha(color, if is_used { 200 } else { 110 })),
+                    );
+                }
+                let ink = if is_used || held || sounding {
+                    Color32::from_rgb(9, 13, 15)
+                } else {
+                    alpha(TEXT, 170)
+                };
+                painter.text(
+                    Pos2::new(pr.left() + 9.0, pr.top() + 15.0),
+                    Align2::LEFT_CENTER,
+                    lessons::pad_sound_name(pad).to_uppercase(),
+                    FontId::proportional((grid_cell * 0.19).clamp(11.0, 16.0)),
+                    ink,
+                );
+                painter.text(
+                    Pos2::new(pr.left() + 9.0, pr.bottom() - 14.0),
+                    Align2::LEFT_CENTER,
+                    if grid_cell >= 68.0 {
+                        format!("Pad {}", pad + 1)
+                    } else {
+                        format!("{}", pad + 1)
+                    },
+                    FontId::proportional(11.5),
+                    alpha(ink, 210),
+                );
+                painter.text(
+                    Pos2::new(pr.right() - 9.0, pr.bottom() - 14.0),
+                    Align2::RIGHT_CENTER,
+                    PAD_KEYS[pad as usize].1,
+                    FontId::proportional(11.5),
+                    alpha(ink, 210),
+                );
+                if pointer_just_pressed_in(ui, pr).is_some() {
+                    clicked_pad = Some(pad);
+                }
             }
         }
 
@@ -10283,10 +10682,8 @@ impl RitmiaApp {
 
         if let Some(mode) = tab_action {
             if let Some(g) = &mut self.game {
-                g.play_mode = mode;
-                let preview = g.phase == Phase::Preview || g.phase == Phase::PreviewDone;
-                g.restart(preview);
-                g.play_mode = mode;
+                let preview = g.is_preview_context();
+                g.restart_mode(preview, mode);
             }
         }
         match rail_action {
@@ -10304,15 +10701,18 @@ impl RitmiaApp {
             }
             Some("restart") => {
                 if let Some(g) = &mut self.game {
-                    let preview = g.phase == Phase::Preview || g.phase == Phase::PreviewDone;
+                    let preview = g.is_preview_context();
                     g.restart(preview);
                 }
             }
             _ => {}
         }
         if let Some(pad) = clicked_pad {
-            self.handle_input(Mode::Pads, pad, 112, Instant::now(), InputSource::KeyboardMouse);
-            self.release_input(Mode::Pads, pad, Instant::now());
+            let phase = self.game.as_ref().map(|g| g.phase);
+            if matches!(phase, Some(Phase::Playing) | Some(Phase::Preview)) {
+                self.handle_input(Mode::Pads, pad, 112, Instant::now(), InputSource::KeyboardMouse);
+                self.release_input(Mode::Pads, pad, Instant::now());
+            }
         }
         rect
     }
@@ -10370,7 +10770,12 @@ impl RitmiaApp {
     fn exit_game(&mut self, mode: Mode) {
         self.listen = None;
         self.game = None;
+        self.mouse_held_note = None;
+        self.held_notes.clear();
+        self.held_pads.clear();
         self.audio.clear_music();
+        self.audio.stop_sample();
+        self.flush_practice_time();
         if self.song_playback.take().is_some() {
             self.nav_to(Screen::Songs);
         } else {
@@ -10697,6 +11102,16 @@ impl RitmiaApp {
     // ----- jugar una canción -----
 
     fn start_song(&mut self, entry_id: &str, play_mode: PlayMode, preview: bool) {
+        self.start_song_loop(entry_id, play_mode, preview, None);
+    }
+
+    fn start_song_loop(
+        &mut self,
+        entry_id: &str,
+        play_mode: PlayMode,
+        preview: bool,
+        loop_range: Option<LoopRange>,
+    ) {
         let Some(entry) = self.songs.library.get(entry_id).cloned() else { return };
         let Some(chart) = entry.chart.clone().filter(|c| !c.events.is_empty()) else {
             self.songs.error = Some(
@@ -10777,7 +11192,7 @@ impl RitmiaApp {
         } else {
             0.0
         };
-        self.start_lesson(lesson, preview, play_mode, 4, None);
+        self.start_lesson(lesson, preview, play_mode, 4, loop_range);
         if link_offset_ms != 0.0 {
             if let Some(g) = &mut self.game {
                 g.offset_beats -= link_offset_ms / 1000.0 * g.beats_per_sec();
@@ -11979,7 +12394,16 @@ impl RitmiaApp {
                         .and_then(|e| e.path.clone())
                     {
                         let p = std::path::Path::new(&path);
-                        if p.starts_with(songs::songs_files_dir()) {
+                        // Canonicaliza: una ruta con «..» en un songs.json
+                        // tocado no debe borrar fuera de la biblioteca.
+                        let dentro = match (
+                            p.canonicalize(),
+                            songs::songs_files_dir().canonicalize(),
+                        ) {
+                            (Ok(real), Ok(base)) => real.starts_with(&base),
+                            _ => false,
+                        };
+                        if dentro {
                             let _ = std::fs::remove_file(p);
                         }
                     }
@@ -12003,7 +12427,16 @@ impl RitmiaApp {
 // ---------- bucle principal ----------
 
 impl eframe::App for RitmiaApp {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.flush_practice_time();
+        if self.profile_dirty && !self.demo {
+            self.profile.save();
+            self.profile_dirty = false;
+        }
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.flush_profile_save();
         self.poll_midi();
         self.poll_update(ctx);
         self.poll_song_jobs(ctx);
@@ -12075,10 +12508,30 @@ impl eframe::App for RitmiaApp {
             eprintln!("RITMIA_DEMO fps={:.1}", self.fps_ema);
         }
         if self.screen == Screen::Game {
+            // Cambiar de app / abrir un modal no debe comerse la lección:
+            // pausa automática (en Mac es fácil perder el foco).
+            let modal_open =
+                self.show_instrument || self.calibration.is_some() || self.device_setup.is_some();
+            let focused = ctx.input(|i| i.focused);
+            if focused {
+                self.was_focused = true;
+            }
+            if modal_open || (self.was_focused && !focused && !self.demo) {
+                if let Some(g) = &mut self.game {
+                    g.pause();
+                }
+                if !focused {
+                    self.was_focused = false;
+                }
+            }
             let playing = self
                 .game
                 .as_ref()
-                .map(|g| g.phase == Phase::Playing && g.beats_now() >= 0.0)
+                .map(|g| {
+                    g.phase == Phase::Playing
+                        && !g.waiting
+                        && g.beats_now() >= g.start_beat()
+                })
                 .unwrap_or(false);
             if playing {
                 self.practice_accum += dt;
@@ -12268,6 +12721,42 @@ mod tests {
         assert_eq!(next_step_for_stars([1, 1, 1, 0]), 4);
         assert_eq!(next_step_for_stars([3, 3, 3, 3]), 4); // todo hecho: el 4
         assert_eq!(next_step_for_stars([0, 3, 3, 3]), 1); // hueco al principio
+    }
+
+    #[test]
+    fn rejilla_pads_grande_y_sin_tapar_timeline() {
+        // Ventana típica y ventana mínima: celda protagonista, no adorno.
+        for (w, h, min_cell) in [(1000.0, 340.0, 68.0), (742.0, 300.0, 56.0), (1100.0, 560.0, 90.0)] {
+            let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
+            let (timeline, grid, cell) = pads_layout(rect);
+            assert!(cell >= min_cell, "{w}x{h}: celda {cell} < {min_cell}");
+            assert!(timeline.right() < grid.left(), "la rejilla tapa el timeline");
+            assert!(timeline.width() > 200.0, "timeline demasiado estrecho");
+            assert!(grid.width() > w * 0.3, "rejilla no protagonista");
+        }
+    }
+
+    #[test]
+    fn partida_sanea_paso_bpm_y_loop_fuera() {
+        let mut l = lesson(Mode::Pads, vec![(0.0, 12), (1.0, 13), (2.0, 12), (3.0, 13)]);
+        l.bpm = 0.0;
+        let g = Game::new(l, false, PlayMode::Tocar, 0, Some(LoopRange::new(99, 120)));
+        assert_eq!(g.step, 1);
+        assert!(g.lesson.bpm >= 30.0);
+        let lr = g.loop_range.expect("loop recortado");
+        assert!(lr.end_bar <= g.total_bars());
+        assert!(g.total_expected > 0);
+    }
+
+    #[test]
+    fn cambio_de_modo_resetea_tempo() {
+        let l = lesson(Mode::Pads, vec![(0.0, 12), (1.0, 13)]);
+        let mut g = Game::new(l, false, PlayMode::Practica, 4, None);
+        assert!(g.tempo_pct < 100.0, "práctica arranca bajo: {}", g.tempo_pct);
+        g.restart_mode(false, PlayMode::Tocar);
+        assert_eq!(g.tempo_pct, 100.0, "tocar a tempo objetivo");
+        g.restart_mode(false, PlayMode::Practica);
+        assert!(g.tempo_pct < 100.0, "práctica vuelve a arrancar bajo");
     }
 
     #[test]

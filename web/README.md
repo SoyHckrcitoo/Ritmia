@@ -1,6 +1,6 @@
-# Ritmia — web jugable (v3.0.0)
+# Ritmia — web jugable (v3.0.1)
 
-Web estática de Ritmia 3.0.0, todo gratis, sin suscripción y sin cuentas, pensada
+Web estática de Ritmia 3.0.1, todo gratis, sin suscripción y sin cuentas, pensada
 para GitHub Pages desde el repo `SoyHckrcitoo/Ritmia`. Sin CDN ni fuentes externas
 (salvo los reproductores oficiales incrustados de YouTube/Spotify cuando el usuario
 pega un link): el audio se sintetiza con WebAudio, el arte es SVG original y el
@@ -16,9 +16,9 @@ Mis canciones (archivos y charts) se guardan en IndexedDB, solo en el navegador.
   dispositivos MIDI y asistente de 4 toques, parseo de links Spotify/YouTube,
   parser MIDI (.mid) propio, análisis local de audio (onsets/tempo/croma),
   chart desde análisis o tap recording y duraciones de notas largas Keys.
-- `tests.mjs` — tests con Node: `node tests.mjs` (22 tests).
+- `tests.mjs` — tests con Node: `node tests.mjs` (27 tests).
 
-## Qué incluye la v3.0.0
+## Qué incluye la v3.0.1
 
 - Pantalla previa «Escucha y posición» antes de cada paso: rejilla 4×4 gris con
   solo los pads del paso encendidos en su color (kick cian, clap amarillo…) o
@@ -32,7 +32,9 @@ Mis canciones (archivos y charts) se guardan en IndexedDB, solo en el navegador.
 - Pads horizontal: timeline hacia playhead vertical fijo con triángulo, líneas
   de compás/beat, carriles por sonido con etiqueta y mini-rejilla 4×4, notas
   cuadradas del color del pad, pestañas Tocar/Práctica, progreso y botones
-  circulares atrás/pausa/reiniciar.
+  circulares atrás/pausa/reiniciar. Junto al timeline, rejilla 4×4 grande y
+  protagonista (debajo en móvil) con color/nombre/tecla por pad: se ilumina al
+  tocarlo, marca con «TOCA» el pad que viene y es clicable/táctil.
 - Latencia mínima: WebAudio `latencyHint: "interactive"`, juicio con timestamp
   del evento (MIDI/teclado/ratón), asistente de calibración guiado (clic regular,
   10 toques, desfase medio sin outliers, ajuste fino, verificación
@@ -64,7 +66,7 @@ Mis canciones (archivos y charts) se guardan en IndexedDB, solo en el navegador.
   reproductor oficial el tempo lo manda la canción: loop/Wait/cambio de BPM
   no aplican y la UI lo dice.
 
-## Descargas de la app (v3.0.0)
+## Descargas de la app (v3.0.1)
 
 Solo dos: **Windows x64** (zip portable) y **Mac Apple Silicon (M1/M2/M3/M4)**
 (dmg), desde la última release de GitHub. Sin firmar (SmartScreen/Gatekeeper

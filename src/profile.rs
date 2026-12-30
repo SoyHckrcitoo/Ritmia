@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub midi_port: Option<String>,
     /// Calibración de latencia en ms (-200..=200).
@@ -47,6 +48,14 @@ pub struct Settings {
 }
 
 fn default_music_volume() -> f32 { 0.7 }
+
+fn default_pad_map() -> [Option<u8>; 16] {
+    let mut pad_map = [None; 16];
+    for (i, p) in pad_map.iter_mut().enumerate() {
+        *p = Some(36 + i as u8);
+    }
+    pad_map
+}
 
 fn default_true() -> bool { true }
 
@@ -102,6 +111,7 @@ impl Settings {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Profile {
     pub xp: u64,
     pub stars: HashMap<String, u8>,
@@ -111,6 +121,7 @@ pub struct Profile {
     pub last_day: i64,
     pub streak: u32,
     /// Nota MIDI asignada a cada pad (learn). None = sin asignar.
+    #[serde(default = "default_pad_map")]
     pub pad_map: [Option<u8>; 16],
     pub settings: Settings,
     pub lessons_completed: u32,
@@ -137,11 +148,8 @@ pub struct Profile {
 
 impl Default for Profile {
     fn default() -> Self {
-        let mut pad_map = [None; 16];
         // Asignación típica de controladores: notas 36..51.
-        for (i, p) in pad_map.iter_mut().enumerate() {
-            *p = Some(36 + i as u8);
-        }
+        let pad_map = default_pad_map();
         Self {
             xp: 0,
             stars: HashMap::new(),
@@ -188,24 +196,121 @@ pub fn log_line(msg: &str) {
     }
 }
 
-/// Día actual como días desde epoch (UTC+1 aprox., suficiente para la racha).
+/// Día actual como días desde epoch en hora peninsular (CET/CEST).
+/// Antes era UTC+1 fijo: en verano el día cambiaba a las 02:00 locales y
+/// la práctica de madrugada contaba para el día anterior (racha/objetivo).
 pub fn today() -> i64 {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    (secs + 3600).div_euclid(86_400)
+    today_at(secs)
+}
+
+/// Domingo de la semana que contiene `day` (días desde epoch, jueves=3).
+fn sunday_of_week(day: i64) -> i64 {
+    day + (6 - (day + 3).rem_euclid(7))
+}
+
+/// Último domingo de un mes (días desde epoch).
+fn last_sunday(year: i64, month: u32) -> i64 {
+    let first_next = crate::logic::days_from_civil(
+        if month == 12 { year + 1 } else { year },
+        if month == 12 { 1 } else { month + 1 },
+        1,
+    );
+    sunday_of_week(first_next - 7)
+}
+
+/// Día peninsular para un instante Unix: CEST (UTC+2) desde el último
+/// domingo de marzo a las 01:00 UTC hasta el último de octubre a la 01:00 UTC.
+pub fn today_at(secs: i64) -> i64 {
+    let utc_day = secs.div_euclid(86_400);
+    let (year, _, _) = crate::logic::civil_from_days(utc_day);
+    let dst_start = last_sunday(year, 3) * 86_400 + 3600;
+    let dst_end = last_sunday(year, 10) * 86_400 + 3600;
+    let offset = if secs >= dst_start && secs < dst_end { 7200 } else { 3600 };
+    (secs + offset).div_euclid(86_400)
+}
+
+/// Parsea un perfil tolerando campos ausentes (v1/v2) y recortando
+/// valores imposibles. None solo si el JSON no es un objeto perfil.
+pub fn parse_profile(text: &str) -> Option<Profile> {
+    let mut p: Profile = serde_json::from_str(text).ok()?;
+    p.sanitize();
+    Some(p)
 }
 
 impl Profile {
     pub fn load() -> Self {
         match std::fs::read_to_string(profile_path()) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                log_line(&format!("perfil ilegible, empiezo de cero: {e}"));
-                Profile::default()
-            }),
+            Ok(text) => match parse_profile(&text) {
+                Some(p) => p,
+                None => {
+                    // No se pisa el archivo ilegible sin guardar copia:
+                    // el siguiente save() lo sobrescribiría y se perdería
+                    // cualquier progreso recuperable a mano.
+                    let backup = data_dir().join("profile.json.corrupto");
+                    if !backup.exists() {
+                        let _ = std::fs::copy(profile_path(), &backup);
+                    }
+                    log_line("perfil ilegible, empiezo de cero (copia en profile.json.corrupto)");
+                    Profile::default()
+                }
+            },
             Err(_) => Profile::default(),
         }
+    }
+
+    /// Recorta valores imposibles de un perfil editado/corrupto para que
+    /// no rompan la UI (subdivisión 0 o 255 = avalancha de clics, objetivo
+    /// 0 = cumplido siempre, volumen NaN, estrellas >3, tema inexistente…).
+    pub fn sanitize(&mut self) {
+        let st = &mut self.settings;
+        let finite_or = |v: f32, d: f32| if v.is_finite() { v } else { d };
+        st.offset_ms = finite_or(st.offset_ms, 0.0).clamp(-200.0, 200.0);
+        st.volume = finite_or(st.volume, 0.8).clamp(0.0, 1.0);
+        st.music_volume = finite_or(st.music_volume, 0.7).clamp(0.0, 1.0);
+        st.daily_goal_min = finite_or(st.daily_goal_min, 5.0);
+        if st.daily_goal_min < 1.0 {
+            st.daily_goal_min = 5.0;
+        }
+        st.daily_goal_min = st.daily_goal_min.min(60.0);
+        if !(1..=4).contains(&st.metronome_subdiv) {
+            st.metronome_subdiv = 1;
+        }
+        if st.metronome_sound > 3 {
+            st.metronome_sound = 0;
+        }
+        st.device_offsets.retain(|_, v| v.is_finite());
+        for v in st.device_offsets.values_mut() {
+            *v = v.clamp(-200.0, 200.0);
+        }
+        if let Some(v) = st.keyboard_offset_ms {
+            st.keyboard_offset_ms = if v.is_finite() { Some(v.clamp(-200.0, 200.0)) } else { None };
+        }
+        for v in self.stars.values_mut().chain(self.step_stars.values_mut()) {
+            *v = (*v).min(3);
+        }
+        if self.theme > 5 {
+            self.theme = 0;
+        }
+        // Pads duplicados: la misma nota en dos pads haría que uno nunca
+        // sonara (pad_for_midi_note devuelve el primero).
+        let mut seen = [false; 128];
+        for p in self.pad_map.iter_mut() {
+            if let Some(n) = *p {
+                if seen[n as usize] {
+                    *p = None;
+                } else {
+                    seen[n as usize] = true;
+                }
+            }
+        }
+        self.completed_lessons.sort();
+        self.completed_lessons.dedup();
+        self.achievements.sort();
+        self.achievements.dedup();
     }
 
     pub fn save(&self) {
@@ -232,7 +337,8 @@ impl Profile {
     /// Racha efectiva hoy (si ayer no jugaste, la racha mostrada es 0).
     pub fn current_streak(&self) -> u32 {
         let t = today();
-        if self.last_day == t || self.last_day == t - 1 {
+        // last_day en el futuro (reloj cambiado / viaje) no borra la racha.
+        if self.last_day >= t - 1 {
             self.streak
         } else {
             0
@@ -242,6 +348,13 @@ impl Profile {
     /// Marca actividad de hoy y actualiza la racha.
     pub fn touch_day(&mut self) {
         let t = today();
+        if self.last_day > t {
+            // Reloj hacia atrás: no se resetea la racha ni se retrocede.
+            if self.streak == 0 {
+                self.streak = 1;
+            }
+            return;
+        }
         if self.last_day == t {
             if self.streak == 0 {
                 self.streak = 1;
@@ -264,7 +377,8 @@ impl Profile {
 
     pub fn add_practice_secs(&mut self, secs: u64) {
         if secs > 0 {
-            *self.practice_secs.entry(today().to_string()).or_insert(0) += secs;
+            let e = self.practice_secs.entry(today().to_string()).or_insert(0);
+            *e = e.saturating_add(secs);
         }
     }
 
@@ -360,6 +474,54 @@ mod tests {
         // El offset histórico sigue aplicando a todo hasta calibrar.
         assert_eq!(p.settings.offset_for_device(Some("MPK mini")), 25.0);
         assert_eq!(p.settings.offset_for_keyboard(), 25.0);
+    }
+
+    #[test]
+    fn perfil_v1_parcial_no_se_pierde_entero() {
+        // v1 sin campos posteriores y settings incompletos: antes el
+        // parseo fallaba y se empezaba de cero perdiendo XP/estrellas.
+        let json = r#"{"xp": 900, "stars": {"keys-01": 2},
+                       "settings": {"volume": 0.5}}"#;
+        let p = parse_profile(json).expect("perfil parcial");
+        assert_eq!(p.xp, 900);
+        assert_eq!(p.stars.get("keys-01"), Some(&2));
+        assert_eq!(p.settings.volume, 0.5);
+        assert_eq!(p.pad_for_midi_note(36), Some(0));
+        assert!(parse_profile("esto no es json").is_none());
+        assert!(parse_profile("[1,2,3]").is_none());
+    }
+
+    #[test]
+    fn perfil_corrupto_se_recorta() {
+        let json = r#"{"xp": 10, "theme": 99,
+            "stars": {"keys-01": 9},
+            "pad_map": [36,36,38,null,null,null,null,null,null,null,null,null,null,null,null,null],
+            "settings": {"volume": 7.0, "daily_goal_min": 0.0,
+                         "metronome_subdiv": 255, "metronome_sound": 42,
+                         "offset_ms": 9999.0}}"#;
+        let p = parse_profile(json).expect("perfil recortable");
+        assert_eq!(p.theme, 0);
+        assert_eq!(p.stars.get("keys-01"), Some(&3));
+        assert_eq!(p.pad_map[0], Some(36));
+        assert_eq!(p.pad_map[1], None, "pad duplicado anulado");
+        assert_eq!(p.settings.volume, 1.0);
+        assert_eq!(p.settings.daily_goal_min, 5.0);
+        assert_eq!(p.settings.metronome_subdiv, 1);
+        assert_eq!(p.settings.metronome_sound, 0);
+        assert_eq!(p.settings.offset_ms, 200.0);
+    }
+
+    #[test]
+    fn hoy_respeta_horario_de_verano_peninsular() {
+        // 2026-07-15 22:30 UTC = 2026-07-16 00:30 CEST: ya es día 16.
+        let secs = crate::logic::days_from_civil(2026, 7, 15) * 86_400 + 22 * 3600 + 1800;
+        assert_eq!(today_at(secs), crate::logic::days_from_civil(2026, 7, 16));
+        // Invierno: 2026-01-15 22:30 UTC = 23:30 CET, sigue siendo 15.
+        let secs = crate::logic::days_from_civil(2026, 1, 15) * 86_400 + 22 * 3600 + 1800;
+        assert_eq!(today_at(secs), crate::logic::days_from_civil(2026, 1, 15));
+        // 23:30 UTC en invierno = 00:30 CET del 16.
+        let secs = crate::logic::days_from_civil(2026, 1, 15) * 86_400 + 23 * 3600 + 1800;
+        assert_eq!(today_at(secs), crate::logic::days_from_civil(2026, 1, 16));
     }
 
     #[test]

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ritmia — Aprende piano y finger drumming tocando</title>
-<meta name="description" content="Ritmia 3.0.0 es una plataforma original y todo gratis, sin suscripción y sin cuentas, para aprender Keys (piano MIDI) y Pads (finger drumming) tocando de verdad: notas que caen, feedback al instante, 48 lecciones y 8 cursos jugables en el navegador.">
+<meta name="description" content="Ritmia 3.0.1 es una plataforma original y todo gratis, sin suscripción y sin cuentas, para aprender Keys (piano MIDI) y Pads (finger drumming) tocando de verdad: notas que caen, feedback al instante, 48 lecciones y 8 cursos jugables en el navegador.">
 <meta name="theme-color" content="#101214">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23101214'/%3E%3Crect x='10' y='34' width='9' height='20' rx='2' fill='%2335d0a5'/%3E%3Crect x='23' y='22' width='9' height='32' rx='2' fill='%23f2f4f3'/%3E%3Crect x='36' y='28' width='9' height='26' rx='2' fill='%23ff9f43'/%3E%3Crect x='49' y='14' width='9' height='40' rx='2' fill='%23a78bfa'/%3E%3C/svg%3E">
 <style>
@@ -62,7 +62,7 @@ header{position:sticky;top:0;background:rgba(12,14,17,.92);backdrop-filter:blur(
 .nav nav a{color:var(--muted);text-decoration:none;font-weight:600;font-size:.96rem}
 .nav nav a:hover{color:var(--text)}
 .xp-pill{margin-left:auto;background:var(--panel2);border:1px solid var(--line);border-radius:999px;
-  padding:.32rem .85rem;font-size:.87rem;color:var(--muted);white-space:nowrap}
+  padding:.32rem .85rem;font-size:.87rem;color:var(--muted);white-space:normal;text-align:center;max-width:100%}
 .xp-pill strong{color:var(--text)}
 .nav .btn{padding:.5rem 1rem;font-size:.93rem}
 
@@ -129,7 +129,7 @@ header{position:sticky;top:0;background:rgba(12,14,17,.92);backdrop-filter:blur(
 .genre-card .gc-meta{color:#d7dee8;font-size:.82rem;text-shadow:0 2px 10px rgba(0,0,0,.6)}
 
 /* Tarjetas generales / instrumentos / pasos */
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:1rem}
 .card{background:linear-gradient(180deg,var(--panel),#12151b);border:1px solid var(--line-soft);border-radius:var(--radius);padding:1.25rem}
 .card h3{margin:.15rem 0 .5rem;font-size:1.18rem}
 .card p{color:var(--muted);margin:.35rem 0}
@@ -147,7 +147,7 @@ header{position:sticky;top:0;background:rgba(12,14,17,.92);backdrop-filter:blur(
 .feature-list li::before{content:"";position:absolute;left:0;top:.72em;width:.55rem;height:.55rem;border-radius:3px;background:var(--accent)}
 
 /* Cursos */
-.course-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:1rem}
+.course-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(272px,100%),1fr));gap:1rem}
 .course-card{background:linear-gradient(180deg,var(--panel),#12151b);border:1px solid var(--line-soft);border-radius:var(--radius);
   overflow:hidden;display:flex;flex-direction:column}
 .course-art{height:92px;position:relative}
@@ -292,7 +292,7 @@ header{position:sticky;top:0;background:rgba(12,14,17,.92);backdrop-filter:blur(
 .note-chip.miss{border-color:var(--red);color:#ffc4c4}
 
 /* Progreso */
-.progress-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(288px,1fr));gap:1rem}
+.progress-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(288px,100%),1fr));gap:1rem}
 .goal-row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin-top:.6rem}
 .goal-row input[type="number"]{width:4.5rem}
 .week-dots{display:flex;gap:.4rem;margin:.6rem 0}
@@ -326,14 +326,14 @@ body[data-theme="oceano"]{--accent:#4cc9f0;--accent-dark:#0a2e3d;--accent-ink:#0
 body[data-theme="neon"]{--accent:#f28bb4;--accent-dark:#3d1224;--accent-ink:#2e0a1a}
 
 /* Descargas y ayuda */
-.downloads{display:grid;grid-template-columns:repeat(auto-fit,minmax(262px,1fr));gap:1rem}
+.downloads{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(262px,100%),1fr));gap:1rem}
 .dl-card{background:linear-gradient(180deg,var(--panel),#12151b);border:1px solid var(--line-soft);border-radius:var(--radius);
   padding:1.3rem;display:flex;flex-direction:column;gap:.55rem}
 .dl-card.recommended{border-color:var(--accent)}
 .dl-card h3{margin:0;font-size:1.22rem}
 .dl-card p{color:var(--muted);margin:0;font-size:.94rem;flex:1}
 .dl-badge{align-self:flex-start;background:var(--accent);color:var(--accent-ink);font-weight:800;font-size:.77rem;border-radius:999px;padding:.16rem .65rem}
-.help-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(262px,1fr));gap:1rem}
+.help-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(262px,100%),1fr));gap:1rem}
 .help-grid .card ol,.help-grid .card ul{color:var(--muted);padding-left:1.2rem;margin:.4rem 0}
 .help-grid .card li{margin:.3rem 0}
 footer{border-top:1px solid var(--line-soft);padding:1.7rem 0 2.3rem;color:var(--faint);font-size:.9rem}
@@ -375,7 +375,7 @@ footer p{margin:.3rem 0}
   border-radius:999px;padding:.34rem .95rem;font-size:.95rem;margin:0 0 1rem;letter-spacing:.01em}
 .badge-web{display:inline-block;font-size:.71rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;
   color:var(--gold);border:1px solid #6b5a1e;background:#1e1c12;border-radius:999px;padding:.1rem .55rem;vertical-align:2px}
-.import-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(262px,1fr));gap:1rem}
+.import-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(262px,100%),1fr));gap:1rem}
 .import-card{background:linear-gradient(180deg,var(--panel),#12151b);border:1px solid var(--line-soft);
   border-radius:var(--radius);padding:1.2rem;display:flex;flex-direction:column;gap:.55rem;min-width:0}
 .import-card h3{margin:0;font-size:1.14rem}
@@ -408,7 +408,7 @@ footer p{margin:.3rem 0}
 .embed-wrap.spotify iframe{position:static;height:152px}
 #embedSlot{margin-bottom:.7rem}
 #embedSlot .embed-wrap{margin:0 auto}
-.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(288px,1fr));gap:1rem}
+.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(288px,100%),1fr));gap:1rem}
 .settings-card{background:linear-gradient(180deg,var(--panel),#12151b);border:1px solid var(--line-soft);
   border-radius:var(--radius);padding:1.2rem;display:flex;flex-direction:column;gap:.6rem;min-width:0}
 .settings-card h3{margin:0}
@@ -500,6 +500,35 @@ footer p{margin:.3rem 0}
   .position-piano .pos-key.black{height:84px}
 }
 
+/* Rejilla 4x4 GRANDE durante el juego Pads, junto al timeline (v2 la tenía
+   protagonista; las mini-rejillas de carril no bastan para colocar las manos). */
+.pads-stage{display:flex;gap:.85rem;align-items:stretch;min-width:0}
+.pads-stage .canvas-wrap{flex:1 1 auto;min-width:0}
+.pads-big-grid{flex:0 0 clamp(288px,37%,396px);display:grid;grid-template-columns:repeat(4,1fr);
+  grid-template-rows:repeat(4,1fr);
+  gap:.55rem;background:linear-gradient(180deg,#262a31,#1d2026);
+  border:1px solid #3a3f49;border-radius:14px;padding:.7rem;min-width:0}
+.pads-stage:has(.pads-big-grid:not([hidden])) #gameCanvas{height:min(56vh,520px)}
+.pads-big-grid[hidden]{display:none!important}
+.big-pad{border-radius:12px;border:2px solid #454c59;background:#9aa0a8;color:#23262c;
+  font-family:inherit;font-weight:900;font-size:.86rem;letter-spacing:.02em;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;
+  padding:.3rem .15rem;min-width:0;touch-action:none;transition:filter .1s,transform .1s,box-shadow .1s}
+.big-pad small{font-weight:700;font-size:.68rem;opacity:.75}
+.big-pad .bp-name{overflow-wrap:anywhere;text-align:center;line-height:1.15}
+.big-pad.off{opacity:.42}
+.big-pad.used{border-color:rgba(255,255,255,.65)}
+.big-pad.next{box-shadow:0 0 0 3px #facc15,0 0 22px rgba(250,204,21,.75);transform:scale(1.045)}
+.big-pad.next::after{content:"TOCA";font-size:.6rem;font-weight:900;letter-spacing:.12em;
+  background:#111827;color:#facc15;border-radius:99px;padding:.05rem .45rem}
+.big-pad.lit{filter:brightness(1.55);transform:scale(1.06);box-shadow:0 0 26px rgba(255,255,255,.55)}
+@media (max-width:900px){
+  .pads-stage{flex-direction:column}
+  .pads-big-grid{flex:0 0 auto;width:min(100%,440px);margin:0 auto;grid-template-rows:none}
+  .big-pad{aspect-ratio:1}
+  .pads-stage:has(.pads-big-grid:not([hidden])) #gameCanvas{height:500px}
+}
+
 .recording-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:1rem;z-index:70;
   background:#2b1414;border:1px solid var(--red);border-radius:999px;padding:.55rem .7rem .55rem 1.1rem;
   display:flex;gap:.8rem;align-items:center;box-shadow:var(--shadow);max-width:calc(100vw - 2rem)}
@@ -512,7 +541,7 @@ footer p{margin:.3rem 0}
   <div class="wrap nav">
     <a class="logo" href="#inicio" aria-label="Ritmia, inicio">
       <svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="#171a1e"/><rect x="10" y="34" width="9" height="20" rx="2" fill="#35d0a5"/><rect x="23" y="22" width="9" height="32" rx="2" fill="#f2f4f3"/><rect x="36" y="28" width="9" height="26" rx="2" fill="#ff9f43"/><rect x="49" y="14" width="9" height="40" rx="2" fill="#a78bfa"/></svg>
-      Ritmia <span class="ver">3.0.0</span>
+      Ritmia <span class="ver">3.0.1</span>
     </a>
     <nav aria-label="Secciones">
       <a href="#jugar">Jugar</a>
@@ -540,8 +569,8 @@ footer p{margin:.3rem 0}
         <a class="btn" href="#jugar">▶ Jugar ahora en el navegador</a>
         <a class="btn secondary" href="#descargar">Descargar la app</a>
       </div>
-      <p class="hero-note">Todo gratis, sin suscripción y sin cuentas: sin instalar nada para jugar aquí, y tu progreso se guarda en este navegador. En la v3.0.0 además calibras la latencia, tu instrumento se asigna solo y puedes tocar tus propias canciones (archivo MIDI/audio o link de Spotify/YouTube con su reproductor oficial).</p>
-      <div class="hero-stats" aria-label="Catálogo de Ritmia 3.0.0">
+      <p class="hero-note">Todo gratis, sin suscripción y sin cuentas: sin instalar nada para jugar aquí, y tu progreso se guarda en este navegador. En la v3.0.1 además calibras la latencia, tu instrumento se asigna solo y puedes tocar tus propias canciones (archivo MIDI/audio o link de Spotify/YouTube con su reproductor oficial).</p>
+      <div class="hero-stats" aria-label="Catálogo de Ritmia 3.0.1">
         <div><span class="n">48</span><span class="t">Lecciones</span></div>
         <div><span class="n">8</span><span class="t">Cursos</span></div>
         <div><span class="n">13</span><span class="t">Géneros</span></div>
@@ -551,7 +580,7 @@ footer p{margin:.3rem 0}
     <div>
       <div class="app-mock" aria-hidden="true">
         <div class="mock-bar"><span class="dotw"></span><span class="dotw"></span><span class="dotw"></span>
-          <span class="mock-title">Ritmia 3.0.0 — Keys · Frase de neón · 112 BPM</span></div>
+          <span class="mock-title">Ritmia 3.0.1 — Keys · Frase de neón · 112 BPM</span></div>
         <div class="mock-body">
           <div class="mock-side">
             <div class="ms-logo">Ritmia</div>
@@ -806,8 +835,11 @@ footer p{margin:.3rem 0}
               <button class="circle-btn" id="padsRestartBtn" type="button" aria-label="Reiniciar">↻</button>
             </div>
             <div id="embedSlot" hidden></div>
-            <div class="canvas-wrap">
-              <canvas id="gameCanvas" tabindex="0" role="img" aria-label="Zona de juego: notas cayendo hacia el piano o los pads. Toca con tu instrumento MIDI, el teclado del ordenador, el ratón o la pantalla."></canvas>
+            <div class="pads-stage">
+              <div class="canvas-wrap">
+                <canvas id="gameCanvas" tabindex="0" role="img" aria-label="Zona de juego: notas cayendo hacia el piano o los pads. Toca con tu instrumento MIDI, el teclado del ordenador, el ratón o la pantalla."></canvas>
+              </div>
+              <div class="pads-big-grid" id="padsBigGrid" hidden role="group" aria-label="Rejilla de pads grande: toca aquí, con tu controlador o con el teclado"></div>
             </div>
             <p class="feedback-line" id="feedbackLine" aria-hidden="true"></p>
             <p class="sr-only" id="feedbackLive" aria-live="polite"></p>
@@ -1061,19 +1093,19 @@ footer p{margin:.3rem 0}
 
   <section id="descargar">
     <div class="wrap">
-      <p class="kicker">App de escritorio · v3.0.0</p>
+      <p class="kicker">App de escritorio · v3.0.1</p>
       <h2>Descarga la app de Ritmia</h2>
       <p class="section-lead">La web ya trae las 48 lecciones, los 8 cursos, Práctica con loop/Wait Mode/Auto BPM, revisión nota a nota y objetivo diario. La app de escritorio es la experiencia completa y <strong>se actualiza sola desde dentro</strong>: no tendrás que descargar versiones nuevas a mano, y tu progreso se conserva al actualizar.</p>
       <p class="section-lead" id="osHint">Dos descargas: Windows x64 (zip portable, sin instalar) y Mac con chip Apple Silicon (dmg). Ambas están siempre aquí; resaltamos la probable para tu equipo, pero eliges tú. La versión jugable en el navegador funciona en cualquier equipo.</p>
       <div class="downloads">
         <article class="dl-card" data-os="windows">
           <h3>Windows x64</h3>
-          <p>Zip portable para Windows de 64 bits, versión 3.0.0: sin instalar. Descomprime y abre Ritmia.exe. Sin firmar: SmartScreen te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
+          <p>Zip portable para Windows de 64 bits, versión 3.0.1: sin instalar. Descomprime y abre Ritmia.exe. Sin firmar: SmartScreen te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
           <a class="btn" href="https://github.com/SoyHckrcitoo/Ritmia/releases/latest/download/Ritmia-Windows-x64-portable.zip">Windows (zip portable, sin instalar)</a>
         </article>
         <article class="dl-card" data-os="mac-arm">
           <h3>Mac — Apple Silicon</h3>
-          <p>Para Mac con chip Apple Silicon (M1/M2/M3/M4), versión 3.0.0. Sin firmar: Gatekeeper te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
+          <p>Para Mac con chip Apple Silicon (M1/M2/M3/M4), versión 3.0.1. Sin firmar: Gatekeeper te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
           <a class="btn" href="https://github.com/SoyHckrcitoo/Ritmia/releases/latest/download/Ritmia-Mac-AppleSilicon.dmg">Descargar para Mac Apple Silicon</a>
         </article>
       </div>
@@ -1185,7 +1217,7 @@ footer p{margin:.3rem 0}
 
 <footer>
   <div class="wrap">
-    <p><strong style="color:var(--muted)">Ritmia v3.0.0</strong> — plataforma original para aprender Keys y Pads tocando, todo gratis, sin suscripción y sin cuentas: 48 lecciones, 8 cursos, carriles verticales, calibración de latencia, asignación automática de tu instrumento y Mis canciones (MIDI, audio o links con reproductor oficial). Lecciones, sonidos y diseño propios, generados en tu navegador sin samples.</p>
+    <p><strong style="color:var(--muted)">Ritmia v3.0.1</strong> — plataforma original para aprender Keys y Pads tocando, todo gratis, sin suscripción y sin cuentas: 48 lecciones, 8 cursos, carriles verticales, calibración de latencia, asignación automática de tu instrumento y Mis canciones (MIDI, audio o links con reproductor oficial). Lecciones, sonidos y diseño propios, generados en tu navegador sin samples.</p>
     <p>Sin cuentas y sin rastreo en esta página: tu progreso se guarda solo en tu navegador. El MIDI se lee en local y no sale de tu equipo.</p>
   </div>
 </footer>
@@ -1193,7 +1225,7 @@ footer p{margin:.3rem 0}
 <script>
 "use strict";
 const Logic = window.RitmiaLogic;
-/* ============ Ritmia web v3.0.0 — todo en local, sin CDN salvo embeds oficiales ============ */
+/* ============ Ritmia web v3.0.1 — todo en local, sin CDN salvo embeds oficiales ============ */
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -1354,25 +1386,15 @@ let progress = {xp:0, lessons:{}, padMap:{}, tempo:100, volume:80, mode:"keys", 
   stats:{plays:0, perfectNotes:0, maxCombo:0, bestAccuracy:0}};
 try {
   const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
-  if (saved && typeof saved === "object"){
-    progress = Object.assign(progress, saved);
-    if (saved.metronome === false && !saved.metroSound) progress.metroSound = "off";
-  }
-} catch(e) { /* almacenamiento no disponible: se juega igual */ }
-progress.loop = Object.assign({enabled:false, start:1, end:2}, progress.loop || {});
-progress.stats = Object.assign({plays:0, perfectNotes:0, maxCombo:0, bestAccuracy:0}, progress.stats || {});
-progress.days = progress.days || {}; progress.trophies = progress.trophies || {};
-progress.stepByLesson = progress.stepByLesson || {}; progress.practiceBpm = progress.practiceBpm || {};
-progress.latencyOffsets = progress.latencyOffsets || {}; progress.deviceMaps = progress.deviceMaps || {};
-progress.padFlip = !!progress.padFlip;
-if (progress.musicOn === undefined) progress.musicOn = true;
-if (progress.musicVolume === undefined) progress.musicVolume = 55;
+  progress = Logic.normalizeProgress(saved, progress);
+} catch(e) { /* almacenamiento no disponible o corrupto: se juega igual */ }
 function saveProgress(){
   try { localStorage.setItem(STORE_KEY, JSON.stringify(progress)); } catch(e) {}
 }
 function levelFromXp(xp){ return Math.floor(Math.sqrt(xp / 100)) + 1; }
 function totalStars(){
-  return Object.values(progress.lessons).reduce((s,l) => s + (l.stars || 0), 0);
+  /* Solo catálogo (denominador 144) y estrellas del paso 4 / legacy. */
+  return ALL_LESSONS.reduce((sum,l) => sum + Logic.lessonStars(progress.lessons[l.id]), 0);
 }
 function renderProgressPill(){
   $("levelText").textContent = levelFromXp(progress.xp);
@@ -1384,6 +1406,12 @@ function renderProgressPill(){
 
 /* ---------- Audio sintetizado (WebAudio, sin samples) ---------- */
 let audioCtx = null, masterGain = null, musicGain = null, noiseBuffer = null;
+const scheduledSources = new Set();
+function trackSource(src){ scheduledSources.add(src); src.onended = () => scheduledSources.delete(src); return src; }
+function stopScheduledAudio(){
+  scheduledSources.forEach(src => { try { src.stop(); } catch(e) {} });
+  scheduledSources.clear();
+}
 function ensureAudio(){
   if (!audioCtx){
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -1425,7 +1453,7 @@ function playPiano(midi, velocity){
     osc.start(t); osc.stop(t + 1.7);
   });
 }
-function noiseHit(t, dur, filterType, freq, peak, q, dest){
+function noiseHit(t, dur, filterType, freq, peak, q, dest, track){
   const src = audioCtx.createBufferSource(); src.buffer = noiseBuffer;
   src.loop = true;
   const filter = audioCtx.createBiquadFilter();
@@ -1434,9 +1462,10 @@ function noiseHit(t, dur, filterType, freq, peak, q, dest){
   gain.gain.setValueAtTime(peak, t);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   src.connect(filter); filter.connect(gain); gain.connect(dest || masterGain);
+  if (track) trackSource(src);
   src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.05);
 }
-function toneDrop(t, from, to, dur, peak, type, dest){
+function toneDrop(t, from, to, dur, peak, type, dest, track){
   const osc = audioCtx.createOscillator();
   osc.type = type || "sine";
   osc.frequency.setValueAtTime(from, t);
@@ -1445,6 +1474,7 @@ function toneDrop(t, from, to, dur, peak, type, dest){
   gain.gain.setValueAtTime(peak, t);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   osc.connect(gain); gain.connect(dest || masterGain);
+  if (track) trackSource(osc);
   osc.start(t); osc.stop(t + dur + 0.05);
 }
 function playPad(padIndex, velocity){
@@ -1470,18 +1500,18 @@ function playBackingEvent(event, when, spb, mode){
   const ctx = audioCtx; if (!ctx || !musicGain) return;
   const soft = mode === "keys" ? 0.55 : 0.8;
   if (event.type === "kick"){
-    toneDrop(when, 120, 42, 0.3, 0.75 * soft, "sine", musicGain);
-    noiseHit(when, 0.025, "highpass", 1200, 0.08 * soft, 0.8, musicGain);
+    toneDrop(when, 120, 42, 0.3, 0.75 * soft, "sine", musicGain, true);
+    noiseHit(when, 0.025, "highpass", 1200, 0.08 * soft, 0.8, musicGain, true);
   } else if (event.type === "snare"){
-    noiseHit(when, 0.14, "bandpass", 1800, 0.4 * soft, 0.7, musicGain);
-    toneDrop(when, 190, 120, 0.1, 0.28 * soft, "triangle", musicGain);
+    noiseHit(when, 0.14, "bandpass", 1800, 0.4 * soft, 0.7, musicGain, true);
+    toneDrop(when, 190, 120, 0.1, 0.28 * soft, "triangle", musicGain, true);
   } else if (event.type === "clap"){
     [0, 0.012, 0.024].forEach(off =>
-      noiseHit(when + off, 0.05, "bandpass", 1100, 0.3 * soft, 1.6, musicGain));
+      noiseHit(when + off, 0.05, "bandpass", 1100, 0.3 * soft, 1.6, musicGain, true));
   } else if (event.type === "hat"){
-    noiseHit(when, 0.045, "highpass", 7600, 0.16 * soft, 0.8, musicGain);
+    noiseHit(when, 0.045, "highpass", 7600, 0.16 * soft, 0.8, musicGain, true);
   } else if (event.type === "openhat"){
-    noiseHit(when, 0.34, "highpass", 7200, 0.14 * soft, 0.8, musicGain);
+    noiseHit(when, 0.34, "highpass", 7200, 0.14 * soft, 0.8, musicGain, true);
   } else if (event.type === "bass" || event.type === "chord"){
     const freq = 440 * Math.pow(2, (event.midi - 69) / 12);
     const dur = (event.durSteps || 4) * spb / 4;
@@ -1499,6 +1529,7 @@ function playBackingEvent(event, when, spb, mode){
     gain.gain.setValueAtTime(peak * 0.8, when + Math.max(0.05, dur - 0.12));
     gain.gain.exponentialRampToValueAtTime(0.0001, when + dur);
     osc.connect(filter); filter.connect(gain); gain.connect(musicGain);
+    trackSource(osc);
     osc.start(when); osc.stop(when + dur + 0.05);
   }
 }
@@ -1555,6 +1586,7 @@ function playClick(level, when, sound){
   gain.gain.setValueAtTime(sound === "electronic" ? peak * 0.55 : peak, t);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   osc.connect(gain); gain.connect(masterGain);
+  trackSource(osc);
   osc.start(t); osc.stop(t + dur + 0.03);
   if (sound === "bell"){
     const harm = ctx.createOscillator(), hg = ctx.createGain();
@@ -1562,6 +1594,7 @@ function playClick(level, when, sound){
     hg.gain.setValueAtTime(peak * 0.3, t);
     hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
     harm.connect(hg); hg.connect(masterGain);
+    trackSource(harm);
     harm.start(t); harm.stop(t + 0.2);
   }
 }
@@ -1587,7 +1620,7 @@ const game = {
   wrongPresses: [],
   waitTracker: null, waiting: false, waitPos: 0, waitStartedAt: 0,
   loopInfo: null, loopPass: 1,
-  loopStats: {passes:0, earned:0, notes:0, bestAccuracy:0},
+  loopStats: {passes:0, earned:0, notes:0, bestAccuracy:0, wrong:0},
   lastReview: null,
   feedback: "", feedbackColor: "#f2f4f3", feedbackAt: 0,
   externalClock: null, /* embed oficial: () -> segundos de chart */
@@ -1620,6 +1653,8 @@ function valueLabel(value){
 function currentBpm(){ return game.runBpm || (game.lesson ? game.lesson.bpm : 60); }
 function secPerBeat(){ return 60 / currentBpm(); }
 function songPosAt(nowMs){
+  if (game.state === "idle") return 0;
+  if (game.state === "finished") return game.totalBeatsRun * secPerBeat();
   if (game.externalClock) return game.externalClock();
   if (game.state === "paused") return (game.pausedAt - game.startAt - game.pausedTotal) / 1000;
   if (game.waiting) return game.waitPos;
@@ -1641,7 +1676,12 @@ function updateHud(){
   $("hudScore").textContent = game.score;
   $("hudCombo").textContent = "×" + game.combo;
   const judged = game.counts.perfect + game.counts.early + game.counts.late + game.counts.miss;
-  $("hudAccuracy").textContent = judged ? Math.round(game.earned / (judged * 300) * 100) + " %" : "—";
+  $("hudAccuracy").textContent = judged ? Math.round(Math.max(0,
+    game.earned - game.counts.wrong * Logic.WRONG_PRESS_POINTS) / (judged * 300) * 100) + " %" : "—";
+  const activeRun = ["playing","preview","countdown","paused"].includes(game.state);
+  ["loopToggle","loopStart","loopEnd","waitToggle","autoBpmToggle"].forEach(id => {
+    const el = $(id); if (el) el.disabled = activeRun || !!game.noLoopWait;
+  });
   const labels = {idle:"Listo", countdown:"Cuenta atrás", playing:"Tocando", preview:"Vista previa", paused:"Pausa", finished:"Terminado"};
   let stateLabel = labels[game.state] || game.state;
   if (game.waiting && game.state === "playing") stateLabel = "Wait Mode: te espera";
@@ -1693,11 +1733,12 @@ function resetRun(){
 }
 function startRun(preview){
   ensureAudio();
+  stopScheduledAudio();
   $("resultsPanel").hidden = true;
   game.isPreview = !!preview;
   if (!preview){
     game.loopPass = 1;
-    game.loopStats = {passes:0, earned:0, notes:0, bestAccuracy:0};
+    game.loopStats = {passes:0, earned:0, notes:0, bestAccuracy:0, wrong:0};
     game.lastLoopReview = null;
   }
   resetRun();
@@ -1718,20 +1759,24 @@ function pauseRun(){
   if (game.state === "paused"){
     const pausedMs = performance.now() - game.pausedAt;
     game.pausedTotal += pausedMs;
-    resyncMusicStep();
     if (game.waiting) game.waitStartedAt += pausedMs;
     game.state = game.pausedFrom || "playing";
     game.pausedFrom = null;
+    resyncMusicStep();
+    game.nextSubdiv = Math.floor(songPos() / secPerBeat() *
+      (progress.metroSubdiv || 1)) + 1;
     setFeedback("Seguimos.", "#b8bfc7");
   } else if (["playing","preview","countdown"].includes(game.state)){
     game.pausedFrom = game.state;
     game.state = "paused";
     game.pausedAt = performance.now();
+    stopScheduledAudio(); /* ni metrónomo ni backing ya programados siguen sonando */
     setFeedback("Pausa. Pulsa Seguir cuando quieras.", "#b8bfc7");
   }
   updateHud();
 }
 function stopToIdle(message){
+  stopScheduledAudio();
   if (window.__v3Hooks) window.__v3Hooks.onStop();
   game.state = "idle"; game.pausedFrom = null; game.waiting = false; game.isPreview = false;
   resetRun();
@@ -1780,17 +1825,20 @@ function finishRun(manual){
   }
   game.state = "finished";
   game.waiting = false;
+  stopScheduledAudio();
   const reviewNotes = (manual ? judgedNotes : game.notes).map(n => ({
     beat: n.originalBeat, value: n.value,
     result: n.judged ? n.result : "miss", deltaMs: n.deltaMs,
     holdBroken: !!n.holdBroken
   }));
-  let review = Logic.buildReview(reviewNotes);
+  let review = Logic.buildReview(reviewNotes, {wrongPresses: game.counts.wrong});
   if (manual && !review.total && game.lastLoopReview) review = game.lastLoopReview;
   game.lastReview = review;
   let accuracy = review.accuracy;
   if (manual && game.loopStats.passes > 0 && game.loopStats.notes > 0){
-    accuracy = game.loopStats.earned / (game.loopStats.notes * 300) * 100;
+    accuracy = Math.max(0, game.loopStats.earned -
+      game.loopStats.wrong * Logic.WRONG_PRESS_POINTS) /
+      (game.loopStats.notes * 300) * 100;
   }
   const stars = accuracy >= 90 ? 3 : accuracy >= 70 ? 2 : accuracy >= 45 ? 1 : 0;
   const prev = progress.lessons[game.lesson.id] || {stars:0, best:0, xp:0, plays:0, steps:{}};
@@ -1798,7 +1846,10 @@ function finishRun(manual){
   const prevStep = prev.steps[game.step] || {stars:0, best:0, plays:0, practiced:0};
   let xpGained, autoNote = "";
   if (game.playMode === "practica"){
-    xpGained = 5 + Math.min(15, game.loopStats.passes * 2);
+    const todayKey = Logic.dateKey(new Date());
+    xpGained = accuracy >= 45 && prevStep.practiceXpDate !== todayKey
+      ? 5 + Math.min(15, game.loopStats.passes * 2) : 0;
+    if (xpGained) prevStep.practiceXpDate = todayKey;
     prevStep.practiced = (prevStep.practiced || 0) + 1;
     if (progress.autoBpm && !game.noLoopWait){
       const before = practiceBpmFor(game.lesson);
@@ -1814,11 +1865,11 @@ function finishRun(manual){
     }
   } else {
     const potentialXp = Math.round((Math.round(accuracy) + stars * 25) * (0.4 + 0.6 * game.step / 4));
-    xpGained = Math.max(5, potentialXp - (prevStep.xp || 0));
+    xpGained = Math.max(0, potentialXp - (prevStep.xp || 0));
     prevStep.xp = Math.max(prevStep.xp || 0, potentialXp);
     prevStep.stars = Math.max(prevStep.stars || 0, stars);
     prevStep.best = Math.max(prevStep.best || 0, game.score);
-    prev.stars = Math.max(prev.stars || 0, stars);
+    if (game.step >= 4) prev.stars = Math.max(prev.stars || 0, stars);
     prev.best = Math.max(prev.best || 0, game.score);
     prev.xp = Math.max(prev.xp || 0, potentialXp);
   }
@@ -1872,9 +1923,15 @@ function finishRun(manual){
   renderReview(review);
   const list = game.mode === "keys" ? KEYS_LESSONS : PADS_LESSONS;
   const idx = list.indexOf(game.lesson);
+  const stepMastered = game.playMode === "practica" || stars >= 1 ||
+    (prev.steps[game.step] && prev.steps[game.step].stars >= 1);
+  $("nextBtn").dataset.mastered = stepMastered ? "1" : "";
   if (game.customSongId){
     $("nextBtn").disabled = false;
     $("nextBtn").textContent = "Volver a Mis canciones";
+  } else if (!stepMastered){
+    $("nextBtn").disabled = false;
+    $("nextBtn").textContent = "Repetir paso " + game.step + " (consigue 1 estrella para avanzar)";
   } else if (game.step < 4){
     $("nextBtn").disabled = false;
     $("nextBtn").textContent = "Siguiente paso (" + (game.step + 1) + " de 4)";
@@ -1897,6 +1954,14 @@ function flashActive(value, color, ms){
       setTimeout(() => chip.classList.remove("active"), ms || 220);
     }
   });
+  if (game.mode === "pads"){
+    document.querySelectorAll(".big-pad").forEach(el => {
+      if (Number(el.dataset.pad) === value){
+        el.classList.add("lit");
+        setTimeout(() => el.classList.remove("lit"), ms || 220);
+      }
+    });
+  }
 }
 const HOLD_MIN_BEATS = 0.75;
 function isLongNote(note){
@@ -1984,7 +2049,7 @@ function pressValue(value, velocity, source, eventTimeMs){
     game.counts.wrong++;
     game.wrongPresses.push({value, at: pos});
     game.combo = 0;
-    game.score = Math.max(0, game.score - 25);
+    game.score = Math.max(0, game.score - Logic.WRONG_PRESS_POINTS);
     setFeedback(game.mode === "keys" ? "Esa nota no tocaba ahora." : "Ese pad no tocaba ahora.", "#ff6b6b");
     flashActive(value, "#ff6b6b");
     updateHud();
@@ -2025,13 +2090,16 @@ window.addEventListener("blur", () => {
   [...game.heldValues].forEach(v => releaseValue(v));
 });
 function nextLoopPass(){
-  const passAccuracy = game.notes.length ? game.earned / (game.notes.length * 300) * 100 : 0;
+  const passAccuracy = game.notes.length ? Math.max(0, game.earned -
+    game.counts.wrong * Logic.WRONG_PRESS_POINTS) / (game.notes.length * 300) * 100 : 0;
   game.lastLoopReview = Logic.buildReview(game.notes.map(n => ({
     beat: n.originalBeat, value: n.value,
-    result: n.judged ? n.result : "miss", deltaMs: n.deltaMs
-  })));
+    result: n.judged ? n.result : "miss", deltaMs: n.deltaMs,
+    holdBroken: !!n.holdBroken
+  })), {wrongPresses: game.counts.wrong});
   game.loopStats.passes++;
   game.loopStats.earned += game.earned;
+  game.loopStats.wrong += game.counts.wrong;
   game.loopStats.notes += game.notes.length;
   game.loopStats.bestAccuracy = Math.max(game.loopStats.bestAccuracy, passAccuracy);
   let bpmNote = "";
@@ -2146,7 +2214,9 @@ function tickEngine(){
     return;
   }
   const lastTime = game.notes.length ? game.notes[game.notes.length - 1].time : 0;
-  if (pos > lastTime + 0.45 && pos > 0){
+  const holdEnd = game.notes.reduce((mx, n) =>
+    n.holdState === "holding" ? Math.max(mx, n.time + n.durSec) : mx, 0);
+  if (pos > Math.max(lastTime + 0.45, holdEnd + 0.05) && pos > 0){
     if (game.state === "preview"){
       stopToIdle("Vista previa terminada. Cuando quieras, dale a Empezar.");
     } else if (game.state === "playing" && !loopActive()){
@@ -2553,7 +2623,7 @@ function padsTimelineLayout(){
   const lanes = padsLanes();
   const gutter = viewW < 560 ? 88 : 132;
   const top = 40, bottom = viewH - 20;
-  const laneH = Math.max(34, (bottom - top) / lanes.length);
+  const laneH = (bottom - top) / lanes.length;
   const playheadX = gutter + (viewW - gutter) * 0.32;
   const pxPerBeat = (viewW - gutter) / 9;
   return {lanes, gutter, top, bottom, laneH, playheadX, pxPerBeat,
@@ -2788,7 +2858,7 @@ function renderLessonList(){
       '<span class="lm"><span>' + (lesson.mode === "keys" ? "Keys" : "Pads") + " · " + lesson.genre +
       " · " + lesson.bpm + " BPM</span>" + dots + "</span>" +
       '<span class="lm"><span>pasos ' + stepsDone + '/4</span>' +
-      '<span class="stars">' + starHtml(saved.stars || 0) + "</span></span></span>";
+      '<span class="stars">' + starHtml(Logic.lessonStars(saved)) + "</span></span></span>";
     btn.addEventListener("click", () => selectLesson(lesson.id, true));
     box.appendChild(btn);
   });
@@ -2829,10 +2899,12 @@ function firstIncompleteStep(lessonId){
 function renderLessonInfo(){
   const l = game.lesson;
   const idx = (l.mode === "keys" ? KEYS_LESSONS : PADS_LESSONS).indexOf(l);
-  $("lessonTitle").innerHTML = (idx >= 0
+  $("lessonTitle").textContent = (idx >= 0
       ? (l.mode === "keys" ? "Keys" : "Pads") + " " + (idx + 1) + " — "
-      : "Mis canciones — ") + l.title +
-    '<span class="genre-chip">' + l.genre + "</span>";
+      : "Mis canciones — ") + l.title;
+  const chip = document.createElement("span");
+  chip.className = "genre-chip"; chip.textContent = l.genre;
+  $("lessonTitle").appendChild(chip);
   const banner = $("lessonBanner");
   const oldArt = banner.querySelector("svg.art");
   if (oldArt) oldArt.remove();
@@ -2965,6 +3037,7 @@ function selectLesson(id, announce){
   stopToIdle(announce ? "Lección lista: " + lesson.title + " (" + lesson.genre + "), paso " +
     game.step + " de 4. Vista previa o Empezar, tú mandas." : null);
   renderLessonList(); renderSteps(); renderChipsAndHelp(); updatePlayModeUI();
+  if (window.__v3) window.__v3.renderPosition();
 }
 function setMode(mode){
   filterState.mode = mode;
@@ -2988,6 +3061,7 @@ $("nextBtn").addEventListener("click", () => {
     document.getElementById("mis-canciones").scrollIntoView();
     return;
   }
+  if (!$("nextBtn").dataset.mastered){ startRun(false); return; }
   if (game.step < 4){
     selectStep(game.step + 1);
     startRun(false);
@@ -3353,7 +3427,7 @@ window.__ritmia = {game, lessons: ALL_LESSONS, courses: COURSES, genres: GENRES,
 let selectedCourseId = COURSES[0].id;
 function courseStateText(lessonId, nextId){
   const saved = progress.lessons[lessonId] || {};
-  if ((saved.stars || 0) >= 1) return '<span class="done">Completada</span>';
+  if (Logic.lessonStars(saved) >= 1) return '<span class="done">Completada</span>';
   if (lessonId === nextId) return "Siguiente recomendada";
   if ((saved.plays || 0) > 0) return "En curso";
   return "Pendiente";
@@ -3429,7 +3503,7 @@ function showCourseDetail(courseId, keepScroll){
       '<span class="genre-chip">' + lesson.genre + "</span>" +
       (isNext ? '<span class="next-badge">Siguiente recomendada</span>' : "") +
       "<br>" + lesson.bpm + " BPM · Nivel " + lesson.diff + " · " + courseStateText(id, nextId) +
-      ' · <span class="stars">' + starHtml(saved.stars || 0) + "</span> " +
+      ' · <span class="stars">' + starHtml(Logic.lessonStars(saved)) + "</span> " +
       "<button class=\"btn secondary small\" type=\"button\" data-goto-lesson=\"" + id + "\">Ir a la lección</button></li>";
   });
   html += "</ol><button class=\"btn\" type=\"button\" data-continue-course=\"" + course.id + "\">" +
@@ -3449,7 +3523,7 @@ function showCourseDetail(courseId, keepScroll){
 
 /* Trofeos y temas: condiciones visibles y comprobables */
 function derivedStats(){
-  const completed = ALL_LESSONS.filter(l => (progress.lessons[l.id] || {}).stars >= 1);
+  const completed = ALL_LESSONS.filter(l => Logic.lessonStars(progress.lessons[l.id]) >= 1);
   const todayKey = Logic.dateKey(new Date());
   const totalMinutes = Object.values(progress.days).reduce((s, v) => s + v, 0) / 60;
   return {
@@ -3469,7 +3543,7 @@ const TROPHIES = [
   {id:"primera", name:"Primera nota", condition:"Completa tu primera lección con al menos 1 estrella.",
    test:s => s.completed >= 1},
   {id:"tres-estrellas", name:"Tres estrellas", condition:"Consigue 3 estrellas en una lección.",
-   test:() => ALL_LESSONS.some(l => (progress.lessons[l.id] || {}).stars >= 3)},
+   test:() => ALL_LESSONS.some(l => Logic.lessonStars(progress.lessons[l.id]) >= 3)},
   {id:"ambos", name:"Keys y Pads", condition:"Completa una lección de Keys y una de Pads.",
    test:s => s.keysDone && s.padsDone},
   {id:"combo20", name:"Combo ×20", condition:"Encadena un combo de 20 notas.",
@@ -3614,7 +3688,7 @@ $("calNextBtn").addEventListener("click", () => {
 /* Tiempo de práctica real: suma segundos mientras se juega o se practica. */
 let practiceTickCount = 0;
 setInterval(() => {
-  if (!["playing","preview"].includes(game.state)) return;
+  if (game.state !== "playing" || game.waiting) return;
   progress.days = Logic.addPracticeTime(progress.days, new Date(), 1);
   practiceTickCount++;
   if (practiceTickCount % 5 === 0){
@@ -3626,7 +3700,8 @@ setInterval(() => {
 }, 1000);
 
 /* Arranque de cursos/progreso y gancho de pruebas */
-applyTheme(progress.theme || "ritmia");
+applyTheme(THEMES.some(t => t.id === progress.theme &&
+  t.unlocked(derivedStats())) ? progress.theme : "ritmia");
 checkUnlocks();
 renderCourses();
 renderProgressSection();
@@ -3635,7 +3710,7 @@ Object.assign(window.__ritmia, {renderCourses, renderProgressSection, continueCo
 </script>
 <script>
 "use strict";
-/* ============ Ritmia v3.0.0 web: latencia, instrumento, Mis canciones ============
+/* ============ Ritmia v3.0.1 web: latencia, instrumento, Mis canciones ============
    Solo en esta web: archivos/links se guardan en tu navegador (IndexedDB).
    Links = reproductor oficial incrustado, sin descargar ni convertir audio. */
 const escHtml = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
@@ -3759,6 +3834,7 @@ function openCalibration(){
   renderLatencyUI();
 }
 function closeCalibration(){
+  stopScheduledAudio();
   V3.calib.timers.forEach(clearTimeout);
   V3.calib.timers = []; V3.calib.active = false;
   $("calibModal").hidden = true;
@@ -3836,6 +3912,7 @@ function finishCalibrationPhase(){
       return;
     }
     const result = Logic.calibrationOffset(V3.calib.taps);
+    result.offsetMs = clamp(result.offsetMs, -100, 250);
     V3.calib.proposed = result.offsetMs;
     $("calibResult").hidden = false;
     $("calibFineRange").value = clamp(result.offsetMs, -100, 250);
@@ -4165,8 +4242,67 @@ function renderPosition(){
   }
   $("handsGuide").innerHTML = handsSvg(usedFingers);
   $("padsToolbar").hidden = game.mode !== "pads";
+  renderPadsBigGrid();
   $("padsTabTocar").setAttribute("aria-pressed", game.playMode === "tocar" ? "true" : "false");
   $("padsTabPractica").setAttribute("aria-pressed", game.playMode === "practica" ? "true" : "false");
+}
+/* Rejilla 4x4 grande durante el juego: protagonista junto al timeline. */
+let padsGridSignature = "";
+function renderPadsBigGrid(){
+  const grid = $("padsBigGrid");
+  if (!grid) return;
+  grid.hidden = game.mode !== "pads" || !game.lesson;
+  if (grid.hidden) return;
+  const used = usedValues();
+  const sig = [game.lesson.id, game.step, progress.padFlip, used.join(",")].join("|");
+  if (sig === padsGridSignature && grid.children.length === 16){
+    updatePadsBigGridState();
+    return;
+  }
+  padsGridSignature = sig;
+  grid.innerHTML = "";
+  for (let disp = 0; disp < 16; disp++){
+    const pad = progress.padFlip ? Math.floor(disp / 4) * 4 + (3 - disp % 4) : disp;
+    const on = used.includes(pad);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "big-pad" + (on ? " used" : " off");
+    btn.dataset.pad = pad;
+    btn.style.background = PAD_COLORS[PADS[pad].type];
+    btn.setAttribute("aria-label", "Pad " + PADS[pad].name + ", tecla " + PADS[pad].key +
+      (on ? ", se usa en este paso" : ", no se usa en este paso"));
+    const name = document.createElement("span");
+    name.className = "bp-name"; name.textContent = PADS[pad].name.toUpperCase();
+    const key = document.createElement("small");
+    key.textContent = "tecla " + PADS[pad].key;
+    btn.appendChild(name); btn.appendChild(key);
+    btn.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      pressValue(pad, 0.95, "big-grid", e.timeStamp);
+    });
+    btn.addEventListener("pointerup", e => releaseValue(pad, e.timeStamp));
+    btn.addEventListener("pointerleave", e => releaseValue(pad, e.timeStamp));
+    grid.appendChild(btn);
+  }
+  updatePadsBigGridState();
+}
+function updatePadsBigGridState(){
+  const grid = $("padsBigGrid");
+  if (!grid || grid.hidden) return;
+  const pos = songPos();
+  let nextPad = null;
+  if (["countdown","playing","preview","paused"].includes(game.state)){
+    const next = game.notes.find(n => !n.judged && n.time >= pos - 0.2);
+    if (next) nextPad = next.value;
+    if (game.waiting && game.waitTracker && game.waitTracker.waitingFor.length)
+      nextPad = game.waitTracker.waitingFor[0];
+  }
+  grid.querySelectorAll(".big-pad").forEach(el => {
+    const pad = Number(el.dataset.pad);
+    el.classList.toggle("next", pad === nextPad);
+    const active = game.active.get(pad);
+    if (active && performance.now() < active.until) el.classList.add("lit");
+  });
 }
 function stopListening(){
   V3.listenTimers.forEach(clearTimeout);
@@ -4280,7 +4416,7 @@ function renderSongs(){
       '<span class="sm"><span class="source-badge">' + escHtml(SOURCE_LABELS[song.source] || song.source) +
       "</span> " + (song.mode === "keys" ? "Keys" : "Pads") + " · " + song.bpm + " BPM · nivel " +
       (song.difficulty || 3) + " · " + song.notes.length + " notas" + duration +
-      ' · <span class="stars">' + starHtml(saved.stars || 0) + "</span></span>" +
+      ' · <span class="stars">' + starHtml(Logic.lessonStars(saved)) + "</span></span>" +
       (song.source === "audio" && song.analysis
         ? '<label style="font-size:.82rem;color:var(--muted)">Densidad del chart ' +
           '<input type="range" min="10" max="100" step="5" value="' +
@@ -4310,17 +4446,26 @@ function renderSongs(){
       const title = prompt("Nuevo título para tu canción:", song.title);
       if (title && title.trim()){
         song.title = title.trim();
-        await saveSong(song);
+        try { await saveSong(song); } catch (err) { setFeedback(err.message, "#ff6b6b"); return; }
+        if (game.customSongId === song.id && game.lesson){
+          game.lesson.title = song.title; renderLessonInfo(); renderPosition();
+        }
       }
     }));
   list.querySelectorAll("[data-song-delete]").forEach(btn =>
     btn.addEventListener("click", async () => {
       const song = V3.songs.find(s => s.id === btn.dataset.songDelete);
       if (!song || !confirm("¿Borrar «" + song.title + "» de Mis canciones?")) return;
-      await idbDelete(song.id);
+      const wasPlaying = game.customSongId === song.id;
+      try { await idbDelete(song.id); }
+      catch (err) { setFeedback("No se pudo borrar: " + err.message, "#ff6b6b"); return; }
       V3.songs = V3.songs.filter(s => s.id !== song.id);
       delete window.__customLessons["song-" + song.id];
       if (V3.currentSong && V3.currentSong.id === song.id) V3.currentSong = null;
+      if (wasPlaying){
+        stopToIdle("Canción borrada. Elige otra lección o canción.");
+        selectLesson(game.mode === "pads" ? PADS_LESSONS[0].id : KEYS_LESSONS[0].id, false);
+      }
       renderSongs();
     }));
   list.querySelectorAll("[data-song-density]").forEach(range =>
@@ -4330,9 +4475,11 @@ function renderSongs(){
       song.density = Number(range.value) / 100;
       const chart = Logic.chartFromAnalysis(song.analysis,
         {mode: song.mode, density: song.density, bpm: song.bpm});
+      if (!chart.notes.length){ setFeedback("Esa densidad deja el chart vacío; no se guarda.", "#ff9f43"); renderSongs(); return; }
       song.notes = chart.notes; song.totalBeats = chart.totalBeats;
       song.totalBars = chart.totalBars; song.difficulty = chart.difficulty;
-      await saveSong(song);
+      try { await saveSong(song); } catch (err) { setFeedback(err.message, "#ff6b6b"); return; }
+      if (game.customSongId === song.id) registerSong(song);
       setFeedback("Chart de «" + song.title + "» regenerado con densidad " +
         range.value + " %: " + song.notes.length + " notas.", "#35d0a5");
     }));
@@ -4409,6 +4556,7 @@ function midiChartPreview(){
 }
 $("midiFileInput").addEventListener("change", async e => {
   const file = e.target.files[0];
+  e.target.value = "";
   if (!file) return;
   try {
     const buffer = await file.arrayBuffer();
@@ -4437,6 +4585,10 @@ async function savePendingMidi(play){
   const pending = V3.pendingMidi;
   const chart = midiChartPreview();
   if (!pending || !chart) return;
+  if (!chart.notes.length){
+    $("midiImportStatus").textContent = "Esa pista/densidad no deja notas jugables. Prueba otra pista o más densidad.";
+    return;
+  }
   const song = {
     id: newSongId(), title: pending.file.name.replace(/\.(mid|midi)$/i, ""),
     source: "midi", mode: chart.mode, bpm: chart.bpm, notes: chart.notes,
@@ -4474,6 +4626,7 @@ function audioChartPreview(){
 }
 $("audioFileInput").addEventListener("change", async e => {
   const file = e.target.files[0];
+  e.target.value = "";
   if (!file) return;
   $("audioImportStatus").textContent = "Decodificando y analizando «" + file.name +
     "» en tu navegador (no se sube a ningún servidor)…";
@@ -4505,6 +4658,10 @@ async function savePendingAudio(play, chartOverride){
   const pending = V3.pendingAudio;
   const chart = chartOverride || audioChartPreview();
   if (!pending || !chart) return null;
+  if (!chart.notes.length){
+    $("audioImportStatus").textContent = "No se detectaron golpes para crear el chart. Sube la densidad o grábalo tocando encima.";
+    return null;
+  }
   const song = {
     id: newSongId(), title: pending.file.name.replace(/\.[^.]+$/, ""),
     source: "audio", mode: chart.mode, bpm: chart.bpm, notes: chart.notes,
@@ -4601,6 +4758,7 @@ function embedWrapFor(link){
     return embed.wrap;
   }
   stopEmbedPlayback();
+  if (embed.wrap && embed.wrap.parentElement) embed.wrap.remove();
   const wrap = document.createElement("div");
   wrap.className = "embed-wrap" + (link.platform === "youtube" ? " ratio" : " spotify");
   wrap.innerHTML = '<div class="embed-host" style="width:100%;height:100%"></div>';
@@ -4612,9 +4770,16 @@ function embedWrapFor(link){
 async function ensureEmbedPlayer(link, container){
   const wrap = embedWrapFor(link);
   if (container && wrap.parentElement !== container) container.appendChild(wrap);
-  const embed = V3.embed;
+  let embed = V3.embed;
   if (embed.ready) return embed;
-  if (embed.error) throw new Error(embed.error);
+  if (embed.error){
+    /* Reintento limpio: un error de red no bloquea ese link para siempre. */
+    if (embed.wrap && embed.wrap.parentElement) embed.wrap.remove();
+    V3.embed = {wrap: null, platform: null, id: null, player: null, controller: null,
+      ready: false, error: null, lastPosSec: 0, lastPosAt: performance.now(),
+      paused: true, seekTarget: null, seekStartedAt: 0};
+    return ensureEmbedPlayer(link, container);
+  }
   if (link.platform === "youtube"){
     await loadScriptOnce("https://www.youtube.com/iframe_api");
     await new Promise((resolve, reject) => {
@@ -4633,7 +4798,18 @@ async function ensureEmbedPlayer(link, container){
                 : "YouTube no pudo reproducir este vídeo aquí (error " + e.data + ").";
               reject(new Error(embed.error));
             },
-            onStateChange: (e) => { embed.paused = e.data !== YT.PlayerState.PLAYING; }
+            onStateChange: (e) => {
+              embed.paused = e.data !== YT.PlayerState.PLAYING;
+              if (e.data === YT.PlayerState.ENDED &&
+                  ["playing","preview"].includes(game.state) && game.externalClock){
+                if (game.state === "preview") stopToIdle("Vista previa terminada.");
+                else finishRun(false);
+              } else if (e.data === YT.PlayerState.PAUSED &&
+                  game.state === "playing" && game.externalClock &&
+                  performance.now() - (embed.commandAt || 0) > 900){
+                pauseRun();
+              }
+            }
           }
         });
       };
@@ -4660,6 +4836,16 @@ async function ensureEmbedPlayer(link, container){
               embed.lastPosSec = (e.data.position || 0) / 1000;
               embed.lastPosAt = performance.now();
               embed.paused = !!e.data.isPaused;
+              const dur = (e.data.duration || 0) / 1000;
+              if (dur && embed.lastPosSec >= dur - 0.4 && e.data.isPaused &&
+                  ["playing","preview"].includes(game.state) && game.externalClock){
+                if (game.state === "preview") stopToIdle("Vista previa terminada.");
+                else finishRun(false);
+              } else if (e.data.isPaused && game.state === "playing" &&
+                  game.externalClock &&
+                  performance.now() - (embed.commandAt || 0) > 900){
+                pauseRun();
+              }
             });
           });
       };
@@ -4687,12 +4873,14 @@ function embedTimeSec(){
 }
 function embedPlay(){
   const embed = V3.embed;
+  embed.commandAt = performance.now();
   if (embed.platform === "youtube" && embed.player) embed.player.playVideo();
   if (embed.platform === "spotify" && embed.controller) embed.controller.play();
   embed.paused = false;
 }
 function embedPause(){
   const embed = V3.embed;
+  embed.commandAt = performance.now();
   if (embed.platform === "youtube" && embed.player) embed.player.pauseVideo();
   if (embed.platform === "spotify" && embed.controller) embed.controller.pause();
   embed.paused = true;
@@ -4767,6 +4955,7 @@ $("linkChartSelect").addEventListener("change", e => {
 });
 $("linkMidiInput").addEventListener("change", async e => {
   const file = e.target.files[0];
+  e.target.value = "";
   if (!file || !V3.pendingLink) return;
   try {
     const parsed = Logic.parseMidiFile(new Uint8Array(await file.arrayBuffer()));
@@ -4787,7 +4976,7 @@ $("linkMidiInput").addEventListener("change", async e => {
 async function savePendingLink(){
   const pending = V3.pendingLink;
   if (!pending) return null;
-  if (!pending.chart){
+  if (!pending.chart || !pending.chart.notes || !pending.chart.notes.length){
     $("linkStatus").textContent =
       "Falta el chart: grábalo tocando encima, elige uno de tu biblioteca o importa un MIDI.";
     return null;
@@ -5041,6 +5230,7 @@ function renderSetupTextOnly(){
 window.__v3Hooks = {
   onStart: function(){
     stopListening();
+    renderPadsBigGrid();
     $("positionPanel").hidden = true;
     const song = V3.currentSong;
     const isCurrent = song && game.customSongId === song.id;
@@ -5075,7 +5265,8 @@ window.__v3Hooks = {
     if (!song || game.customSongId !== song.id) return;
     if (song.source === "audio"){
       if (resuming){
-        startBackingAt(Math.max(0, V3.backing.pausedPos || 0), 0);
+        const pausedPos = V3.backing.pausedPos || 0;
+        startBackingAt(Math.max(0, pausedPos), pausedPos < 0 ? -pausedPos : 0);
       } else {
         V3.backing.pausedPos = songPos();
         stopBackingSource();
@@ -5086,6 +5277,7 @@ window.__v3Hooks = {
     }
   },
   onStop: function(){
+    stopListening();
     stopBackingSource();
     if (game.externalClock){ embedPause(); game.externalClock = null; }
     $("embedSlot").hidden = true;
@@ -5135,15 +5327,7 @@ Object.assign(window.__ritmia, {v3: window.__v3});
   renderMusicUI();
   renderPosition();
   renderDeviceUI();
-  try {
-    V3.songs = (await idbAll() || []).sort((a, b) => b.createdAt - a.createdAt);
-    V3.songs.forEach(registerSong);
-  } catch (e) {
-    $("storageLine").textContent =
-      "IndexedDB no está disponible en este navegador: Mis canciones no podrá guardar archivos aquí.";
-  }
-  renderSongs();
-  /* Vigila cambios de lección/paso/modo/dispositivo para refrescar paneles. */
+  setInterval(updatePadsBigGridState, 120);
   let signature = "";
   setInterval(() => {
     const sig = [game.mode, game.lesson && game.lesson.id, game.step,
@@ -5156,6 +5340,17 @@ Object.assign(window.__ritmia, {v3: window.__v3});
       if (["idle","finished"].includes(game.state)) $("positionPanel").hidden = false;
     }
   }, 600);
+  try {
+    V3.songs = (await idbAll() || [])
+      .filter(song => song && song.id && Array.isArray(song.notes) && song.notes.length &&
+        isFinite(song.bpm) && song.bpm > 0)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    V3.songs.forEach(registerSong);
+  } catch (e) {
+    $("storageLine").textContent =
+      "IndexedDB no está disponible en este navegador: Mis canciones no podrá guardar archivos aquí.";
+  }
+  renderSongs();
 })();
 </script>
 </body>

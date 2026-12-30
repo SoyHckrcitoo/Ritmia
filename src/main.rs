@@ -83,7 +83,10 @@ fn procedural_icon() -> egui::IconData {
 fn main() {
     profile::log_line(&format!("inicio Ritmia {}", update::CURRENT_VERSION));
     std::panic::set_hook(Box::new(|info| {
+        // Registrar y también enseñar: sustituir el hook por defecto sin
+        // imprimir dejaba los cierres sin ninguna pista en consola.
         profile::log_line(&format!("PANIC: {info}"));
+        eprintln!("Ritmia se ha cerrado por un error interno: {info}");
     }));
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

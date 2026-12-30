@@ -30,7 +30,12 @@ pub fn parse_note_message(msg: &[u8]) -> Option<(u8, u8, bool, u8)> {
     }
     let status = msg[0] & 0xF0;
     let channel = msg[0] & 0x0F;
-    let (note, velocity) = (msg[1] & 0x7F, msg[2] & 0x7F);
+    // Los bytes de datos MIDI nunca llevan el bit alto; si lo llevan es
+    // un mensaje corrupto, no una nota 127 a velocidad 127.
+    if msg[1] & 0x80 != 0 || msg[2] & 0x80 != 0 {
+        return None;
+    }
+    let (note, velocity) = (msg[1], msg[2]);
     match status {
         0x90 if velocity > 0 => Some((note, velocity, true, channel)),
         0x90 | 0x80 => Some((note, velocity, false, channel)),
@@ -51,7 +56,9 @@ pub fn event_instant(
     received_at: Instant,
 ) -> Instant {
     if let Some((prev_stamp, prev_at)) = prev {
-        if stamp_us > prev_stamp {
+        // `>=`: las notas de un acorde comparten timestamp y deben
+        // fecharse igual. Stamp 0 = driver sin reloj: no corregir.
+        if stamp_us > 0 && stamp_us >= prev_stamp {
             let delta = Duration::from_micros(stamp_us - prev_stamp);
             if delta < Duration::from_secs(10) {
                 let predicted = prev_at + delta;
@@ -93,6 +100,9 @@ impl MidiEngine {
     }
 
     /// Vuelve a enumerar entradas sin reiniciar la app.
+    /// Si el dispositivo conectado ya no está (desenchufado en caliente),
+    /// se marca desconectado: antes seguía «conectado» para siempre,
+    /// con las notas colgadas y sin forma de reconectar desde la UI.
     pub fn refresh(&mut self) {
         match MidiInput::new("Ritmia") {
             Ok(input) => {
@@ -101,6 +111,17 @@ impl MidiEngine {
                     .iter()
                     .filter_map(|p| input.port_name(p).ok())
                     .collect();
+                if let Some(name) = &self.connected {
+                    if !self.ports.iter().any(|p| p == name) {
+                        let name = name.clone();
+                        self.connection = None;
+                        self.connected = None;
+                        self.status = format!(
+                            "Instrumento desconectado: {name}. Vuelve a conectarlo y pulsa «Buscar dispositivos»."
+                        );
+                        return;
+                    }
+                }
                 if self.connected.is_none() {
                     self.status = if self.ports.is_empty() {
                         "Sin dispositivo MIDI (usa teclado o ratón)".into()
@@ -110,21 +131,27 @@ impl MidiEngine {
                 }
             }
             Err(e) => {
+                crate::profile::log_line(&format!("MIDI no disponible: {e}"));
                 self.ports.clear();
-                self.status = format!("MIDI no disponible: {e}");
+                self.connection = None;
+                self.connected = None;
+                self.status = "MIDI no disponible en este equipo (usa teclado o ratón)".into();
             }
         }
     }
 
     pub fn connect(&mut self, name: &str) -> Result<(), String> {
         self.disconnect();
-        let mut input = MidiInput::new("Ritmia").map_err(|e| e.to_string())?;
+        let mut input = MidiInput::new("Ritmia").map_err(|e| {
+            crate::profile::log_line(&format!("error al abrir MIDI: {e}"));
+            "MIDI no disponible en este equipo".to_string()
+        })?;
         input.ignore(Ignore::None);
         let port = input
             .ports()
             .into_iter()
             .find(|p| input.port_name(p).map(|n| n == name).unwrap_or(false))
-            .ok_or_else(|| format!("no se encuentra la entrada «{name}»"))?;
+            .ok_or_else(|| format!("No se encuentra la entrada «{name}»: ¿sigue conectado?"))?;
         let tx = self.tx.clone();
         // Estado del callback: último (timestamp del driver, instante real).
         let mut last: Option<(u64, Instant)> = None;
@@ -149,7 +176,10 @@ impl MidiEngine {
                 },
                 (),
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| {
+                crate::profile::log_line(&format!("error al conectar MIDI «{name}»: {e}"));
+                format!("No se pudo abrir «{name}»: puede estar en uso por otro programa")
+            })?;
         self.connection = Some(conn);
         self.connected = Some(name.to_string());
         self.status = format!("MIDI conectado: {name}");
@@ -159,6 +189,11 @@ impl MidiEngine {
     pub fn disconnect(&mut self) {
         self.connection = None;
         self.connected = None;
+        self.status = if self.ports.is_empty() {
+            "Sin dispositivo MIDI (usa teclado o ratón)".into()
+        } else {
+            format!("{} entrada(s) MIDI disponible(s)", self.ports.len())
+        };
     }
 
     /// Conecta al puerto guardado o, si no hay, al primero disponible.
@@ -169,8 +204,11 @@ impl MidiEngine {
             .map(|s| s.to_string())
             .or_else(|| self.ports.first().cloned());
         if let Some(name) = target {
+            if self.connected.as_deref() == Some(name.as_str()) {
+                return; // ya conectado a ese puerto: no reiniciar la conexión
+            }
             if let Err(e) = self.connect(&name) {
-                self.status = format!("No se pudo conectar MIDI: {e}");
+                self.status = e;
             }
         }
     }
@@ -209,5 +247,53 @@ mod tests {
             event_instant(Some((1_000_000, t0)), 500_000, received_late),
             received_late
         );
+    }
+    #[test]
+    fn parseo_rechaza_bytes_corruptos_y_acorde_mismo_stamp() {
+        assert_eq!(parse_note_message(&[0x90, 0xFF, 0xFF]), None);
+        assert_eq!(parse_note_message(&[0x90, 60, 0x80]), None);
+        // Acorde: mismo timestamp del driver, misma fecha para ambas.
+        let t0 = Instant::now();
+        let received = t0 + Duration::from_millis(30);
+        assert_eq!(event_instant(Some((1_000_000, t0)), 1_000_000, received), t0);
+        // Driver sin reloj (stamp 0): fecha de recepción.
+        assert_eq!(event_instant(Some((0, t0)), 0, received), received);
+    }
+
+    #[test]
+    fn refresh_marca_desconexion_en_caliente() {
+        let (tx, rx) = channel();
+        let mut e = MidiEngine {
+            ports: vec!["Instrumento que ya no está".into()],
+            connected: Some("Instrumento que ya no está".into()),
+            status: "MIDI conectado".into(),
+            connection: None,
+            tx,
+            rx,
+        };
+        e.refresh();
+        assert!(e.connected.is_none(), "sigue «conectado» a un puerto ausente");
+        assert!(
+            e.status.contains("desconectado") || e.status.contains("no disponible"),
+            "{}",
+            e.status
+        );
+    }
+    #[test]
+    fn auto_connect_con_puerto_ausente_no_inventa_conexion() {
+        let (tx, rx) = channel();
+        let mut e = MidiEngine {
+            ports: Vec::new(),
+            connected: Some("Puerto Ausente XYZ".into()),
+            status: "MIDI conectado".into(),
+            connection: None,
+            tx,
+            rx,
+        };
+        // refresh lo marcará desconectado (no está en la enumeración real)
+        // y auto_connect no debe inventar una conexión: queda sin conectar
+        // pero con estado en español, sin panic.
+        e.auto_connect(Some("Puerto Ausente XYZ"));
+        assert!(e.connected.is_none());
     }
 }

@@ -5,7 +5,7 @@
 #   bash packaging/macos/package.sh arm64 <ruta-al-binario> [version] [carpeta-salida]
 #
 # Ejemplo CI:
-#   bash packaging/macos/package.sh arm64 target/aarch64-apple-darwin/release/ritmia 3.0.0 dist
+#   bash packaging/macos/package.sh arm64 target/aarch64-apple-darwin/release/ritmia 3.0.1 dist
 #
 # Salida: dist/Ritmia-Mac-AppleSilicon.dmg  (arm64, unico Mac;
 # Mac Intel esta excluido por orden del usuario y aqui se rechaza)
@@ -21,7 +21,7 @@ set -euo pipefail
 
 ARCH="${1:-}"
 BINARY="${2:-}"
-VERSION="${3:-3.0.0}"
+VERSION="${3:-3.0.1}"
 OUT_DIR="${4:-dist}"
 
 case "$ARCH" in

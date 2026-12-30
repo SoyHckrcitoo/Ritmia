@@ -73,7 +73,7 @@ pub fn advice(notes: &[ReviewNote], mode: Mode, wrong: u32) -> String {
     let bars = inconsistent_bars(notes);
     let mut tips: Vec<String> = Vec::new();
     if late > early * 2 && late >= 3 {
-        tips.push("Predominan las notas tardes (moradas): anticipa el golpe, piensa en el pulso anterior. Si te pasa siempre, sube el offset de calibración en Ajustes.".into());
+        tips.push("Predominan las notas tardes (moradas): anticipa el golpe, piensa en el pulso anterior. Si te pasa siempre, sube el desfase de calibración en Ajustes.".into());
     } else if early > late * 2 && early >= 3 {
         tips.push("Predominan las notas adelantadas (naranjas): espera al pulso, no te lances. Practica con el metrónomo a corcheas.".into());
     }
@@ -116,6 +116,10 @@ pub struct AutoBpm {
 impl AutoBpm {
     /// Empieza bajo (70% del objetivo, redondeado a 5) y sube de 10 en 10.
     pub fn new(target: f32) -> Self {
+        // Objetivo saneado: el slider de Práctica llega a 200 BPM; un
+        // chart a 240 o un bpm corrupto no debe dejar el Auto BPM
+        // persiguiendo un objetivo inalcanzable.
+        let target = if target.is_finite() { target.clamp(40.0, 200.0) } else { 80.0 };
         let start = ((target * 0.7) / 5.0).round() * 5.0;
         Self { current: start.max(40.0).min(target), target, enabled: true }
     }
@@ -205,7 +209,8 @@ pub fn minutes_on(practice_secs: &HashMap<String, u64>, day: i64) -> f32 {
 }
 
 pub fn daily_goal_met(practice_secs: &HashMap<String, u64>, day: i64, goal_min: f32) -> bool {
-    minutes_on(practice_secs, day) >= goal_min
+    // Objetivo 0/negativo/NaN no cuenta como cumplido sin practicar.
+    goal_min.is_finite() && goal_min > 0.0 && minutes_on(practice_secs, day) >= goal_min
 }
 
 /// Lunes de la semana que contiene `day` (días desde epoch; 1970-01-01 fue jueves).
@@ -218,7 +223,9 @@ pub fn week_start(day: i64) -> i64 {
 /// Días de esta semana con objetivo diario cumplido.
 pub fn week_goal_days(practice_secs: &HashMap<String, u64>, day: i64, goal_min: f32) -> u32 {
     let start = week_start(day);
-    (0..7).filter(|i| daily_goal_met(practice_secs, start + i, goal_min)).count() as u32
+    // Solo hasta hoy: días futuros de la semana no cuentan aunque el
+    // perfil traiga práctica «del futuro» (reloj cambiado).
+    (start..=day).filter(|d| daily_goal_met(practice_secs, *d, goal_min)).count() as u32
 }
 
 /// Objetivo semanal: objetivo diario alcanzado en >= 3 días de la semana.
@@ -309,7 +316,17 @@ pub fn lesson_steps(events: &[Event]) -> Vec<Vec<Event>> {
         }
     }
     let mut seen: Vec<f32> = Vec::new();
-    let ranks: Vec<u8> = events.iter().map(|e| event_rank(e, &first_targets, &mut seen)).collect();
+    let mut ranks: Vec<u8> = events.iter().map(|e| event_rank(e, &first_targets, &mut seen)).collect();
+    // Si ningún evento es «base» (chart que empieza en contratiempo con
+    // objetivos nuevos), el Paso 1 quedaría vacío: se normaliza para que
+    // el rango mínimo sea el Paso 1.
+    if let Some(min) = ranks.iter().min().copied() {
+        if min > 0 {
+            for r in ranks.iter_mut() {
+                *r -= min;
+            }
+        }
+    }
     (0..4u8)
         .map(|step| {
             events
@@ -358,7 +375,7 @@ pub fn course_progress(
         } else if next.is_none() {
             next = Some(*id);
         }
-        star_sum += stars.get(*id).copied().unwrap_or(0) as u32;
+        star_sum += stars.get(*id).copied().unwrap_or(0).min(3) as u32;
     }
     CourseProgress {
         completed: done,
@@ -399,7 +416,12 @@ pub const RANKS: &[Rank] = &[
 
 /// Puntos de constancia: participación, no precisión.
 pub fn consistency_points(total_practice_min: f32, lessons_completed: u32, active_days: u32) -> u64 {
-    total_practice_min as u64 + lessons_completed as u64 * 5 + active_days as u64 * 10
+    let mins = if total_practice_min.is_finite() && total_practice_min > 0.0 {
+        total_practice_min as u64
+    } else {
+        0
+    };
+    mins + lessons_completed as u64 * 5 + active_days as u64 * 10
 }
 
 pub fn rank_index(points: u64) -> usize {
@@ -542,6 +564,40 @@ mod tests {
             .sum();
         assert!((course_duration_min(course, &lessons) - expected).abs() < 0.001);
         assert!(expected > 10.0);
+    }
+
+    #[test]
+    fn pasos_nunca_vacios_aunque_empiece_en_contratiempo() {
+        // Chart sin ningún evento en tiempo fuerte: antes Paso 1-3 vacíos.
+        let events = vec![
+            Event { beat: 0.25, target: 60 },
+            Event { beat: 0.75, target: 64 },
+            Event { beat: 1.25, target: 67 },
+        ];
+        let steps = lesson_steps(&events);
+        assert!(!steps[0].is_empty(), "paso 1 vacío: {steps:?}");
+        assert_eq!(steps[3].len(), 3);
+    }
+
+    #[test]
+    fn objetivo_cero_no_se_cumple_sin_practicar() {
+        let secs: HashMap<String, u64> = HashMap::new();
+        assert!(!daily_goal_met(&secs, 20000, 0.0));
+        assert!(!daily_goal_met(&secs, 20000, f32::NAN));
+        // Práctica futura no completa la semana de hoy.
+        let monday = days_from_civil(2026, 12, 21);
+        let mut future: HashMap<String, u64> = HashMap::new();
+        for i in 1..=3 {
+            future.insert((monday + i).to_string(), 600);
+        }
+        assert_eq!(week_goal_days(&future, monday, 5.0), 0);
+    }
+
+    #[test]
+    fn auto_bpm_objetivo_saneado() {
+        assert_eq!(AutoBpm::new(240.0).target, 200.0);
+        assert_eq!(AutoBpm::new(f32::NAN).target, 80.0);
+        assert!(AutoBpm::new(30.0).current <= 40.0);
     }
 
     #[test]

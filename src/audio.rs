@@ -127,7 +127,10 @@ impl PianoVoice {
         for i in 0..PARTIALS {
             self.phases[i] += TAU * self.partial_freqs[i] * dt;
             if self.phases[i] > TAU {
-                self.phases[i] -= TAU;
+                // Módulo, no resta: en parciales muy agudos el incremento
+                // por muestra supera TAU y la fase crecía sin fin
+                // (seno impreciso/ruido en notas extremas).
+                self.phases[i] %= TAU;
             }
             // Batido suave de cuerdas dobles en los parciales graves.
             let beat = if i < 3 {
@@ -390,7 +393,7 @@ impl SampleVoice {
             return 0.0;
         }
         let idx = self.pos.floor();
-        if idx < 0.0 || idx as usize >= self.data.len() {
+        if !idx.is_finite() || idx < 0.0 || idx as usize >= self.data.len() {
             self.pos = self.data.len() as f64;
             return 0.0;
         }
@@ -422,7 +425,7 @@ impl Voice {
             Voice::Click(v) => v.t < v.dur(),
             Voice::Bass(v) => v.t < v.dur,
             Voice::Pad(v) => v.t < v.dur,
-            Voice::Sample(v) => (v.pos as usize) < v.data.len(),
+            Voice::Sample(v) => v.pos.is_finite() && (v.pos as usize) < v.data.len(),
         }
     }
 
@@ -483,6 +486,39 @@ fn default_layer_gains() -> LayerGains {
     ]
 }
 
+/// Ganancia 0..=1 saneada: un NaN guardado dejaba la salida en silencio
+/// (soft_limit(NaN)=0) hasta reiniciar.
+fn sane_gain(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// Lock de voces sin panic: si un hilo murió con el lock tomado, el
+/// callback de audio no debe morir también (silencio para siempre).
+fn lock_voices(
+    voices: &Arc<Mutex<Vec<Voice>>>,
+) -> std::sync::MutexGuard<'_, Vec<Voice>> {
+    voices.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Añade una voz robando la más antigua si no hay sitio, pero nunca la
+/// base importada (Sample) ni la música si hay otra candidata: antes
+/// `remove(0)` echaba la base a mitad de canción al llenarse de notas.
+fn push_voice(vs: &mut Vec<Voice>, v: Voice) {
+    if vs.len() >= MAX_VOICES {
+        let victim = vs
+            .iter()
+            .position(|x| !x.is_music())
+            .or_else(|| vs.iter().position(|x| !matches!(x, Voice::Sample(_))))
+            .unwrap_or(0);
+        vs.remove(victim);
+    }
+    vs.push(v);
+}
+
 pub struct AudioEngine {
     _stream: Option<cpal::Stream>,
     /// Frames del buffer de salida elegido (None = el del sistema).
@@ -499,12 +535,25 @@ pub struct AudioEngine {
 impl AudioEngine {
     pub fn new(volume: f32, muted: bool) -> Self {
         let voices = Arc::new(Mutex::new(Vec::<Voice>::new()));
-        let vol = Arc::new(AtomicU32::new(volume.clamp(0.0, 1.0).to_bits()));
+        let vol = Arc::new(AtomicU32::new(sane_gain(volume).to_bits()));
         let mute = Arc::new(AtomicBool::new(muted));
         let layers = default_layer_gains();
         match Self::build_stream(voices.clone(), vol.clone(), mute.clone(), layers.clone()) {
             Ok((stream, name, buffer_frames, sample_rate)) => {
-                let _ = stream.play();
+                if let Err(e) = stream.play() {
+                    crate::profile::log_line(&format!("audio: play() falló: {e}"));
+                    return Self {
+                        _stream: None,
+                        buffer_frames: None,
+                        sample_rate: 0.0,
+                        voices,
+                        volume: vol,
+                        muted: mute,
+                        layers,
+                        status: "Sin sonido: no se pudo arrancar la salida de audio (la app sigue funcionando)".into(),
+                        seed_counter: 0x1234_5678,
+                    };
+                }
                 Self {
                     _stream: Some(stream),
                     buffer_frames,
@@ -531,7 +580,10 @@ impl AudioEngine {
                 volume: vol,
                 muted: mute,
                 layers,
-                status: format!("Sin sonido (la app sigue funcionando): {e}"),
+                status: {
+                    crate::profile::log_line(&format!("audio no disponible: {e}"));
+                    "Sin sonido: no se pudo abrir la salida de audio (la app sigue funcionando)".into()
+                },
                 seed_counter: 0x1234_5678,
             },
         }
@@ -555,10 +607,32 @@ impl AudioEngine {
         let host = cpal::default_host();
         let device = host.default_output_device().ok_or("no hay dispositivo de salida")?;
         let name = device.name().unwrap_or_else(|_| "salida por defecto".into());
-        let config = device.default_output_config().map_err(|e| e.to_string())?;
+        let config = device
+            .default_output_config()
+            .map_err(|e| format!("sin configuración de salida: {e}"))?;
         let sr = config.sample_rate().0 as f32;
         let channels = config.channels() as usize;
-        let err_fn = |e| crate::profile::log_line(&format!("error de audio: {e}"));
+        if channels == 0 || sr <= 0.0 {
+            // chunks_mut(0) en el callback sería un panic en el hilo de audio.
+            return Err("la salida de audio no declara canales ni frecuencia válidos".into());
+        }
+        // Sin freno, un dispositivo desenchufado puede llamar al error
+        // en bucle y llenar el log sin rotación.
+        let last_err_log = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let err_fn = Arc::new(move |e| {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let last = last_err_log.load(Ordering::Relaxed);
+            if now >= last + 60
+                && last_err_log
+                    .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+            {
+                crate::profile::log_line(&format!("error de audio: {e}"));
+            }
+        });
 
         // Latencia mínima: prueba buffers fijos pequeños (128 → 256 → 512
         // frames) dentro del rango que el dispositivo declara soportar y,
@@ -583,6 +657,7 @@ impl AudioEngine {
                 let volume = volume.clone();
                 let muted = muted.clone();
                 let layers = layers.clone();
+                let err_fn = err_fn.clone();
                 device.build_output_stream(
                     &$stream_config,
                     move |data: &mut [$t], _: &cpal::OutputCallbackInfo| {
@@ -597,7 +672,7 @@ impl AudioEngine {
                             f32::from_bits(layers[2].load(Ordering::Relaxed)),
                             f32::from_bits(layers[3].load(Ordering::Relaxed)),
                         ];
-                        let mut vs = voices.lock().unwrap();
+                        let mut vs = lock_voices(&voices);
                         // Ganancias de pan una vez por buffer, no por muestra.
                         let mut pan_gains = [(0.0f32, 0.0f32); MAX_VOICES];
                         for (i, v) in vs.iter().enumerate().take(MAX_VOICES) {
@@ -627,7 +702,7 @@ impl AudioEngine {
                         }
                         vs.retain(|v| v.alive());
                     },
-                    err_fn,
+                    move |e| err_fn(e),
                     None,
                 )
             }};
@@ -645,15 +720,44 @@ impl AudioEngine {
             };
             let built = match config.sample_format() {
                 cpal::SampleFormat::F32 => make!(f32, |s: f32| s, stream_config),
+                cpal::SampleFormat::F64 => make!(f64, |s: f32| s as f64, stream_config),
+                cpal::SampleFormat::I8 => {
+                    make!(i8, |s: f32| (s * i8::MAX as f32) as i8, stream_config)
+                }
                 cpal::SampleFormat::I16 => {
                     make!(i16, |s: f32| (s * i16::MAX as f32) as i16, stream_config)
                 }
+                cpal::SampleFormat::I32 => {
+                    make!(i32, |s: f32| (s * i32::MAX as f32) as i32, stream_config)
+                }
+                cpal::SampleFormat::I64 => {
+                    make!(i64, |s: f32| (s as f64 * i64::MAX as f64) as i64, stream_config)
+                }
+                cpal::SampleFormat::U8 => make!(
+                    u8,
+                    |s: f32| ((s * 0.5 + 0.5) * u8::MAX as f32) as u8,
+                    stream_config
+                ),
                 cpal::SampleFormat::U16 => make!(
                     u16,
                     |s: f32| ((s * 0.5 + 0.5) * u16::MAX as f32) as u16,
                     stream_config
                 ),
-                other => return Err(format!("formato de audio no soportado: {other:?}")),
+                cpal::SampleFormat::U32 => make!(
+                    u32,
+                    |s: f32| ((s as f64 * 0.5 + 0.5) * u32::MAX as f64) as u32,
+                    stream_config
+                ),
+                cpal::SampleFormat::U64 => make!(
+                    u64,
+                    |s: f32| ((s as f64 * 0.5 + 0.5) * u64::MAX as f64) as u64,
+                    stream_config
+                ),
+                other => {
+                    return Err(format!(
+                        "formato de audio no soportado: {other:?}; prueba otra salida de sonido"
+                    ))
+                }
             };
             match built {
                 Ok(stream) => return Ok((stream, name, frames, sr)),
@@ -669,7 +773,7 @@ impl AudioEngine {
     }
 
     pub fn set_volume(&self, v: f32) {
-        self.volume.store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        self.volume.store(sane_gain(v).to_bits(), Ordering::Relaxed);
     }
 
     pub fn set_muted(&self, m: bool) {
@@ -681,21 +785,19 @@ impl AudioEngine {
     /// todavía y los valores por defecto ya están equilibrados.
     pub fn set_layer_volumes(&self, piano: f32, drums: f32, metronome: f32) {
         for (slot, v) in self.layers.iter().take(3).zip([piano, drums, metronome]) {
-            slot.store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+            slot.store(sane_gain(v).to_bits(), Ordering::Relaxed);
         }
     }
 
     /// Volumen de la música de fondo (0 = apagada), separado del
     /// instrumento y del metrónomo.
     pub fn set_music_volume(&self, v: f32) {
-        self.layers[3].store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        self.layers[3].store(sane_gain(v).to_bits(), Ordering::Relaxed);
     }
 
     /// Para la música de fondo ya programada (pausa, reinicio, salir).
     pub fn clear_music(&mut self) {
-        if let Ok(mut vs) = self.voices.lock() {
-            vs.retain(|v| !v.is_music());
-        }
+        lock_voices(&self.voices).retain(|v| !v.is_music());
     }
 
     fn midi_freq(midi: u8) -> f32 {
@@ -764,27 +866,28 @@ impl AudioEngine {
         if data.is_empty() || sample_rate == 0 {
             return;
         }
-        let pos = (start_secs.max(0.0) as f64 * sample_rate as f64)
+        let start_secs = if start_secs.is_finite() { start_secs.max(0.0) } else { 0.0 };
+        let pos = (start_secs as f64 * sample_rate as f64)
             .min(data.len().saturating_sub(1) as f64);
+        // Velocidad NaN/infinita: clamp la dejaba pasar y la voz quedaba
+        // zombi en la primera muestra para siempre.
+        let speed = if speed.is_finite() { speed.clamp(0.25, 2.2) } else { 1.0 };
+        let delay = if delay_secs.is_finite() { delay_secs.max(0.0) } else { 0.0 };
         // Directo a la lista (sin robo de voz): el sample es la base y no
         // debe echarlo un golpe del usuario al llenarse las voces.
-        if let Ok(mut vs) = self.voices.lock() {
-            vs.push(Voice::Sample(SampleVoice {
-                data,
-                pos,
-                rate: sample_rate as f32 * speed.clamp(0.25, 2.2),
-                delay: delay_secs.max(0.0),
-                gain: 0.9,
-            }));
-        }
+        lock_voices(&self.voices).push(Voice::Sample(SampleVoice {
+            data,
+            pos,
+            rate: sample_rate as f32 * speed,
+            delay,
+            gain: 0.9,
+        }));
     }
 
     /// Para el archivo importado (pausa, salir, reiniciar). La base
     /// generada no se toca; para todo, `clear_music`.
     pub fn stop_sample(&mut self) {
-        if let Ok(mut vs) = self.voices.lock() {
-            vs.retain(|v| !matches!(v, Voice::Sample(_)));
-        }
+        lock_voices(&self.voices).retain(|v| !matches!(v, Voice::Sample(_)));
     }
 
     fn next_seed(&mut self) -> u32 {
@@ -796,13 +899,7 @@ impl AudioEngine {
     }
 
     fn push(&mut self, v: Voice) {
-        if let Ok(mut vs) = self.voices.lock() {
-            if vs.len() >= MAX_VOICES {
-                // Robo de voz: fuera la más antigua (la primera), no la nueva.
-                vs.remove(0);
-            }
-            vs.push(v);
-        }
+        push_voice(&mut lock_voices(&self.voices), v);
     }
 
     pub fn piano(&mut self, midi: u8, velocity: u8) {
@@ -1327,5 +1424,52 @@ mod tests {
             1.0,
         );
         assert_sana(&pad, "acorde ambiente");
+    }
+    #[test]
+    fn robo_de_voz_no_echa_la_base() {
+        let data: Arc<Vec<f32>> = Arc::new(vec![0.5; 48_000]);
+        let mut vs: Vec<Voice> = vec![Voice::Sample(SampleVoice {
+            data,
+            pos: 0.0,
+            rate: 48_000.0,
+            delay: 0.0,
+            gain: 1.0,
+        })];
+        // Llenar de pianos hasta pasar el máximo: la base sigue.
+        for i in 0..(MAX_VOICES + 20) {
+            push_voice(&mut vs, Voice::Piano(PianoVoice::new(48 + (i % 24) as u8, 100)));
+        }
+        assert_eq!(vs.len(), MAX_VOICES);
+        assert!(
+            vs.iter().any(|v| matches!(v, Voice::Sample(_))),
+            "la base importada fue robada por notas del usuario"
+        );
+    }
+
+    #[test]
+    fn ganancias_y_sample_nan_saneados() {
+        assert_eq!(sane_gain(f32::NAN), 0.0);
+        assert_eq!(sane_gain(f32::INFINITY), 0.0);
+        assert_eq!(sane_gain(2.0), 1.0);
+        // Una voz sample con posición NaN muere, no suena para siempre.
+        let mut v = Voice::Sample(SampleVoice {
+            data: Arc::new(vec![0.5; 100]),
+            pos: f64::NAN,
+            rate: f32::NAN,
+            delay: 0.0,
+            gain: 1.0,
+        });
+        assert_eq!(v.next(SR), 0.0);
+        assert!(!v.alive());
+    }
+
+    #[test]
+    fn piano_agudo_fases_acotadas() {
+        let mut v = PianoVoice::new(127, 127);
+        for _ in 0..48_000 {
+            let s = v.next(SR);
+            assert!(s.is_finite());
+        }
+        assert!(v.phases.iter().all(|p| p.is_finite() && *p <= TAU + 12.0), "{:?}", v.phases);
     }
 }

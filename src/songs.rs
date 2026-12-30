@@ -123,11 +123,34 @@ fn default_beats_per_bar() -> u8 {
     4
 }
 
+/// BPM jugable: un tempo corrupto (1 µs/negra en un MIDI, JSON tocado)
+/// no debe convertir la canción en un parpadeo ni en horas de espera.
+pub fn sane_bpm(bpm: f32) -> f32 {
+    if bpm.is_finite() && bpm > 0.0 {
+        bpm.clamp(20.0, 400.0)
+    } else {
+        120.0
+    }
+}
+
 impl Chart {
     pub fn new(mode: SongMode, bpm: f32, beats_per_bar: u8, mut events: Vec<ChartEvent>) -> Self {
-        events.retain(|e| e.beat.is_finite() && e.beat >= 0.0);
+        events.retain(|e| e.beat.is_finite() && (0.0..=10_000_000.0).contains(&e.beat));
+        for e in &mut events {
+            // Targets fuera de rango (JSON corrupto, tap de nota grave):
+            // Keys se pliega por octavas y Pads se envuelve a 0..15,
+            // en vez de dejar golpes imposibles de acertar.
+            e.target = match mode {
+                SongMode::Keys => fold_to_keys(e.target as i32),
+                SongMode::Pads => e.target % 16,
+            };
+            e.velocity = e.velocity.clamp(1, 127);
+            if !e.duration_beats.is_finite() || e.duration_beats < 0.0 {
+                e.duration_beats = 0.0;
+            }
+        }
         events.sort_by(|a, b| a.beat.partial_cmp(&b.beat).unwrap_or(std::cmp::Ordering::Equal));
-        Chart { mode, bpm: if bpm.is_finite() && bpm > 0.0 { bpm } else { 120.0 }, beats_per_bar: beats_per_bar.max(1), events }
+        Chart { mode, bpm: sane_bpm(bpm), beats_per_bar: beats_per_bar.max(1), events }
     }
 
     /// Eventos compatibles con el motor de lecciones actual.
@@ -140,7 +163,7 @@ impl Chart {
     }
 
     pub fn duration_secs(&self) -> f32 {
-        self.total_beats() * 60.0 / self.bpm
+        self.total_beats() * 60.0 / sane_bpm(self.bpm)
     }
 }
 
@@ -162,12 +185,16 @@ fn apply_difficulty(mut events: Vec<ChartEvent>, difficulty: ChartDifficulty) ->
     let mut out: Vec<ChartEvent> = Vec::with_capacity(events.len());
     let mut slot_beat = f32::NAN;
     let mut in_slot = 0usize;
+    // Targets ya vistos en el hueco actual: buscarlos recorriendo `out`
+    // por cada evento era cuadrático con acordes/archivos enormes.
+    let mut slot_targets: std::collections::HashSet<u8> = std::collections::HashSet::new();
     for e in events {
         if (e.beat - slot_beat).abs() > 1e-4 {
             slot_beat = e.beat;
             in_slot = 0;
+            slot_targets.clear();
         }
-        if out.iter().rev().take_while(|p| (p.beat - e.beat).abs() <= 1e-4).any(|p| p.target == e.target) {
+        if !slot_targets.insert(e.target) {
             continue; // duplicado en el hueco
         }
         if in_slot >= max {
@@ -242,7 +269,7 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
-        if self.pos + n > self.data.len() {
+        if n > self.data.len().saturating_sub(self.pos) {
             return Err("Archivo MIDI truncado o corrupto.".into());
         }
         let s = &self.data[self.pos..self.pos + n];
@@ -261,8 +288,10 @@ impl<'a> Reader<'a> {
         Ok(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
     }
     fn vlq(&mut self) -> Result<u32, String> {
+        // En SMF un VLQ son como mucho 4 bytes (28 bits). Aceptar un 5º
+        // desbordaba el u32: panic en debug, delta absurdo en release.
         let mut value: u32 = 0;
-        for _ in 0..5 {
+        for _ in 0..4 {
             let b = self.u8()?;
             value = (value << 7) | (b & 0x7f) as u32;
             if b & 0x80 == 0 {
@@ -298,7 +327,10 @@ pub fn parse_midi(data: &[u8]) -> Result<MidiFile, String> {
     if division & 0x8000 != 0 {
         return Err("MIDI con división SMPTE no soportado todavía.".into());
     }
-    let ticks_per_beat = division.max(1);
+    if division == 0 {
+        return Err("MIDI corrupto: división de tiempo a cero.".into());
+    }
+    let ticks_per_beat = division;
 
     // Primera pasada: eventos crudos por pista + tempo/firma globales.
     struct RawNote {
@@ -329,7 +361,11 @@ pub fn parse_midi(data: &[u8]) -> Result<MidiFile, String> {
                 let mut tick: u64 = 0;
                 let mut running: Option<u8> = None;
                 let mut name = String::new();
-                let mut open: Vec<(u8, u8, u64, u8)> = Vec::new(); // canal, nota, tick, vel
+                // (canal, nota) -> cola FIFO de (tick, velocidad)
+                let mut open: std::collections::HashMap<
+                    (u8, u8),
+                    std::collections::VecDeque<(u64, u8)>,
+                > = std::collections::HashMap::new();
                 let mut notes: Vec<RawNote> = Vec::new();
                 while r.pos < end {
                     tick += r.vlq()? as u64;
@@ -352,7 +388,11 @@ pub fn parse_midi(data: &[u8]) -> Result<MidiFile, String> {
                             let payload = r.take(mlen)?.to_vec();
                             match meta {
                                 0x03 | 0x04 if name.is_empty() => {
-                                    name = String::from_utf8_lossy(&payload).trim().to_string();
+                                    name = String::from_utf8_lossy(&payload)
+                                        .trim()
+                                        .chars()
+                                        .take(120)
+                                        .collect();
                                 }
                                 0x51 if payload.len() == 3 => {
                                     let us = ((payload[0] as u32) << 16)
@@ -379,10 +419,14 @@ pub fn parse_midi(data: &[u8]) -> Result<MidiFile, String> {
                             let d1 = r.u8()? & 0x7F;
                             let d2 = if matches!(status & 0xF0, 0xC0 | 0xD0) { 0 } else { r.u8()? & 0x7F };
                             match status & 0xF0 {
-                                0x90 if d2 > 0 => open.push((channel, d1, tick, d2)),
+                                0x90 if d2 > 0 => {
+                                    open.entry((channel, d1)).or_default().push_back((tick, d2));
+                                }
                                 0x80 | 0x90 => {
-                                    if let Some(i) = open.iter().position(|&(c, n, _, _)| c == channel && n == d1) {
-                                        let (_, _, start, vel) = open.remove(i);
+                                    if let Some((start, vel)) = open
+                                        .get_mut(&(channel, d1))
+                                        .and_then(|q| q.pop_front())
+                                    {
                                         notes.push(RawNote { tick: start, note: d1, velocity: vel, channel, end_tick: tick });
                                     }
                                 }
@@ -393,8 +437,16 @@ pub fn parse_midi(data: &[u8]) -> Result<MidiFile, String> {
                     }
                 }
                 r.pos = end;
-                for (channel, note, start, vel) in open {
-                    notes.push(RawNote { tick: start, note, velocity: vel, channel, end_tick: tick.max(start + 1) });
+                for ((channel, note), queue) in open {
+                    for (start, vel) in queue {
+                        notes.push(RawNote { tick: start, note, velocity: vel, channel, end_tick: tick.max(start + 1) });
+                    }
+                }
+                if notes.len() > MAX_MIDI_NOTES {
+                    return Err(
+                        "El MIDI tiene demasiadas notas para importarlo (¿archivo corrupto?)."
+                            .into(),
+                    );
                 }
                 max_tick = max_tick.max(tick);
                 notes.sort_by_key(|n| n.tick);
@@ -416,17 +468,25 @@ pub fn parse_midi(data: &[u8]) -> Result<MidiFile, String> {
             false
         }
     });
-    let tick_to_secs = |tick: u64| -> f64 {
-        let mut secs = 0.0f64;
+    // Segmentos de tempo con segundos acumulados: convertir cada nota
+    // recorriendo todo el mapa era cuadrático con muchos cambios de tempo.
+    let mut tempo_segments: Vec<(u64, u32, f64)> = Vec::with_capacity(tempo_map.len());
+    {
+        let mut acc = 0.0f64;
         for i in 0..tempo_map.len() {
             let (t0, us) = tempo_map[i];
-            if tick <= t0 {
-                break;
+            tempo_segments.push((t0, us, acc));
+            if let Some(&(t1, _)) = tempo_map.get(i + 1) {
+                acc += (t1 - t0) as f64 / ticks_per_beat as f64 * (us as f64 / 1e6);
             }
-            let t1 = tempo_map.get(i + 1).map(|&(t, _)| t).unwrap_or(tick).min(tick);
-            secs += (t1 - t0) as f64 / ticks_per_beat as f64 * (us as f64 / 1e6);
         }
-        secs
+    }
+    let tick_to_secs = |tick: u64| -> f64 {
+        let idx = tempo_segments
+            .partition_point(|&(t0, _, _)| t0 <= tick)
+            .saturating_sub(1);
+        let (t0, us, acc) = tempo_segments[idx];
+        acc + (tick - t0) as f64 / ticks_per_beat as f64 * (us as f64 / 1e6)
     };
     // Tempo principal: el segmento más largo en ticks.
     let mut main_us = 500_000u32;
@@ -439,7 +499,7 @@ pub fn parse_midi(data: &[u8]) -> Result<MidiFile, String> {
             main_us = us;
         }
     }
-    let bpm = 60_000_000.0 / main_us as f32;
+    let bpm = sane_bpm(60_000_000.0 / main_us as f32);
 
     let mut tracks = Vec::new();
     for (index, (name, raw)) in raw_tracks.into_iter().enumerate() {
@@ -482,36 +542,55 @@ pub fn parse_midi(data: &[u8]) -> Result<MidiFile, String> {
     })
 }
 
+/// Topes de importación: una canción MIDI normal pesa KB o pocos MB.
+const MAX_MIDI_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_MIDI_NOTES: usize = 2_000_000;
+const MAX_AUDIO_FILE_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Error de E/S en español para la UI (el detalle crudo va al log).
+fn io_error_es(context: &str, path: &Path, e: &std::io::Error) -> String {
+    crate::profile::log_line(&format!("mis canciones: {context} «{}»: {e}", path.display()));
+    match e.kind() {
+        std::io::ErrorKind::NotFound => {
+            format!("{context} «{}»: el archivo ya no está ahí.", path.display())
+        }
+        std::io::ErrorKind::PermissionDenied => {
+            format!("{context} «{}»: sin permisos para leerlo.", path.display())
+        }
+        std::io::ErrorKind::StorageFull => {
+            format!("{context} «{}»: no queda espacio en el disco.", path.display())
+        }
+        _ => format!("{context} «{}».", path.display()),
+    }
+}
+
+fn check_file_size(path: &Path, max_bytes: u64, que: &str) -> Result<(), String> {
+    if let Ok(meta) = std::fs::metadata(path) {
+        if meta.len() > max_bytes {
+            return Err(format!(
+                "«{}» es demasiado grande para importarlo como {que} ({} MB).",
+                path.display(),
+                meta.len() / (1024 * 1024)
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Lee y parsea un `.mid` de disco.
 pub fn parse_midi_file(path: &Path) -> Result<MidiFile, String> {
-    let data = std::fs::read(path).map_err(|e| format!("No se pudo leer «{}»: {e}", path.display()))?;
+    check_file_size(path, MAX_MIDI_FILE_BYTES, "MIDI")?;
+    let data = std::fs::read(path).map_err(|e| io_error_es("No se pudo leer", path, &e))?;
     parse_midi(&data)
 }
 
 /// Mapa General MIDI de percusión → 16 pads de Ritmia.
 /// Columnas: 0=kick, 1=snare, 2=hat, 3=clap; la fila es la variante.
 pub fn gm_drum_to_pad(note: u8) -> u8 {
-    match note {
-        36 => 0,  // kick
-        38 => 1,  // snare
-        42 => 2,  // closed hat
-        39 => 3,  // clap
-        35 => 4,  // kick acústico
-        40 => 5,  // snare eléctrico
-        46 => 6,  // open hat
-        54 => 7,  // pandereta
-        45 | 41 => 8,   // tom grave
-        47 | 43 => 9,   // tom medio
-        44 => 10,       // pedal hat
-        56 => 11,       // cencerro
-        49 | 57 => 12,  // crash
-        51 | 59 => 13,  // ride
-        52 | 55 => 14,  // china/splash
-        37 => 15,       // side stick
-        48 | 50 => 9,   // tom agudo
-        53 => 13,       // ride bell
-        _ => (note % 16) as u8,
-    }
+    // Mismo mapa que la asignación GM del dispositivo y que el fallback
+    // de canal 10 (device::classify_gm_note): si no, el pad que tocas
+    // no es el pad que pide el chart y cuentas como fallo.
+    crate::device::pad_for_gm_note(note).unwrap_or(note % 16)
 }
 
 /// Pliega una nota al rango jugable Keys (48..=71) por octavas.
@@ -643,6 +722,11 @@ pub fn decode_wav(data: &[u8]) -> Result<WavData, String> {
         return Err("WAV demasiado corto o dañado.".into());
     }
     let frames = pcm.len() / (bytes_per_sample * channels as usize);
+    // Mismo tope que MP3/OGG/FLAC: sin él, un WAV de horas se
+    // decodificaba entero a memoria antes de poder decir que no.
+    if frames as f64 / rate as f64 > MAX_AUDIO_SECS as f64 {
+        return Err("La canción dura más de 15 minutos: recórtala antes de importarla.".into());
+    }
     let mut samples = Vec::with_capacity(frames);
     for frame in 0..frames {
         let mut sum = 0.0f32;
@@ -666,7 +750,9 @@ pub fn decode_wav(data: &[u8]) -> Result<WavData, String> {
                     ))
                 }
             };
-            sum += v.clamp(-1.0, 1.0);
+            // Float corrupto puede traer NaN/infinito: a silencio, que
+            // si no envenena el análisis y la reproducción.
+            sum += if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 };
         }
         samples.push(sum / channels as f32);
     }
@@ -683,13 +769,12 @@ pub const SUPPORTED_AUDIO_EXTS: &[&str] = &["wav", "mp3", "ogg", "oga", "flac"];
 pub fn decode_audio_file(path: &Path) -> Result<WavData, String> {
     let ext = path
         .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
     match ext.as_str() {
         "wav" | "wave" => {
-            let data = std::fs::read(path)
-                .map_err(|e| format!("No se pudo leer «{}»: {e}", path.display()))?;
+            check_file_size(path, MAX_AUDIO_FILE_BYTES, "audio")?;
+            let data = std::fs::read(path).map_err(|e| io_error_es("No se pudo leer", path, &e))?;
             decode_wav(&data)
         }
         "mp3" | "ogg" | "oga" | "flac" => decode_with_symphonia(path, &ext),
@@ -715,18 +800,22 @@ fn decode_with_symphonia(path: &Path, ext: &str) -> Result<WavData, String> {
     use symphonia::core::io::MediaSourceStream;
     use symphonia::core::meta::MetadataOptions;
 
-    let file = std::fs::File::open(path)
-        .map_err(|e| format!("No se pudo leer «{}»: {e}", path.display()))?;
+    check_file_size(path, MAX_AUDIO_FILE_BYTES, "audio")?;
+    let file = std::fs::File::open(path).map_err(|e| io_error_es("No se pudo leer", path, &e))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
     hint.with_extension(ext);
     let mut format = symphonia::default::get_probe()
         .probe(&hint, mss, FormatOptions::default(), MetadataOptions::default())
         .map_err(|_| {
-            format!(
-                "No se pudo leer el archivo .{ext}: puede estar dañado o no ser {} de verdad.",
-                ext.to_uppercase()
-            )
+            if ext == "ogg" || ext == "oga" {
+                "No se pudo leer el .ogg: puede estar dañado o ser Opus (no soportado; usa Vorbis, MP3, WAV o FLAC).".to_string()
+            } else {
+                format!(
+                    "No se pudo leer el archivo .{ext}: puede estar dañado o no ser {} de verdad.",
+                    ext.to_uppercase()
+                )
+            }
         })?;
     let track = format
         .default_track(TrackType::Audio)
@@ -769,7 +858,8 @@ fn decode_with_symphonia(path: &Path, ext: &str) -> Result<WavData, String> {
                 let ch = channels as usize;
                 mono.reserve(interleaved.len() / ch);
                 for frame in interleaved.chunks_exact(ch) {
-                    mono.push(frame.iter().sum::<f32>() / ch as f32);
+                    let v = frame.iter().sum::<f32>() / ch as f32;
+                    mono.push(if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 });
                 }
                 if mono.len() as f32 / sample_rate as f32 > MAX_AUDIO_SECS {
                     return Err(
@@ -980,6 +1070,9 @@ pub fn analyze_audio(
     if wav.duration_secs() < 1.0 {
         return Err("El audio dura menos de un segundo: no da para generar un chart.".into());
     }
+    if wav.duration_secs() > MAX_AUDIO_SECS {
+        return Err("La canción dura más de 15 minutos: recórtala antes de importarla.".into());
+    }
     let frames = analyze_frames(wav);
     if frames.len() < 8 {
         return Err("Audio demasiado corto para analizar.".into());
@@ -991,7 +1084,7 @@ pub fn analyze_audio(
         return Err("El audio parece silencio: no se detectan golpes.".into());
     }
     // Umbral adaptativo: media local + factor según sensibilidad.
-    let sens = sensitivity.clamp(0.0, 1.0);
+    let sens = if sensitivity.is_finite() { sensitivity.clamp(0.0, 1.0) } else { 0.5 };
     let factor = 2.2 - 1.7 * sens; // 2.2 (pocos) .. 0.5 (muchos)
     let min_gap_frames = match difficulty {
         ChartDifficulty::Facil => (0.25 / hop_secs) as usize,
@@ -1164,7 +1257,7 @@ impl SongEntry {
             url: None,
             platform_id: None,
             chart: None,
-            tempo_bpm,
+            tempo_bpm: sane_bpm(tempo_bpm),
             mode,
             author: None,
             offset_ms: 0.0,
@@ -1206,18 +1299,47 @@ pub fn copy_import_to_library(src: &Path) -> Result<PathBuf, String> {
 }
 
 pub fn copy_import_to_dir(src: &Path, dir: &Path) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("No se pudo crear «{}»: {e}", dir.display()))?;
-    let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("cancion");
-    let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("dat");
-    let safe: String = stem.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-    let mut dest = dir.join(format!("{safe}.{ext}"));
-    let mut n = 1;
-    while dest.exists() {
-        dest = dir.join(format!("{safe}-{n}.{ext}"));
-        n += 1;
+    std::fs::create_dir_all(dir).map_err(|e| io_error_es("No se pudo crear la carpeta", dir, &e))?;
+    let stem = src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "cancion".into());
+    let ext_raw = src.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| "dat".into());
+    // Nombre seguro y con tope: un título larguísimo/raro no debe hacer
+    // fallar la copia por límite del sistema de archivos.
+    let safe: String = stem
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(80)
+        .collect();
+    let safe = if safe.trim_matches('_').is_empty() { "cancion".to_string() } else { safe };
+    let ext: String = ext_raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(10)
+        .collect();
+    let ext = if ext.is_empty() { "dat".to_string() } else { ext };
+    // create_new: dos importaciones a la vez con el mismo nombre no se
+    // pisan (antes exists()+copy tenía carrera y una machacaba a otra,
+    // dejando dos entradas apuntando al mismo archivo).
+    for n in 0..1000 {
+        let dest = if n == 0 {
+            dir.join(format!("{safe}.{ext}"))
+        } else {
+            dir.join(format!("{safe}-{n}.{ext}"))
+        };
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&dest) {
+            Ok(mut out) => {
+                let mut input = std::fs::File::open(src)
+                    .map_err(|e| io_error_es("No se pudo copiar", src, &e))?;
+                if let Err(e) = std::io::copy(&mut input, &mut out) {
+                    let _ = std::fs::remove_file(&dest);
+                    return Err(io_error_es("No se pudo copiar", src, &e));
+                }
+                return Ok(dest);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(io_error_es("No se pudo copiar a la biblioteca", &dest, &e)),
+        }
     }
-    std::fs::copy(src, &dest).map_err(|e| format!("No se pudo copiar «{}»: {e}", src.display()))?;
-    Ok(dest)
+    Err("Hay demasiadas copias con el mismo nombre en la biblioteca.".into())
 }
 
 /// Biblioteca «Mis canciones» persistente.
@@ -1232,11 +1354,50 @@ impl SongLibrary {
         Self::load_from(&songs_path())
     }
 
-    /// Carga tolerante: si no existe o está corrupto, biblioteca vacía.
+    /// Carga tolerante: si no existe, biblioteca vacía. Si está corrupto,
+    /// se guarda una copia de seguridad antes de empezar de cero (antes
+    /// el siguiente guardado machacaba el archivo y se perdía todo).
     pub fn load_from(path: &Path) -> Self {
         match std::fs::read_to_string(path) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
+            Ok(text) => match serde_json::from_str::<SongLibrary>(&text) {
+                Ok(mut lib) => {
+                    lib.sanitize();
+                    lib
+                }
+                Err(e) => {
+                    crate::profile::log_line(&format!(
+                        "songs.json corrupto ({e}); se guarda copia de seguridad"
+                    ));
+                    if !text.trim().is_empty() {
+                        let backup = path.with_extension("json.corrupto");
+                        if !backup.exists() {
+                            let _ = std::fs::copy(path, &backup);
+                        }
+                    }
+                    SongLibrary::default()
+                }
+            },
             Err(_) => SongLibrary::default(),
+        }
+    }
+
+    /// Deja las entradas cargadas en valores jugables (JSON tocado a
+    /// mano o de una versión vieja): bpm, offset y targets saneados.
+    fn sanitize(&mut self) {
+        for entry in &mut self.entries {
+            entry.tempo_bpm = sane_bpm(entry.tempo_bpm);
+            if !entry.offset_ms.is_finite() {
+                entry.offset_ms = 0.0;
+            }
+            entry.offset_ms = entry.offset_ms.clamp(-60_000.0, 60_000.0);
+            if let Some(chart) = entry.chart.take() {
+                entry.chart = Some(Chart::new(
+                    chart.mode,
+                    chart.bpm,
+                    chart.beats_per_bar,
+                    chart.events,
+                ));
+            }
         }
     }
 
@@ -1246,18 +1407,28 @@ impl SongLibrary {
 
     pub fn save_to(&self, path: &Path) -> Result<(), String> {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("No se pudo crear «{}»: {e}", parent.display()))?;
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| io_error_es("No se pudo crear la carpeta", parent, &e))?;
+            }
         }
-        let text = serde_json::to_string_pretty(self).map_err(|e| format!("No se pudo serializar: {e}"))?;
-        // Escritura atómica básica: temporal + renombrar.
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, text).map_err(|e| format!("No se pudo guardar «{}»: {e}", tmp.display()))?;
-        std::fs::rename(&tmp, path).map_err(|e| format!("No se pudo guardar «{}»: {e}", path.display()))
+        let text = serde_json::to_string_pretty(self).map_err(|e| {
+            crate::profile::log_line(&format!("songs: serializar falló: {e}"));
+            "No se pudo guardar la biblioteca.".to_string()
+        })?;
+        // Escritura atómica básica: temporal único por proceso + renombrar.
+        let tmp = path.with_extension(format!("json.tmp-{}", std::process::id()));
+        std::fs::write(&tmp, text).map_err(|e| io_error_es("No se pudo guardar", &tmp, &e))?;
+        std::fs::rename(&tmp, path).map_err(|e| io_error_es("No se pudo guardar", path, &e))
     }
 
-    /// Añade y devuelve el id.
-    pub fn add(&mut self, entry: SongEntry) -> String {
+    /// Añade y devuelve el id. Si el id ya existe (o viene vacío), se
+    /// genera uno nuevo: dos entradas con el mismo id hacen ambiguos
+    /// buscar/borrar/renombrar.
+    pub fn add(&mut self, mut entry: SongEntry) -> String {
+        if entry.id.is_empty() || self.entries.iter().any(|e| e.id == entry.id) {
+            entry.id = new_song_id();
+        }
         let id = entry.id.clone();
         self.entries.push(entry);
         id
@@ -1272,16 +1443,27 @@ impl SongLibrary {
     }
 
     /// Borra la entrada (no borra el archivo copiado; eso lo decide la UI).
+    /// Solo la primera con ese id: con ids duplicados (JSON tocado) no
+    /// deben desaparecer varias canciones de un golpe.
     pub fn remove(&mut self, id: &str) -> bool {
-        let before = self.entries.len();
-        self.entries.retain(|e| e.id != id);
-        self.entries.len() != before
+        match self.entries.iter().position(|e| e.id == id) {
+            Some(i) => {
+                self.entries.remove(i);
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn rename(&mut self, id: &str, title: impl Into<String>) -> bool {
+        let title = title.into();
+        let title = title.trim();
+        if title.is_empty() {
+            return false;
+        }
         match self.get_mut(id) {
             Some(e) => {
-                e.title = title.into();
+                e.title = title.to_string();
                 true
             }
             None => false,
@@ -1360,18 +1542,24 @@ pub fn parse_link(input: &str) -> Result<ParsedLink, String> {
     if raw.is_empty() {
         return Err("Pega un enlace de Spotify o YouTube.".into());
     }
-    // URI spotify:track:ID
-    if let Some(rest) = raw.strip_prefix("spotify:") {
+    // URI spotify:track:ID (también en mayúsculas al pegar)
+    if raw.to_ascii_lowercase().starts_with("spotify:") {
+        let rest = &raw[8..];
         let parts: Vec<&str> = rest.split(':').collect();
         if parts.len() == 2 {
             return spotify_link(parts[0], parts[1]);
         }
         return Err("URI de Spotify no válida; usa spotify:track:… o el enlace web.".into());
     }
-    let without_scheme = raw
-        .strip_prefix("https://")
-        .or_else(|| raw.strip_prefix("http://"))
-        .unwrap_or(raw);
+    // El esquema puede venir en mayúsculas al pegar desde algunas apps.
+    let lower = raw.to_ascii_lowercase();
+    let without_scheme = if lower.starts_with("https://") {
+        &raw[8..]
+    } else if lower.starts_with("http://") {
+        &raw[7..]
+    } else {
+        raw
+    };
     let (host, rest) = match without_scheme.split_once('/') {
         Some((h, r)) => (h.to_ascii_lowercase(), r),
         None => (without_scheme.to_ascii_lowercase(), ""),
@@ -1406,11 +1594,12 @@ pub fn parse_link(input: &str) -> Result<ParsedLink, String> {
             }
         }
         "open.spotify.com" => {
-            // Puede venir /intl-es/track/ID
+            // Puede venir /intl-es/track/ID o /embed/track/ID (código
+            // de inserción que comparte la propia plataforma).
             let segs: Vec<&str> = segments
                 .iter()
                 .copied()
-                .skip_while(|s| s.starts_with("intl-"))
+                .skip_while(|s| s.starts_with("intl-") || *s == "embed")
                 .collect();
             match (segs.first().copied(), segs.get(1).copied()) {
                 (Some(kind), Some(id)) => spotify_link(kind, id),
@@ -1441,7 +1630,7 @@ fn youtube_link(id: &str, kind: LinkKind) -> Result<ParsedLink, String> {
 }
 
 fn spotify_link(kind: &str, id: &str) -> Result<ParsedLink, String> {
-    let kind = match kind {
+    let kind = match kind.to_ascii_lowercase().as_str() {
         "track" => LinkKind::Track,
         "episode" => LinkKind::Episode,
         "album" => LinkKind::Album,
@@ -1479,17 +1668,23 @@ pub struct OEmbedInfo {
 
 /// Parsea la respuesta JSON de oEmbed (YouTube y Spotify comparten campos).
 pub fn parse_oembed_json(text: &str) -> Result<OEmbedInfo, String> {
-    let v: serde_json::Value =
-        serde_json::from_str(text).map_err(|e| format!("Respuesta oEmbed no válida: {e}"))?;
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| {
+        crate::profile::log_line(&format!("oEmbed: respuesta no válida: {e}"));
+        "La plataforma devolvió una respuesta no válida.".to_string()
+    })?;
     let get = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
     let title = get("title");
-    if title.is_empty() {
-        return Err("oEmbed no devolvió título (¿enlace privado o borrado?).".into());
+    if title.trim().is_empty() {
+        return Err("No se pudo obtener el título (¿enlace privado o borrado?).".into());
     }
     Ok(OEmbedInfo {
         title,
         author: get("author_name"),
-        thumbnail_url: v.get("thumbnail_url").and_then(|x| x.as_str()).map(|s| s.to_string()),
+        thumbnail_url: v
+            .get("thumbnail_url")
+            .and_then(|x| x.as_str())
+            .filter(|u| u.starts_with("https://"))
+            .map(|s| s.to_string()),
         provider: get("provider_name"),
     })
 }
@@ -1497,11 +1692,33 @@ pub fn parse_oembed_json(text: &str) -> Result<OEmbedInfo, String> {
 /// Pide los metadatos al oEmbed oficial (sin claves, sin descargar audio).
 /// Bloqueante: llamar desde un hilo, no desde la UI.
 pub fn fetch_oembed(link: &ParsedLink) -> Result<OEmbedInfo, String> {
+    use std::io::Read;
     let resp = ureq::get(&link.oembed_url)
         .timeout(std::time::Duration::from_secs(10))
         .call()
-        .map_err(|e| format!("No se pudo consultar oEmbed: {e}"))?;
-    let text = resp.into_string().map_err(|e| format!("Respuesta oEmbed ilegible: {e}"))?;
+        .map_err(|e| {
+            crate::profile::log_line(&format!("oEmbed: {e}"));
+            match &e {
+                ureq::Error::Status(401 | 403 | 404, _) => {
+                    "Ese enlace no se puede consultar: puede ser privado, estar borrado o no permitir reproducción embebida.".to_string()
+                }
+                ureq::Error::Status(code, _) => {
+                    format!("La plataforma respondió con un error ({code}). Prueba de nuevo más tarde.")
+                }
+                ureq::Error::Transport(_) => {
+                    "Sin conexión: no se pudo consultar el enlace. Revisa tu internet.".to_string()
+                }
+            }
+        })?;
+    // Respuesta con tope: oEmbed es un JSON pequeño.
+    let mut text = String::new();
+    resp.into_reader()
+        .take(256 * 1024)
+        .read_to_string(&mut text)
+        .map_err(|e| {
+            crate::profile::log_line(&format!("oEmbed: lectura falló: {e}"));
+            "La plataforma devolvió una respuesta ilegible.".to_string()
+        })?;
     parse_oembed_json(&text)
 }
 
@@ -1523,23 +1740,33 @@ pub struct TapRecorder {
 
 impl TapRecorder {
     pub fn new(mode: SongMode, bpm: f32) -> Self {
-        TapRecorder { mode, bpm: if bpm > 0.0 { bpm } else { 120.0 }, offset_secs: 0.0, taps: Vec::new() }
+        TapRecorder { mode, bpm: sane_bpm(bpm), offset_secs: 0.0, taps: Vec::new() }
     }
 
     pub fn with_offset(mut self, offset_secs: f32) -> Self {
-        self.offset_secs = offset_secs;
+        self.offset_secs = if offset_secs.is_finite() { offset_secs } else { 0.0 };
         self
     }
 
     pub fn tap_at_beat(&mut self, beat: f32, target: u8, velocity: u8) {
         if beat.is_finite() && beat >= 0.0 {
+            // Keys: pliega por octavas al rango jugable (tocar un Do
+            // grave grababa un golpe imposible de acertar en el juego).
+            let target = match self.mode {
+                SongMode::Keys => fold_to_keys(target as i32),
+                SongMode::Pads => target % 16,
+            };
             self.taps.push(ChartEvent { beat, target, velocity: velocity.clamp(1, 127), duration_beats: 0.0 });
         }
     }
 
     /// `secs`: posición actual de reproducción. Convierte con bpm+offset.
     pub fn tap_at_secs(&mut self, secs: f32, target: u8, velocity: u8) {
-        let beat = (secs - self.offset_secs) * self.bpm / 60.0;
+        // bpm/offset son campos públicos que la UI reasigna: sanear aquí
+        // para que un NaN no descarte todos los golpes en silencio.
+        let bpm = sane_bpm(self.bpm);
+        let offset = if self.offset_secs.is_finite() { self.offset_secs } else { 0.0 };
+        let beat = (secs - offset) * bpm / 60.0;
         self.tap_at_beat(beat, target, velocity);
     }
 
@@ -1573,7 +1800,10 @@ impl TapRecorder {
             }
         }
         events.sort_by(|a, b| a.beat.partial_cmp(&b.beat).unwrap_or(std::cmp::Ordering::Equal));
-        events.dedup_by(|b, a| (a.beat - b.beat).abs() <= 1e-4 && a.target == b.target);
+        // Deduplica hueco+target aunque haya otro golpe entre medias
+        // (dedup_by solo miraba vecinos y dejaba duplicados).
+        let mut seen: std::collections::HashSet<(i64, u8)> = std::collections::HashSet::new();
+        events.retain(|e| seen.insert(((e.beat * 10_000.0).round() as i64, e.target)));
         Chart::new(self.mode, self.bpm, 4, events)
     }
 }
@@ -1686,7 +1916,7 @@ mod tests {
         let targets: Vec<u8> = chart.events.iter().map(|e| e.target).collect();
         assert_eq!(targets, vec![0, 1, 2, 3]); // kick, snare, hat, clap
         assert_eq!(gm_drum_to_pad(46), 6); // open hat
-        assert_eq!(gm_drum_to_pad(49), 12); // crash
+        assert_eq!(gm_drum_to_pad(49), 11); // crash, mismo pad que en el dispositivo GM
     }
 
     #[test]
@@ -2056,4 +2286,164 @@ mod tests {
         assert!(err.contains("MP3"), "{err}");
     }
 
+    #[test]
+    fn midi_corrupto_vlq_y_division() {
+        // VLQ de 5 bytes: antes desbordaba (panic en debug).
+        let mut data = b"MThd".to_vec();
+        data.extend(6u32.to_be_bytes());
+        data.extend(0u16.to_be_bytes());
+        data.extend(1u16.to_be_bytes());
+        data.extend(480u16.to_be_bytes());
+        let body = [0xFF, 0xFF, 0xFF, 0xFF, 0x7F, 0x90, 60, 100];
+        data.extend(b"MTrk");
+        data.extend((body.len() as u32).to_be_bytes());
+        data.extend(body);
+        assert!(parse_midi(&data).is_err());
+        // División cero.
+        let mut data2 = b"MThd".to_vec();
+        data2.extend(6u32.to_be_bytes());
+        data2.extend(0u16.to_be_bytes());
+        data2.extend(1u16.to_be_bytes());
+        data2.extend(0u16.to_be_bytes());
+        assert!(parse_midi(&data2).unwrap_err().contains("división"));
+        // Tempo absurdo (1 µs/negra): bpm saneado, no millones.
+        let mut data3 = b"MThd".to_vec();
+        data3.extend(6u32.to_be_bytes());
+        data3.extend(1u16.to_be_bytes());
+        data3.extend(2u16.to_be_bytes());
+        data3.extend(480u16.to_be_bytes());
+        data3.extend(track(&[(0, vec![0xFF, 0x51, 3, 0, 0, 1])]));
+        data3.extend(track(&[(0, vec![0x90, 60, 100]), (480, vec![0x80, 60, 0])]));
+        let midi = parse_midi(&data3).unwrap();
+        assert!(midi.bpm <= 400.0, "bpm {}", midi.bpm);
+    }
+
+    #[test]
+    fn wav_largo_y_nan() {
+        // >15 min a 8 kHz mono: error antes de decodificar entero.
+        let samples = vec![0.0f32; 8000 * 901];
+        let err = decode_wav(&wav_bytes(&samples, 8000, 1)).unwrap_err();
+        assert!(err.contains("15 minutos"), "{err}");
+        // Float con NaN/infinito: se sanea a silencio.
+        let mut d = Vec::new();
+        d.extend(b"RIFF");
+        d.extend(36u32.to_le_bytes());
+        d.extend(b"WAVEfmt ");
+        d.extend(16u32.to_le_bytes());
+        d.extend(3u16.to_le_bytes());
+        d.extend(1u16.to_le_bytes());
+        d.extend(8000u32.to_le_bytes());
+        d.extend(32000u32.to_le_bytes());
+        d.extend(4u16.to_le_bytes());
+        d.extend(32u16.to_le_bytes());
+        d.extend(b"data");
+        d.extend(12u32.to_le_bytes());
+        d.extend(f32::NAN.to_le_bytes());
+        d.extend(f32::INFINITY.to_le_bytes());
+        d.extend(0.5f32.to_le_bytes());
+        let wav = decode_wav(&d).unwrap();
+        assert_eq!(wav.samples, vec![0.0, 0.0, 0.5]);
+    }
+
+    #[test]
+    fn biblioteca_corrupta_con_respaldo_y_saneada() {
+        let dir = std::env::temp_dir().join(format!("ritmia-lib-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("songs.json");
+        std::fs::write(&path, "{corrupto").unwrap();
+        assert!(SongLibrary::load_from(&path).entries.is_empty());
+        assert!(dir.join("songs.json.corrupto").exists(), "sin copia de seguridad");
+        // JSON válido pero con valores imposibles: se sanean al cargar.
+        let mut lib = SongLibrary::default();
+        let mut entry = SongEntry::new("Tema", SongOrigin::ArchivoMidi, SongMode::Keys, 120.0);
+        entry.tempo_bpm = 99999.0;
+        entry.offset_ms = 1e9;
+        entry.chart = Some(Chart {
+            mode: SongMode::Keys,
+            bpm: 0.0,
+            beats_per_bar: 0,
+            events: vec![ChartEvent { beat: 0.0, target: 36, velocity: 0, duration_beats: -1.0 }],
+        });
+        let id = lib.add(entry);
+        lib.save_to(&path).unwrap();
+        let loaded = SongLibrary::load_from(&path);
+        let e = loaded.get(&id).unwrap();
+        assert!(e.tempo_bpm <= 400.0);
+        assert!(e.offset_ms.abs() <= 60_000.0);
+        let chart = e.chart.as_ref().unwrap();
+        assert_eq!(chart.bpm, 120.0);
+        assert_eq!(chart.events[0].target, 48); // 36 plegado por octava
+        assert_eq!(chart.events[0].velocity, 1);
+        // Renombrar a vacío no; borrar con id duplicado solo una.
+        let mut lib2 = loaded;
+        assert!(!lib2.rename(&id, "   "));
+        let dup = lib2.entries[0].clone();
+        lib2.entries.push(dup);
+        assert!(lib2.remove(&id));
+        assert_eq!(lib2.entries.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn copiar_nombre_largo_y_raro() {
+        let dir = std::env::temp_dir().join(format!("ritmia-copy2-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join(format!("{}.mid", "canción ".repeat(25)));
+        std::fs::write(&src, b"MThd").unwrap();
+        let dest = copy_import_to_dir(&src, &dir.join("songs")).unwrap();
+        assert!(dest.exists());
+        assert!(dest.file_name().unwrap().to_string_lossy().chars().count() <= 90);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn links_esquema_mayusculas_y_embed_spotify() {
+        let link = parse_link("HTTPS://www.youtube.com/watch?v=dQw4w9WgXcQ").unwrap();
+        assert_eq!(link.id, "dQw4w9WgXcQ");
+        let link =
+            parse_link("https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC").unwrap();
+        assert_eq!(link.kind, LinkKind::Track);
+        assert_eq!(link.canonical_url, "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC");
+    }
+
+    #[test]
+    fn tap_dedup_no_adyacente_y_nota_grave() {
+        let mut rec = TapRecorder::new(SongMode::Pads, 120.0);
+        rec.tap_at_beat(1.0, 0, 100);
+        rec.tap_at_beat(1.0, 1, 100);
+        rec.tap_at_beat(1.0, 0, 100); // duplicado no adyacente tras ordenar
+        assert_eq!(rec.to_chart(Some(0.25)).events.len(), 2);
+        // Keys: Do grave (36) se graba plegado al rango jugable.
+        let mut rec = TapRecorder::new(SongMode::Keys, f32::NAN);
+        rec.tap_at_secs(0.0, 36, 100);
+        let chart = rec.to_chart(None);
+        assert_eq!(chart.events[0].target, 48);
+        assert_eq!(chart.bpm, 120.0);
+    }
+
+    #[test]
+    fn dificultad_muchas_notas_mismo_hueco() {
+        // 50k notas en el mismo beat: no debe ser cuadrático ni duplicar.
+        let events: Vec<ChartEvent> = (0..50_000)
+            .map(|i| ChartEvent {
+                beat: 0.0,
+                target: (i % 24) as u8 + 48,
+                velocity: 100,
+                duration_beats: 0.0,
+            })
+            .collect();
+        let out = apply_difficulty(events, ChartDifficulty::Completo);
+        assert_eq!(out.len(), 24);
+    }
+    #[test]
+    fn ids_duplicados_y_uri_spotify_mayusculas() {
+        let mut lib = SongLibrary::default();
+        let e1 = SongEntry::new("Una", SongOrigin::Grabada, SongMode::Pads, 120.0);
+        let id1 = lib.add(e1.clone());
+        let id2 = lib.add(e1);
+        assert_ne!(id1, id2);
+        assert_eq!(lib.entries.len(), 2);
+        let link = parse_link("SPOTIFY:TRACK:4uLU6hMCjMI75M1A2tKUQC").unwrap();
+        assert_eq!(link.kind, LinkKind::Track);
+    }
 }

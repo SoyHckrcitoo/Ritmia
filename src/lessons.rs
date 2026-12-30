@@ -322,7 +322,8 @@ pub fn lessons_for(mode: Mode) -> Vec<Lesson> {
 const NOTE_NAMES: [&str; 12] = ["Do", "Do#", "Re", "Re#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si"];
 
 pub fn note_name(midi: u8) -> String {
-    format!("{}{}", NOTE_NAMES[(midi % 12) as usize], midi / 12 - 1)
+    // midi < 12 (pad grave asignado a mano) no debe restar bajo cero.
+    format!("{}{}", NOTE_NAMES[(midi % 12) as usize], midi as i16 / 12 - 1)
 }
 
 pub fn is_black(midi: u8) -> bool {
@@ -477,6 +478,14 @@ mod tests {
             assert_eq!(steps[3].len(), l.events.len(), "{} paso 4 != completa", l.id);
             assert!(steps[0].len() < l.events.len(), "{} paso 1 ya es todo", l.id);
         }
+    }
+
+    #[test]
+    #[test]
+    fn nombre_de_nota_grave_no_panica() {
+        assert_eq!(note_name(0), "Do-1");
+        assert_eq!(note_name(36), "Do2");
+        assert_eq!(note_name(60), "Do4");
     }
 
     #[test]

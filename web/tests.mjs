@@ -496,4 +496,65 @@ test("v3 paso siguiente: lección nueva Paso 1, avanza con estrellas, tope Paso 
   assert.equal(L.nextStepForStars([0,3,3,3]), 1);
 });
 
+test("regresión: progreso corrupto o de versión anterior no tumba la web", () => {
+  const defaults = {xp:0, lessons:{}, padMap:{}, volume:80, mode:"keys", lessonId:"keys-1",
+    playMode:"tocar", stepByLesson:{}, practiceBpm:{}, autoBpm:false,
+    loop:{enabled:false,start:1,end:2}, waitMode:false, metroSound:"click", metroSubdiv:1,
+    dailyGoalMin:5, days:{}, trophies:{}, theme:"ritmia", latencyOffsets:{}, deviceMaps:{},
+    foldKeys:true, musicOn:true, musicVolume:55,
+    stats:{plays:0,perfectNotes:0,maxCombo:0,bestAccuracy:0}};
+  for (const bad of [null, "x", 42, [1,2],
+      {xp:"x", lessons:null, days:null, stats:null, loop:null},
+      {lessons:{"keys-1":null, "keys-2":"hola"}, days:{"2026-12-30":"mucho"}},
+      {dailyGoalMin:0, xp:-500, volume:9999, metroSubdiv:99, metroSound:"xxx"}]) {
+    const out = L.normalizeProgress(bad, defaults);
+    assert.ok(isFinite(out.xp) && out.xp >= 0);
+    assert.ok(out.dailyGoalMin >= 1 && out.dailyGoalMin <= 120);
+    assert.ok(out.volume >= 0 && out.volume <= 100);
+    assert.equal(typeof out.lessons, "object");
+    assert.equal(L.streak(out.days, out.dailyGoalMin, "2026-12-30") >= 0, true);
+  }
+  // v1 legacy: estrellas sin pasos se conservan
+  const legacy = L.normalizeProgress(
+    {xp:120, lessons:{"keys-1":{stars:2,best:900}}, mode:"pads", lessonId:"pads-3"}, defaults);
+  assert.equal(legacy.xp, 120);
+  assert.equal(L.lessonStars(legacy.lessons["keys-1"]), 2);
+  assert.equal(legacy.mode, "pads");
+  // objetivo 0 no cuelga la racha
+  assert.equal(L.streak({}, 0, "2026-12-30"), 0);
+  assert.equal(L.goalMet({"2026-12-30": 99999}, "2026-12-30", 0), true);
+});
+
+test("regresión: spam de golpes erróneos y nota larga soltada bajan la precisión", () => {
+  const notes = Array.from({length: 8}, (_, i) =>
+    ({beat: i, value: 60, result: "perfect", deltaMs: 0}));
+  assert.equal(L.buildReview(notes).accuracy, 100);
+  const spam = L.buildReview(notes, {wrongPresses: 8 * 23});
+  assert.equal(spam.accuracy, 0, "tocar todo a la vez no da 3 estrellas");
+  const oneWrong = L.buildReview(notes, {wrongPresses: 1});
+  assert.ok(oneWrong.accuracy < 100 && oneWrong.accuracy > 95);
+  const hold = L.buildReview([{beat:0, value:60, result:"perfect", deltaMs:0, holdBroken:true}]);
+  assert.equal(hold.accuracy, 60, "soltar la larga pierde el 40 % de mantener");
+});
+
+test("regresión: curso no se completa con el paso 1; Auto BPM no baja de golpe", () => {
+  const course = {id:"c", lessonIds:["a","b"]};
+  const progress = {a:{stars:3, steps:{1:{stars:3}}}, b:{stars:0, steps:{}}};
+  assert.equal(L.lessonStars(progress.a), 0, "sin paso 4 no hay estrellas de lección");
+  assert.equal(L.courseProgress(course, progress).done, 0);
+  progress.a.steps[4] = {stars:2};
+  assert.equal(L.lessonStars(progress.a), 2);
+  assert.equal(L.courseProgress(course, progress).done, 1);
+  assert.equal(L.nextAutoBpm(110, 100, 100, true), 110);
+});
+
+test("regresión: tap con tiempos inválidos y audio cortísimo no rompen", () => {
+  const chart = L.chartFromTapEvents(
+    [{time:-2,value:12},{time:NaN,value:13},{time:0,value:12},null],
+    {bpm:120, mode:"pads"});
+  assert.deepEqual(chart.notes, [[0,12]]);
+  const tiny = L.analyzeAudio(new Float32Array(100), 44100);
+  assert.deepEqual(tiny.onsets, []);
+});
+
 console.log("\n" + passed + " tests OK");

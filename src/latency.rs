@@ -77,27 +77,31 @@ pub fn estimate_offset(samples_ms: &[f32]) -> Option<CalibrationEstimate> {
     if xs.len() < 4 {
         return None;
     }
-    let total = xs.len();
-    let mut spread = 0.0f32;
     for _ in 0..2 {
         let med = median(&xs)?;
         let deviations: Vec<f32> = xs.iter().map(|x| (x - med).abs()).collect();
         let mad = median(&deviations).unwrap_or(0.0);
-        spread = 1.4826 * mad;
         // Suelo de 30 ms: tocar «a tiempo» ya varía ±20 ms entre golpes;
         // sin suelo, una serie muy regular descartaría toques buenos.
-        let limit = (3.0 * spread).max(30.0);
+        let limit = (3.0 * 1.4826 * mad).max(30.0);
         let kept: Vec<f32> = xs.iter().copied().filter(|x| (x - med).abs() <= limit).collect();
-        if kept.len() == xs.len() || kept.len() < 4 {
+        // Con 4 toques y un despiste quedan 3 buenos: su mediana es más
+        // fiable que la de los 4 con el outlier dentro. Solo se para si
+        // el rechazo dejaría menos de 3 (sin base para estimar).
+        if kept.len() == xs.len() || kept.len() < 3 {
             break;
         }
         xs = kept;
     }
     let offset = median(&xs)?;
+    // Dispersión de la serie final ya limpia (no de una pasada anterior).
+    let deviations: Vec<f32> = xs.iter().map(|x| (x - offset).abs()).collect();
+    let spread = 1.4826 * median(&deviations).unwrap_or(0.0);
     Some(CalibrationEstimate {
         offset_ms: clamp_offset(offset),
         used: xs.len(),
-        discarded: total - xs.len(),
+        // También cuentan los descartados por imposibles (>400 ms/NaN).
+        discarded: samples_ms.len() - xs.len(),
         spread_ms: spread,
     })
 }
@@ -118,7 +122,14 @@ pub struct TapSession {
 
 impl TapSession {
     pub fn new(interval_ms: f32, count_in: u32) -> Self {
-        Self { interval_ms: interval_ms.clamp(250.0, 2000.0), count_in, deltas: Vec::new() }
+        // NaN/infinito no deben colarse: con NaN todo toque «contaba»
+        // con delta NaN y la sesión quedaba inservible en silencio.
+        let interval_ms = if interval_ms.is_finite() {
+            interval_ms.clamp(250.0, 2000.0)
+        } else {
+            600.0
+        };
+        Self { interval_ms, count_in, deltas: Vec::new() }
     }
 
     /// Instante (ms desde el inicio) del pulso `beat` (0 = primer clic).
@@ -252,5 +263,26 @@ mod tests {
         assert_eq!(j, Judgement::Perfect);
         assert_eq!(verify_judgement(0.0, 80.0).1, Judgement::Early);
         assert_eq!(verify_judgement(180.0, 80.0).1, Judgement::Late);
+    }
+    #[test]
+    fn pocos_toques_con_un_despiste() {
+        // 4 toques, uno despistado: antes el rechazo se anulaba por
+        // quedar <4 y se informaba «0 descartados» con el outlier dentro.
+        let est = estimate_offset(&[10.0, 11.0, 12.0, 300.0]).unwrap();
+        assert_eq!(est.used, 3);
+        assert_eq!(est.discarded, 1);
+        assert!((est.offset_ms - 11.0).abs() <= 0.5, "offset {}", est.offset_ms);
+        // Los imposibles también cuentan como descartados.
+        let est = estimate_offset(&[35.0, 36.0, 34.0, 35.0, 900.0, f32::NAN]).unwrap();
+        assert_eq!(est.used, 4);
+        assert_eq!(est.discarded, 2);
+    }
+
+    #[test]
+    fn sesion_intervalo_invalido_no_acepta_nan() {
+        let mut s = TapSession::new(f32::NAN, 0);
+        assert_eq!(s.interval_ms, 600.0);
+        assert_eq!(s.tap(610.0), Some(10.0));
+        assert!(s.deltas_ms().iter().all(|d| d.is_finite()));
     }
 }

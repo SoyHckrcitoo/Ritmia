@@ -47,11 +47,14 @@ pub fn points(j: Judgement) -> u32 {
 
 /// Precisión 0..=100 ponderando verdes a 1 y naranjas/morados a 0.5.
 pub fn precision(perfect: u32, early: u32, late: u32, miss: u32, wrong: u32) -> f32 {
-    let total = perfect + early + late + miss + wrong;
+    // u64: bucles infinitos de drill no deben desbordar la suma.
+    let total = perfect as u64 + early as u64 + late as u64 + miss as u64 + wrong as u64;
     if total == 0 {
-        return 100.0;
+        // Sin notas juzgadas no hay precisión que premiar: antes devolvía
+        // 100 y terminar en la cuenta atrás daba 3 estrellas.
+        return 0.0;
     }
-    (perfect as f32 + 0.5 * (early + late) as f32) / total as f32 * 100.0
+    (perfect as f32 + 0.5 * (early as f32 + late as f32)) / total as f32 * 100.0
 }
 
 pub fn stars(precision_pct: f32) -> u8 {
@@ -99,6 +102,8 @@ mod tests {
     #[test]
     fn precision_y_estrellas() {
         assert_eq!(precision(10, 0, 0, 0, 0), 100.0);
+        assert_eq!(precision(0, 0, 0, 0, 0), 0.0, "sin notas no es 100%");
+        assert_eq!(stars(precision(0, 0, 0, 0, 0)), 0);
         assert_eq!(stars(100.0), 3);
         assert_eq!(stars(75.0), 2);
         assert_eq!(stars(50.0), 1);

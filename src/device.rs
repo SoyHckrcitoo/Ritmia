@@ -103,19 +103,23 @@ pub const GM_PAD_NOTES: [u8; 16] = [
 
 /// Clasifica una nota de percusión General MIDI en (sonido, fila) de Ritmia:
 /// sonido 0 kick, 1 snare, 2 hat, 3 clap. `None` si no es percusión GM.
+///
+/// Debe coincidir con `GM_PAD_NOTES`: si el dispositivo está asignado con
+/// el layout GM, la nota 45 es el pad 12; sin asignar (canal 10) tiene que
+/// caer en el mismo pad, y el chart importado (songs::gm_drum_to_pad)
+/// también. Antes cada sitio mapeaba distinto y un crash/tom tocado en su
+/// pad contaba como fallo.
 pub fn classify_gm_note(note: u8) -> Option<(u8, u8)> {
+    // Notas del layout GM: pad = fila·4 + sonido, igual que GM_PAD_NOTES.
+    if let Some(pad) = GM_PAD_NOTES.iter().position(|&n| n == note) {
+        return Some(((pad % 4) as u8, (pad / 4) as u8));
+    }
     Some(match note {
-        35 | 36 => (0, 0),       // kick
-        37 => (1, 1),            // aro / side stick
-        38 | 40 => (1, 0),       // snare
-        39 => (3, 0),            // clap
-        41 | 43 => (0, 2),       // toms graves → columna kick
-        42 | 44 => (2, 0),       // hat cerrado / pedal
-        45 | 47 | 48 | 50 => (1, 2), // toms → columna snare
-        46 => (2, 1),            // hat abierto
-        49 | 57 => (3, 2),       // crash → columna clap
-        51 | 53 | 59 => (2, 3),  // ride
-        52 | 55 => (3, 3),       // china / splash
+        48 | 50 => (1, 3),  // tom agudo → pad del tom medio (47)
+        53 | 59 => (2, 3),  // ride bell / ride 2 → pad del ride (51)
+        52 | 55 => (3, 3),  // china / splash → pad del crash 2 (57)
+        54 => (2, 2),       // pandereta → columna hat
+        56 => (3, 2),       // cencerro → columna clap
         _ => return None,
     })
 }
@@ -181,14 +185,15 @@ impl DeviceAssignment {
 
     /// Asigna `note` a `pad` quitándola de cualquier otro pad (sin duplicados).
     pub fn learn_pad(&mut self, pad: u8, note: u8) {
+        if (pad as usize) >= 16 {
+            return; // pad inválido: no tocar la asignación existente
+        }
         for p in self.pad_map.iter_mut() {
             if *p == Some(note) {
                 *p = None;
             }
         }
-        if (pad as usize) < 16 {
-            self.pad_map[pad as usize] = Some(note);
-        }
+        self.pad_map[pad as usize] = Some(note);
     }
 }
 
@@ -420,9 +425,17 @@ pub fn detect(name: &str) -> DetectedDevice {
             assignment: assignment_from(def.model, keys, def.pads),
         };
     }
-    // Genéricos por palabras del nombre.
-    let has_pad = normalized.contains("pad") || normalized.contains("drum") || normalized.contains("percussion");
-    let has_keys = normalized.contains("key") || normalized.contains("piano") || normalized.contains("keyboard");
+    // Genéricos por palabras del nombre. Por tokens, no por subcadena:
+    // «monkey» no es un teclado ni «thinkpad» un controlador de pads.
+    let tokens: Vec<&str> = normalized.split(' ').filter(|t| !t.is_empty()).collect();
+    let has_pad = tokens.iter().any(|t| {
+        matches!(*t, "pad" | "pads" | "drum" | "drums" | "percussion")
+            || (t.ends_with("pad") && *t != "thinkpad")
+            || t.starts_with("pad")
+    });
+    let has_keys = tokens.iter().any(|t| {
+        matches!(*t, "key" | "keys" | "keyboard" | "piano") || t.starts_with("key")
+    });
     if has_pad || has_keys {
         let count = key_count_in_name(&normalized).unwrap_or(49);
         let kind = match (has_keys, has_pad) {
@@ -468,6 +481,27 @@ pub const WIZARD_PAD_ORDER: [u8; 4] = [12, 13, 14, 15];
 /// inferior (izquierda → derecha). Devuelve (mapa, explicación).
 pub fn deduce_pad_map(taps: [u8; 4]) -> ([Option<u8>; 16], String) {
     let mut map = [None; 16];
+    // Misma nota tocada dos veces (despiste o dos pads con la misma
+    // nota): deducir un layout dejaría un pad fantasma inalcanzable.
+    // Se guardan solo los pads distintos y se avisa para repetir.
+    let mut seen: Vec<u8> = Vec::new();
+    let mut repeated = false;
+    for (i, note) in taps.iter().enumerate() {
+        if seen.contains(note) {
+            repeated = true;
+        } else {
+            seen.push(*note);
+            map[WIZARD_PAD_ORDER[i] as usize] = Some(*note);
+        }
+    }
+    if repeated {
+        return (
+            map,
+            "Has tocado dos veces la misma nota: guardados los pads distintos; repite el asistente o asigna el resto con «Asignar»"
+                .into(),
+        );
+    }
+    map = [None; 16];
     // Firma General MIDI: kick/snare/hat/clap en algún orden reconocible.
     let gm_hits = taps.iter().filter(|n| classify_gm_note(**n).is_some()).count();
     let consecutive = taps.windows(2).all(|w| w[1] as i16 - w[0] as i16 == 1);
@@ -515,16 +549,46 @@ pub fn deduce_pad_map(taps: [u8; 4]) -> ([Option<u8>; 16], String) {
 /// la tecla más grave, la más aguda, el Do central y cualquier tecla negra.
 /// Devuelve (key_low, key_high, transpose, explicación).
 pub fn deduce_keys(taps: [u8; 4]) -> (Option<u8>, Option<u8>, i8, String) {
-    let (low, high, middle_c, _black) = (taps[0], taps[1], taps[2], taps[3]);
+    let (low, high, middle_c, black) = (taps[0], taps[1], taps[2], taps[3]);
     let (lo, hi) = if low <= high { (low, high) } else { (high, low) };
-    // Si su Do central no envía 60, transponemos para que coincida.
-    let transpose = (60i16 - middle_c as i16).clamp(-24, 24) as i8;
     let count = hi - lo + 1;
-    let desc = if transpose == 0 {
-        format!("{count} teclas, de la nota {lo} a la {hi}; Do central correcto (60)")
+    // El tercer toque debe ser un Do dentro del rango. Si no lo es
+    // (despiste al tocar), transponer por semitonos sueltos desplazaría
+    // TODAS las notas de clase y el teclado quedaría desafinado en el
+    // juego: mejor no transponer y avisar para repetir el asistente.
+    let mut warnings: Vec<String> = Vec::new();
+    let transpose = if middle_c % 12 != 0 {
+        warnings.push(format!(
+            "el tercer toque (nota {middle_c}) no es un Do: no se transpone, repite el asistente tocando el Do central"
+        ));
+        0
+    } else if !(lo..=hi).contains(&middle_c) {
+        warnings.push(format!(
+            "el Do central tocado (nota {middle_c}) queda fuera del rango {lo}–{hi}: no se transpone, repite el asistente"
+        ));
+        0
     } else {
-        format!("{count} teclas, de la nota {lo} a la {hi}; Do central en {middle_c}, transposición {transpose:+} semitonos")
+        // Si su Do central no envía 60, transponemos por octavas.
+        (60i16 - middle_c as i16).clamp(-24, 24) as i8
     };
+    if !matches!(black % 12, 1 | 3 | 6 | 8 | 10) || !(lo..=hi).contains(&black) {
+        warnings.push(format!(
+            "el cuarto toque (nota {black}) no parece una tecla negra del rango"
+        ));
+    }
+    if lo == hi {
+        warnings.push("la tecla más grave y la más aguda son la misma".into());
+    }
+    let mut desc = if transpose == 0 && warnings.is_empty() {
+        format!("{count} teclas, de la nota {lo} a la {hi}; Do central correcto (60)")
+    } else if transpose != 0 {
+        format!("{count} teclas, de la nota {lo} a la {hi}; Do central en {middle_c}, transposición {transpose:+} semitonos")
+    } else {
+        format!("{count} teclas, de la nota {lo} a la {hi}")
+    };
+    if !warnings.is_empty() {
+        desc = format!("{desc}; ojo: {}", warnings.join("; "));
+    }
     (Some(lo), Some(hi), transpose, desc)
 }
 
@@ -672,5 +736,47 @@ mod tests {
     fn normalizacion_de_nombres() {
         assert_eq!(normalize_name("  Launchkey-49  MK3 "), "launchkey 49 mk3");
         assert_eq!(normalize_name("MPK mini mk3"), "mpk mini mk3");
+    }
+    #[test]
+    fn gm_clasificacion_coincide_con_layout() {
+        // Cada nota del layout GM cae en su propio pad también sin asignar.
+        for (pad, note) in GM_PAD_NOTES.iter().enumerate() {
+            assert_eq!(pad_for_gm_note(*note), Some(pad as u8), "nota {note}");
+        }
+        assert_eq!(pad_for_gm_note(49), Some(11)); // crash
+        assert_eq!(pad_for_gm_note(45), Some(12)); // tom grave
+        assert_eq!(pad_for_gm_note(54), Some(10)); // pandereta, columna hat
+    }
+
+    #[test]
+    fn learn_pad_invalido_no_borra() {
+        let mut a = detect("Launchpad").assignment;
+        let before = a.pad_map;
+        a.learn_pad(16, 36);
+        a.learn_pad(255, 40);
+        assert_eq!(a.pad_map, before);
+    }
+
+    #[test]
+    fn asistente_pads_repetidos_y_teclas_despiste() {
+        let (map, desc) = deduce_pad_map([36, 36, 38, 42]);
+        assert!(desc.contains("dos veces"), "{desc}");
+        assert_eq!(map.iter().filter(|p| p.is_some()).count(), 3);
+        // Tercer toque que no es Do: nada de transponer semitonos sueltos.
+        let (_, _, tr, desc) = deduce_keys([48, 72, 62, 61]);
+        assert_eq!(tr, 0);
+        assert!(desc.contains("no es un Do"), "{desc}");
+        // Do fuera del rango tocado.
+        let (_, _, tr, desc) = deduce_keys([48, 72, 36, 61]);
+        assert_eq!(tr, 0);
+        assert!(desc.contains("fuera del rango"), "{desc}");
+    }
+
+    #[test]
+    fn genericos_sin_falsos_positivos() {
+        assert_eq!(detect("Monkey MIDI").confidence, Confidence::Unknown);
+        assert_eq!(detect("ThinkPad MIDI").confidence, Confidence::Unknown);
+        assert_eq!(detect("DrumPad USB").kind, Pads);
+        assert_eq!(detect("padKONTROL").kind, Pads);
     }
 }

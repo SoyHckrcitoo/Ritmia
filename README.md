@@ -4,6 +4,8 @@ Aprende a tocar **Keys** (piano/teclado MIDI) y **Pads** (finger drumming) tocan
 
 **Web jugable y descargas:** https://soyhckrcitoo.github.io/Ritmia/
 
+Versión actual: **v3.0.1** — rejilla 4×4 grande otra vez mientras juegas a Pads y una pasada de corrección de bugs (actualizador, perfiles, puntuación, canciones y audio).
+
 ## Descargar
 
 Alcance actual: **Mac Apple Silicon (arm64) y Windows x64**. No hay versión Mac Intel.

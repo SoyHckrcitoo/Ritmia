@@ -20,14 +20,18 @@
 
   /* Revisión nota a nota agrupada por compases (4 pulsos por compás).
      notes: [{beat, value, result, deltaMs}] result puede venir ya juzgado. */
-  function buildReview(notes) {
+  var WRONG_PRESS_POINTS = 60;
+  function buildReview(notes, opts) {
     var bars = {}, counts = { perfect: 0, early: 0, late: 0, miss: 0 };
     var earned = 0;
+    var wrongPresses = Math.max(0, Math.round((opts && opts.wrongPresses) || 0));
     notes.forEach(function (n) {
       var result = n.result && n.result !== "preview" ? n.result : classifyTiming(n.deltaMs);
       if (!counts.hasOwnProperty(result)) result = "miss";
       counts[result]++;
       var pts = result === "miss" ? 0 : pointsFor(n.deltaMs || 0);
+      if (n.holdBroken) pts -= Math.round(pts * 0.4); /* soltó la nota larga: pierde el 40 % de mantener */
+      if (n.points != null && isFinite(n.points)) pts = Math.max(0, Math.min(300, n.points));
       earned += pts;
       var bar = Math.floor(n.beat / 4) + 1;
       if (!bars[bar]) bars[bar] = { bar: bar, notes: [], earned: 0, counts: { perfect: 0, early: 0, late: 0, miss: 0 } };
@@ -42,11 +46,13 @@
       b.inconsistent = b.counts.miss > 0 || b.accuracy < 75;
     });
     var total = notes.length;
+    earned = Math.max(0, earned - wrongPresses * WRONG_PRESS_POINTS);
     var worst = null;
     barList.forEach(function (b) { if (!worst || b.accuracy < worst.accuracy) worst = b; });
     return {
       bars: barList, counts: counts, total: total, earned: earned,
       accuracy: total ? earned / (total * 300) * 100 : 0,
+      wrongPresses: wrongPresses,
       worstBar: worst ? worst.bar : null,
       inconsistentBars: barList.filter(function (b) { return b.inconsistent; }).map(function (b) { return b.bar; })
     };
@@ -73,7 +79,7 @@
   /* Auto BPM: +10 solo si la pasada fue buena (>=80 %), nunca pasa del objetivo. */
   function nextAutoBpm(current, target, accuracyPct, enabled) {
     if (!enabled) return current;
-    if (current >= target) return target;
+    if (current >= target) return current;
     if (accuracyPct < 80) return current;
     return Math.min(target, current + 10);
   }
@@ -168,25 +174,42 @@
     var day = String(d.getDate()).padStart(2, "0");
     return d.getFullYear() + "-" + m + "-" + day;
   }
-  function addPracticeTime(days, date, seconds) {
-    var out = Object.assign({}, days);
-    var k = typeof date === "string" ? date : dateKey(date);
-    out[k] = (out[k] || 0) + Math.max(0, seconds);
+  function cleanDays(days) {
+    var out = {};
+    if (!days || typeof days !== "object" || Array.isArray(days)) return out;
+    Object.keys(days).forEach(function (k) {
+      var v = Number(days[k]);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && isFinite(v) && v > 0) out[k] = v;
+    });
     return out;
   }
-  function goalMet(days, key, goalMin) { return (days[key] || 0) >= goalMin * 60; }
+  function addPracticeTime(days, date, seconds) {
+    var out = cleanDays(days);
+    var k = typeof date === "string" ? date : dateKey(date);
+    var secs = Number(seconds);
+    out[k] = (out[k] || 0) + (isFinite(secs) ? Math.max(0, secs) : 0);
+    return out;
+  }
+  function goalMet(days, key, goalMin) {
+    var goal = Number(goalMin);
+    if (!isFinite(goal) || goal <= 0) goal = 5;
+    var v = days && Number(days[key]);
+    return isFinite(v) && v >= goal * 60;
+  }
   function shiftKey(key, deltaDays) {
     var p = key.split("-").map(Number);
     var d = new Date(p[0], p[1] - 1, p[2] + deltaDays);
     return dateKey(d);
   }
   function streak(days, goalMin, todayKey) {
+    days = cleanDays(days);
     var count = 0, cursor = todayKey;
     if (!goalMet(days, cursor, goalMin)) cursor = shiftKey(cursor, -1);
     while (goalMet(days, cursor, goalMin)) { count++; cursor = shiftKey(cursor, -1); }
     return count;
   }
   function weekStatus(days, goalMin, todayKey) {
+    days = cleanDays(days);
     var p = todayKey.split("-").map(Number);
     var d = new Date(p[0], p[1] - 1, p[2]);
     var mondayOffset = (d.getDay() + 6) % 7;
@@ -201,6 +224,7 @@
     return { days: list, metDays: met, needed: 3, achieved: met >= 3 };
   }
   function calendarMonth(year, month, days, goalMin, todayKey) {
+    days = cleanDays(days);
     var first = new Date(year, month, 1);
     var startOffset = (first.getDay() + 6) % 7; /* lunes primero */
     var total = new Date(year, month + 1, 0).getDate();
@@ -215,15 +239,24 @@
   }
 
   /* Cursos: progreso derivado del progreso de lecciones (también sueltas). */
+  function lessonStars(lessonProgress) {
+    if (!lessonProgress || typeof lessonProgress !== "object") return 0;
+    var steps = lessonProgress.steps;
+    var hasSteps = steps && typeof steps === "object" &&
+      Object.keys(steps).some(function (k) { return steps[k] && typeof steps[k] === "object"; });
+    var raw = hasSteps ? (steps[4] ? steps[4].stars : 0) : lessonProgress.stars;
+    var n = Number(raw);
+    return isFinite(n) ? Math.max(0, Math.min(3, Math.round(n))) : 0;
+  }
   function lessonDone(lessonProgress) {
-    return !!(lessonProgress && (lessonProgress.stars || 0) >= 1);
+    return lessonStars(lessonProgress) >= 1;
   }
   function courseProgress(course, lessonsProgress) {
     var done = 0, stars = 0;
     course.lessonIds.forEach(function (id) {
       var lp = lessonsProgress[id] || {};
       if (lessonDone(lp)) done++;
-      stars += lp.stars || 0;
+      stars += lessonStars(lp);
     });
     return {
       done: done, total: course.lessonIds.length,
@@ -269,6 +302,7 @@
     { name: "Estrella legendaria", days: 21, minutes: 300 }
   ];
   function consistencyRank(days) {
+    days = cleanDays(days);
     var activeDays = Object.keys(days).filter(function (k) { return days[k] > 0; }).length;
     var minutes = Object.values(days).reduce(function (s, v) { return s + v; }, 0) / 60;
     var current = RANKS[0], next = null;
@@ -650,6 +684,109 @@
      lessonIds:["pads-10","keys-7","pads-16","keys-18","pads-17","keys-22"]}
   ];
 
+  /* Progreso guardado -> progreso seguro. Un localStorage corrupto o de una
+     versión anterior nunca debe tumbar la web ni inventar estrellas/XP. */
+  function normalizeProgress(saved, defaults) {
+    var out = JSON.parse(JSON.stringify(defaults || {}));
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) return out;
+    function num(v, min, max, fallback) {
+      var n = Number(v);
+      return isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+    }
+    function obj(v) {
+      return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+    }
+    out.xp = Math.round(num(saved.xp, 0, 10000000, out.xp || 0));
+    out.volume = Math.round(num(saved.volume, 0, 100, out.volume));
+    out.musicVolume = Math.round(num(saved.musicVolume, 0, 100, out.musicVolume));
+    out.dailyGoalMin = Math.round(num(saved.dailyGoalMin, 1, 120, out.dailyGoalMin || 5));
+    out.mode = saved.mode === "pads" ? "pads" : "keys";
+    out.playMode = saved.playMode === "practica" ? "practica" : "tocar";
+    if (typeof saved.lessonId === "string") out.lessonId = saved.lessonId;
+    if (typeof saved.theme === "string") out.theme = saved.theme;
+    out.autoBpm = !!saved.autoBpm; out.waitMode = !!saved.waitMode;
+    out.foldKeys = saved.foldKeys !== false;
+    out.musicOn = saved.musicOn !== false;
+    out.padFlip = !!saved.padFlip;
+    out.metroSound = ["click", "wood", "bell", "electronic", "off"].indexOf(saved.metroSound) !== -1
+      ? saved.metroSound : (saved.metronome === false ? "off" : out.metroSound);
+    out.metroSubdiv = [1, 2, 3, 4].indexOf(Number(saved.metroSubdiv)) !== -1
+      ? Number(saved.metroSubdiv) : 1;
+    var loop = obj(saved.loop);
+    out.loop = { enabled: !!loop.enabled,
+      start: Math.round(num(loop.start, 1, 999, 1)),
+      end: Math.round(num(loop.end, 1, 999, 2)) };
+    if (out.loop.end < out.loop.start) out.loop.end = out.loop.start;
+    out.days = cleanDays(saved.days);
+    out.trophies = {};
+    Object.keys(obj(saved.trophies)).forEach(function (k) {
+      if (typeof saved.trophies[k] === "string") out.trophies[k] = saved.trophies[k];
+    });
+    out.lessons = {};
+    Object.keys(obj(saved.lessons)).forEach(function (id) {
+      var lp = saved.lessons[id];
+      if (!lp || typeof lp !== "object" || Array.isArray(lp)) return;
+      var clean = { stars: Math.round(num(lp.stars, 0, 3, 0)),
+        best: Math.round(num(lp.best, 0, 10000000, 0)),
+        xp: Math.round(num(lp.xp, 0, 10000000, 0)),
+        plays: Math.round(num(lp.plays, 0, 1000000, 0)), steps: {} };
+      Object.keys(obj(lp.steps)).forEach(function (sk) {
+        var st = lp.steps[sk];
+        if (!st || typeof st !== "object" || Array.isArray(st)) return;
+        clean.steps[sk] = { stars: Math.round(num(st.stars, 0, 3, 0)),
+          best: Math.round(num(st.best, 0, 10000000, 0)),
+          xp: Math.round(num(st.xp, 0, 10000000, 0)),
+          plays: Math.round(num(st.plays, 0, 1000000, 0)),
+          practiced: Math.round(num(st.practiced, 0, 1000000, 0)),
+          practiceXpDate: typeof st.practiceXpDate === "string" ? st.practiceXpDate : "" };
+      });
+      out.lessons[id] = clean;
+    });
+    out.stepByLesson = {};
+    Object.keys(obj(saved.stepByLesson)).forEach(function (id) {
+      var st = Math.round(Number(saved.stepByLesson[id]));
+      if (st >= 1 && st <= 4) out.stepByLesson[id] = st;
+    });
+    out.practiceBpm = {};
+    Object.keys(obj(saved.practiceBpm)).forEach(function (id) {
+      var bpm = Number(saved.practiceBpm[id]);
+      if (isFinite(bpm)) out.practiceBpm[id] = Math.round(Math.max(20, Math.min(300, bpm)));
+    });
+    out.padMap = {};
+    Object.keys(obj(saved.padMap)).forEach(function (k) {
+      var note = Number(k), pad = Number(saved.padMap[k]);
+      if (note >= 0 && note <= 127 && pad >= 0 && pad <= 15) out.padMap[note] = Math.round(pad);
+    });
+    out.latencyOffsets = {};
+    Object.keys(obj(saved.latencyOffsets)).forEach(function (k) {
+      var v = Number(saved.latencyOffsets[k]);
+      if (isFinite(v)) out.latencyOffsets[k] = Math.round(Math.max(-100, Math.min(250, v)));
+    });
+    out.deviceMaps = {};
+    Object.keys(obj(saved.deviceMaps)).forEach(function (name) {
+      var dm = saved.deviceMaps[name];
+      if (!dm || typeof dm !== "object" || Array.isArray(dm)) return;
+      var pads = {}, keys = {};
+      Object.keys(obj(dm.pads)).forEach(function (k) {
+        var note = Number(k), pad = Number(dm.pads[k]);
+        if (note >= 0 && note <= 127 && pad >= 0 && pad <= 15) pads[note] = Math.round(pad);
+      });
+      Object.keys(obj(dm.keys)).forEach(function (k) {
+        var note = Number(k), key = Number(dm.keys[k]);
+        if (note >= 0 && note <= 127 && key >= 0 && key <= 127) keys[note] = Math.round(key);
+      });
+      out.deviceMaps[name] = { pads: pads, keys: keys,
+        profileId: typeof dm.profileId === "string" ? dm.profileId : "",
+        savedAt: typeof dm.savedAt === "string" ? dm.savedAt : "" };
+    });
+    var stats = obj(saved.stats);
+    out.stats = { plays: Math.round(num(stats.plays, 0, 1000000, 0)),
+      perfectNotes: Math.round(num(stats.perfectNotes, 0, 10000000, 0)),
+      maxCombo: Math.round(num(stats.maxCombo, 0, 1000000, 0)),
+      bestAccuracy: Math.round(num(stats.bestAccuracy, 0, 100, 0)) };
+    return out;
+  }
+
   /* ============ v3: calibración de latencia ============ */
   function medianOf(list) {
     if (!list.length) return 0;
@@ -904,10 +1041,12 @@
           } else if ((metaType === 0x03 || metaType === 0x04) && !name) {
             name = readStr(metaLen).trim();
           }
-          pos = metaStart + metaLen;
+          pos = Math.min(end, metaStart + metaLen);
+          running = 0;
         } else if (status === 0xf0 || status === 0xf7) { /* sysex */
           var sysexLen = readVarLen(end);
-          pos += sysexLen;
+          pos = Math.min(end, pos + sysexLen);
+          running = 0;
         } else {
           var cmd = status & 0xf0, channel = status & 0x0f;
           var d1 = data[pos++], d2 = (cmd === 0xc0 || cmd === 0xd0) ? 0 : data[pos++];
@@ -1041,8 +1180,12 @@
     var frameSize = 2048, hop = 512;
     var durationSec = samples.length / sampleRate;
     var frameCount = Math.max(0, Math.floor((samples.length - frameSize) / hop));
+    if (!samples.length || frameCount < 4) {
+      return { durationSec: Math.round(durationSec * 100) / 100, bpm: 100,
+               sampleRate: sampleRate, onsets: [] };
+    }
     var flux = new Float64Array(frameCount);
-    var frames = [];
+    var frames = []; /* solo resumen por frame, no el espectro entero */
     var prevMags = null;
     var windowFn = new Float64Array(frameSize);
     for (var w = 0; w < frameSize; w++) {
@@ -1065,7 +1208,8 @@
         }
       }
       flux[f] = fsum;
-      frames.push({ mags: mags, rms: Math.sqrt(energy / frameSize) });
+      frames.push({ summary: summarizeSpectrum(mags, sampleRate, frameSize),
+                    rms: Math.sqrt(energy / frameSize) });
       prevMags = mags;
     }
     /* Tempo por autocorrelación del flujo de onsets (50-180 BPM). */
@@ -1109,8 +1253,7 @@
       if (flux[o] > threshold && flux[o] >= flux[o - 1] && flux[o] >= flux[o + 1] &&
           o - lastOnsetFrame >= minGapFrames && frames[o].rms > 0.004) {
         lastOnsetFrame = o;
-        onsets.push(describeOnset(frames[o].mags, sampleRate, frameSize,
-          o * hopSec, flux[o]));
+        onsets.push(describeOnset(frames[o].summary, o * hopSec, flux[o]));
       }
     }
     var maxStrength = onsets.reduce(function (s, x) { return Math.max(s, x.strength); }, 0) || 1;
@@ -1118,7 +1261,7 @@
     return { durationSec: Math.round(durationSec * 100) / 100, bpm: bpm,
              sampleRate: sampleRate, onsets: onsets };
   }
-  function describeOnset(mags, sampleRate, frameSize, time, strength) {
+  function summarizeSpectrum(mags, sampleRate, frameSize) {
     var binHz = sampleRate / frameSize;
     var low = 0, mid = 0, high = 0, weighted = 0, total = 0;
     var chroma = new Array(12).fill(0);
@@ -1140,12 +1283,14 @@
     chroma.forEach(function (v, i) { if (v > chroma[bestPc]) bestPc = i; });
     var peakFreq = peakBin * binHz;
     var pitchMidi = foldMidiToRange(Math.round(69 + 12 * Math.log2(peakFreq / 440)), 60, 83);
-    return { time: Math.round(time * 1000) / 1000, strength: strength,
-      centroid: Math.round(weighted / total),
+    return { centroid: Math.round(weighted / total),
       low: Math.round(low / total * 1000) / 1000,
       mid: Math.round(mid / total * 1000) / 1000,
       high: Math.round(high / total * 1000) / 1000,
       pitchClass: bestPc, pitchMidi: pitchMidi };
+  }
+  function describeOnset(summary, time, strength) {
+    return Object.assign({ time: Math.round(time * 1000) / 1000, strength: strength }, summary);
   }
   /* Análisis -> chart sincronizado con la reproducción (backing).
      density 0..1: rejilla + fuerza mínima. Pads clasifica por banda. */
@@ -1194,7 +1339,9 @@
     var mode = opts.mode === "pads" ? "pads" : "keys";
     var grid = opts.grid || 0.25;
     var seen = {}, notes = [];
-    (events || []).slice().sort(function (a, b) { return a.time - b.time; })
+    (events || []).filter(function (ev) {
+        return ev && isFinite(ev.time) && ev.time >= 0 && isFinite(ev.value);
+      }).slice().sort(function (a, b) { return a.time - b.time; })
       .forEach(function (ev) {
         var beat = Math.round((ev.time * bpm / 60) / grid) * grid;
         beat = Math.round(beat * 1000) / 1000;
@@ -1308,6 +1455,8 @@
   var api = {
     PERFECT_MS: PERFECT_MS, HIT_MS: HIT_MS,
     classifyTiming: classifyTiming, pointsFor: pointsFor,
+    WRONG_PRESS_POINTS: WRONG_PRESS_POINTS, normalizeProgress: normalizeProgress,
+    cleanDays: cleanDays, lessonStars: lessonStars,
     buildReview: buildReview, adviceFor: adviceFor,
     nextAutoBpm: nextAutoBpm, clampLoop: clampLoop, loopNotes: loopNotes,
     createWaitMode: createWaitMode,
