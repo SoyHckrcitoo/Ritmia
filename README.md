@@ -4,7 +4,7 @@ Aprende a tocar **Keys** (piano/teclado MIDI) y **Pads** (finger drumming) tocan
 
 **Web jugable y descargas:** https://soyhckrcitoo.github.io/Ritmia/
 
-Versión actual: **v3.0.2** — selector de archivos nativo en «Mis canciones» (con soporte M4A) y una canción de acompañamiento distinta para cada lección y paso.
+Versión actual: **v3.1.0** — selector de archivos nativo en «Mis canciones» (con soporte M4A) y una canción de acompañamiento distinta para cada lección y paso.
 
 ## Descargar
 

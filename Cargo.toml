@@ -1,6 +1,6 @@
 [package]
 name = "ritmia"
-version = "3.0.2"
+version = "3.1.0"
 edition = "2021"
 description = "Ritmia: aprende piano (Keys) y finger drumming (Pads) tocando de verdad con MIDI, teclado o ratón."
 license = "MIT"
@@ -28,7 +28,4 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
-# v3.0.2: relanzamiento de la release (job Mac cancelado en cola por GitHub).
-
-# Relanzamiento de la release v3.0.2 (job Mac cancelado en cola).
-# Segundo relanzamiento v3.0.2 (Mac cancelado en cola otra vez).
+# v3.1.0: reproductor inmersivo, minimapa, resultados animados e inicio/curso/onboarding al nivel de la referencia.

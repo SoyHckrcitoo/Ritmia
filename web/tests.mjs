@@ -657,4 +657,173 @@ test("subida de canciones: selector, accept con .m4a y errores en español", () 
 });
 
 
+/* ===== Reproductor / resultados / inicio (nivel de referencia) ===== */
+test("carriles Pads: uno por sonido, Kick y Kick 2 comparten carril", () => {
+  const lanes = L.padLanesFor([12, 8, 13, 9, 14, 15, 2, 4, 5]);
+  assert.deepEqual(lanes.map(l => l.sound),
+    ["hat", "clap", "snare", "tom", "kick"]);
+  assert.deepEqual(lanes.find(l => l.sound === "kick").pads, [8, 12]);
+  assert.deepEqual(lanes.find(l => l.sound === "snare").pads, [9, 13]);
+  assert.deepEqual(lanes.find(l => l.sound === "tom").pads, [2, 4, 5]);
+  assert.equal(L.laneIndexForPad(lanes, 8), L.laneIndexForPad(lanes, 12));
+  assert.notEqual(L.laneIndexForPad(lanes, 12), L.laneIndexForPad(lanes, 13));
+  // Toda lección Pads: carriles <= sonidos distintos, nunca uno por pad repetido
+  for (const lesson of L.PADS_LESSONS) {
+    const values = [...new Set(lesson.notes.map(n => n[1]))];
+    const ls = L.padLanesFor(values);
+    const sounds = new Set(values.map(v => L.PAD_SOUND_BY_INDEX[v]));
+    assert.equal(ls.length, sounds.size, lesson.id);
+    assert.equal(ls.flatMap(l => l.pads).sort((a, b) => a - b).join(),
+      values.sort((a, b) => a - b).join(), lesson.id + " cubre sus pads");
+  }
+  assert.ok(L.padLanesFor([]).length >= 4, "sin notas hay carriles base");
+  assert.ok(L.padLanesFor([99, -1, "x"]).length >= 4, "valores raros no rompen");
+});
+
+test("minimapa: puntos por estado y ventana de progreso acotada", () => {
+  const dots = L.minimapDots([
+    { beat: 0, judged: true, result: "perfect" },
+    { beat: 4, judged: true, result: "early" },
+    { beat: 8, judged: true, result: "miss" },
+    { beat: 16, judged: false, result: null },
+    { beat: 99, judged: true, result: "preview" }
+  ], 16);
+  assert.deepEqual(dots.map(d => d.state),
+    ["perfect", "early", "miss", "pending", "pending"]);
+  assert.equal(dots[0].x, 0); assert.equal(dots[2].x, 0.5);
+  assert.equal(dots[4].x, 1, "x acotada a 1");
+  const w0 = L.minimapWindow(0, 16, 8);
+  assert.equal(w0.start, 0); assert.equal(w0.end, 0.5);
+  const wMid = L.minimapWindow(8, 16, 8);
+  assert.ok(wMid.start > 0 && wMid.end <= 1 && wMid.end > wMid.start);
+  const wEnd = L.minimapWindow(16, 16, 8);
+  assert.equal(wEnd.end, 1);
+  assert.deepEqual(L.minimapWindow(0, 4, 8), { start: 0, end: 1 },
+    "lección más corta que la ventana: todo visible");
+});
+
+test("aviso de mitad: salta una sola vez por pasada y se rearma al reiniciar", () => {
+  const t = L.createHalfwayTracker(16);
+  assert.equal(t.update(0), false);
+  assert.equal(t.update(7.9), false);
+  assert.equal(t.update(8), true, "en la mitad salta");
+  assert.equal(t.update(8.1), false, "no se repite");
+  assert.equal(t.update(16), false);
+  t.reset(16);
+  assert.equal(t.update(9), true, "tras reiniciar vuelve a poder saltar");
+  const empty = L.createHalfwayTracker(0);
+  assert.equal(empty.update(10), false, "sin duración no salta");
+});
+
+test("insignias de resultados: solo con métricas reales que las sostienen", () => {
+  const great = L.resultBadges({ accuracy: 96, total: 20, perfect: 17,
+    early: 1, late: 2, miss: 0, maxCombo: 20 });
+  assert.deepEqual(great.map(b => b.id), ["preciso", "constante", "combo", "ritmo"]);
+  assert.ok(great.every(b => b.earned), "pasada excelente: las 4");
+  const poor = L.resultBadges({ accuracy: 40, total: 20, perfect: 3,
+    early: 9, late: 1, miss: 7, maxCombo: 3 });
+  assert.ok(poor.every(b => !b.earned), "pasada floja: ninguna regalada");
+  const noMissShort = L.resultBadges({ accuracy: 80, total: 4, perfect: 2,
+    early: 1, late: 1, miss: 0, maxCombo: 4 });
+  assert.equal(noMissShort.find(b => b.id === "constante").earned, false,
+    "Constante pide una pasada con sustancia (>=8 notas)");
+  assert.match(great[0].detail, /85 % a tiempo/);
+  const bd = L.resultsBreakdown({ perfect: 10, early: 5, late: 3, miss: 2 });
+  assert.equal(bd.total, 20);
+  assert.deepEqual(bd.rows.map(r => r.pct), [50, 25, 15, 10]);
+  assert.equal(L.starsForAccuracy(90), 3);
+  assert.equal(L.starsForAccuracy(70), 2);
+  assert.equal(L.starsForAccuracy(45), 1);
+  assert.equal(L.starsForAccuracy(44), 0);
+});
+
+test("onboarding: primera vez sí, perfil existente nunca bloqueado", () => {
+  assert.equal(L.shouldShowOnboarding({ xp: 0, lessons: {}, days: {} }), true);
+  assert.equal(L.shouldShowOnboarding(null), true);
+  assert.equal(L.shouldShowOnboarding({ xp: 120, lessons: {}, days: {} }), false,
+    "con XP no se enseña");
+  assert.equal(L.shouldShowOnboarding(
+    { xp: 0, lessons: { "keys-1": { plays: 2 } }, days: {} }), false,
+    "con lecciones jugadas no se enseña");
+  assert.equal(L.shouldShowOnboarding(
+    { xp: 0, lessons: {}, days: { "2026-12-30": 300 } }), false,
+    "con días de práctica no se enseña");
+  assert.equal(L.shouldShowOnboarding({ xp: 0, lessons: {}, days: {},
+    onboarding: { done: true, skipped: true } }), false, "saltado = no vuelve");
+  const norm = L.normalizeOnboarding({ done: true, level: "pro", instrument: "pads",
+    genres: ["House", "Inventado", "Funk"] });
+  assert.equal(norm.level, "", "nivel inválido se descarta");
+  assert.deepEqual(norm.genres, ["House", "Funk"]);
+  const rec = L.onboardingRecommendation(
+    { level: "principiante", instrument: "pads", genres: ["House"] }, L.ALL_LESSONS);
+  const lesson = L.LESSON_BY_ID[rec];
+  assert.equal(lesson.mode, "pads");
+  assert.ok(lesson.diff <= 3, "principiante no cae en nivel 5: " + rec);
+  // El progreso guardado conserva el onboarding (y uno corrupto no rompe)
+  const kept = L.normalizeProgress(
+    { onboarding: { done: true, level: "algo", instrument: "keys", genres: ["Pop"] } },
+    { xp: 0, lessons: {}, days: {} });
+  assert.equal(kept.onboarding.done, true);
+  assert.equal(kept.onboarding.level, "algo");
+  assert.deepEqual(L.normalizeProgress({ onboarding: "basura" }, {}).onboarding.genres, []);
+});
+
+test("inicio: sesión de hoy de 3 tarjetas y reto semanal con datos reales", () => {
+  const prog = { "keys-1": { plays: 3, stars: 0, steps: { 4: { stars: 0 } } } };
+  const session = L.todaySession(L.ALL_LESSONS, prog,
+    { instrument: "pads", genres: ["House"] });
+  assert.equal(session.length, 3);
+  assert.equal(new Set(session.map(s => s.lessonId)).size, 3, "sin repetir");
+  assert.equal(session[0].lessonId, "keys-1", "seguir donde ibas primero");
+  assert.equal(L.LESSON_BY_ID[session[2].lessonId].diff >= 4, true, "reto de nivel alto");
+  const fresh = L.todaySession(L.ALL_LESSONS, {}, {});
+  assert.equal(fresh.length, 3);
+  assert.equal(new Set(fresh.map(s => s.lessonId)).size, 3);
+  const week = L.weeklyChallenge(
+    { "2026-12-28": 600, "2026-12-29": 600 }, 5, "2026-12-31");
+  assert.equal(week.metDays, 2);
+  assert.equal(week.achieved, false);
+  assert.equal(week.pct, 67);
+  const done = L.weeklyChallenge(
+    { "2026-12-28": 600, "2026-12-29": 600, "2026-12-30": 600 }, 5, "2026-12-31");
+  assert.equal(done.achieved, true);
+  assert.equal(done.pct, 100);
+});
+
+test("curso: ruta de nodos serpenteante con estado y desglose de estrellas", () => {
+  const course = L.COURSES[0];
+  const prog = {};
+  prog[course.lessonIds[0]] = { plays: 2, steps: { 4: { stars: 3 } } };
+  prog[course.lessonIds[1]] = { plays: 1, steps: {} };
+  const path = L.coursePath(course, prog);
+  assert.equal(path.length, course.lessonIds.length);
+  assert.equal(path[0].state, "done");
+  assert.equal(path[0].stars, 3);
+  assert.equal(path[1].state, "next", "la siguiente recomendada es el nodo activo");
+  assert.ok(path.slice(2).every(n => n.state === "pending"));
+  assert.deepEqual(path.slice(0, 4).map(n => n.side),
+    ["left", "right", "left", "right"], "serpiente alterna lados");
+  const bd = L.starBreakdown(L.ALL_LESSONS, prog);
+  assert.equal(bd.rows.find(r => r.stars === 3).lessons, 1);
+  assert.equal(bd.totalStars, 3);
+  assert.equal(bd.maxStars, 144);
+  assert.equal(bd.rows.reduce((s, r) => s + r.lessons, 0), 48);
+  assert.ok(L.lessonDurationSec(L.LESSON_BY_ID["keys-1"]) > 0);
+});
+
+test("reproductor web: inmersivo, minimapa, mitad, insignias y onboarding en el HTML", () => {
+  const { readFileSync } = requireFs();
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  for (const id of ["immersiveExitBtn", "halfwayNotice", "onboardingModal",
+                    "todaySession", "weeklyChallenge", "resultsBadges",
+                    "resultsBreakdown", "streakReward", "starBreakdown"])
+    assert.ok(html.includes('id="' + id + '"'), id + " existe");
+  assert.match(html, /drawMinimap/, "minimapa dibujado en el canvas");
+  assert.match(html, /createHalfwayTracker/, "mitad una vez cableada");
+  assert.match(html, /resultBadges\(/, "insignias desde métricas");
+  assert.match(html, /shouldShowOnboarding/, "onboarding solo primera vez");
+  assert.match(html, /padLanesFor/, "carriles por sonido en el reproductor");
+  assert.match(html, /course-path/, "ruta de nodos del curso");
+});
+
 console.log("\n" + passed + " tests OK");

@@ -144,6 +144,23 @@ pub struct Profile {
     /// puerto). La próxima vez que se conecte entra ya asignado.
     #[serde(default)]
     pub device_maps: HashMap<String, DeviceAssignment>,
+    /// Onboarding de primera vez completado o saltado. Los perfiles con
+    /// progreso anterior a esta función nunca lo ven (ver needs_onboarding).
+    #[serde(default)]
+    pub onboarding_done: bool,
+    /// Nivel declarado en el onboarding («principiante», «algo», «toco»).
+    #[serde(default)]
+    pub onboarding_level: Option<String>,
+    /// Géneros de interés elegidos en el onboarding.
+    #[serde(default)]
+    pub onboarding_interests: Vec<String>,
+    /// Protecciones de racha guardadas (máx. 3): cubren un día sin tocar.
+    #[serde(default)]
+    pub streak_protections: u32,
+    /// Semana (día de inicio) en la que se ganó la última protección:
+    /// una por semana cumpliendo el reto semanal.
+    #[serde(default)]
+    pub protection_week: i64,
 }
 
 impl Default for Profile {
@@ -166,6 +183,11 @@ impl Default for Profile {
             theme: 0,
             current_course: None,
             device_maps: HashMap::new(),
+            onboarding_done: false,
+            onboarding_level: None,
+            onboarding_interests: Vec::new(),
+            streak_protections: 0,
+            protection_week: 0,
         }
     }
 }
@@ -307,6 +329,16 @@ impl Profile {
                 }
             }
         }
+        self.streak_protections = self.streak_protections.min(3);
+        self.onboarding_interests.retain(|g| !g.trim().is_empty() && g.len() <= 32);
+        self.onboarding_interests.sort();
+        self.onboarding_interests.dedup();
+        self.onboarding_interests.truncate(12);
+        if let Some(level) = &self.onboarding_level {
+            if level.len() > 32 {
+                self.onboarding_level = None;
+            }
+        }
         self.completed_lessons.sort();
         self.completed_lessons.dedup();
         self.achievements.sort();
@@ -345,6 +377,22 @@ impl Profile {
         }
     }
 
+    /// ¿Toca enseñar el onboarding? Solo a perfiles nuevos de verdad:
+    /// un perfil viejo con progreso (aunque no tenga el campo, porque
+    /// se creó antes de esta función) entra directo, sin bloquear.
+    pub fn needs_onboarding(&self) -> bool {
+        if self.onboarding_done {
+            return false;
+        }
+        let fresh = self.xp == 0
+            && self.lessons_completed == 0
+            && self.stars.is_empty()
+            && self.completed_lessons.is_empty()
+            && self.practice_secs.values().all(|v| *v == 0)
+            && self.achievements.is_empty();
+        fresh
+    }
+
     /// Marca actividad de hoy y actualiza la racha.
     pub fn touch_day(&mut self) {
         let t = today();
@@ -360,6 +408,11 @@ impl Profile {
                 self.streak = 1;
             }
         } else if self.last_day == t - 1 {
+            self.streak += 1;
+        } else if self.last_day == t - 2 && self.streak > 0 && self.streak_protections > 0 {
+            // Un día sin tocar cubierto por una protección guardada:
+            // la racha sigue como si ayer se hubiera practicado.
+            self.streak_protections -= 1;
             self.streak += 1;
         } else {
             self.streak = 1;
@@ -539,5 +592,57 @@ mod tests {
         let q: Profile = serde_json::from_str(&text).unwrap();
         assert_eq!(q.pad_for_device_note(Some("MPK mini mk3"), 36), Some(12));
         assert_eq!(q.settings.offset_for_device(Some("Launchpad Mini")), 42.0);
+    }
+
+    #[test]
+    fn onboarding_solo_para_perfiles_nuevos() {
+        // Perfil recién creado: sí.
+        let p = Profile::default();
+        assert!(p.needs_onboarding());
+        // Perfil viejo con progreso y sin el campo (JSON anterior a la
+        // función): no se bloquea con el onboarding.
+        let json = r#"{"xp": 900, "stars": {"keys-01": 2},
+                       "settings": {"volume": 0.5}}"#;
+        let viejo = parse_profile(json).expect("perfil viejo");
+        assert!(!viejo.needs_onboarding(), "perfil con progreso no ve onboarding");
+        // Completado o saltado: no vuelve.
+        let mut p = Profile::default();
+        p.onboarding_done = true;
+        assert!(!p.needs_onboarding());
+        // Roundtrip de nivel e intereses.
+        let mut p = Profile::default();
+        p.onboarding_done = true;
+        p.onboarding_level = Some("principiante".into());
+        p.onboarding_interests = vec!["funk".into(), "pop".into()];
+        let text = serde_json::to_string(&p).unwrap();
+        let q: Profile = serde_json::from_str(&text).unwrap();
+        assert!(q.onboarding_done);
+        assert_eq!(q.onboarding_level.as_deref(), Some("principiante"));
+        assert_eq!(q.onboarding_interests.len(), 2);
+    }
+
+    #[test]
+    fn proteccion_de_racha_cubre_un_dia() {
+        let mut p = Profile::default();
+        p.streak = 5;
+        p.last_day = today() - 2;
+        p.streak_protections = 1;
+        p.touch_day();
+        assert_eq!(p.streak, 6, "la protección mantiene la racha");
+        assert_eq!(p.streak_protections, 0, "se consume una");
+        // Sin protección, un día perdido reinicia.
+        let mut p = Profile::default();
+        p.streak = 5;
+        p.last_day = today() - 2;
+        p.touch_day();
+        assert_eq!(p.streak, 1);
+        // Dos días perdidos no los cubre una protección.
+        let mut p = Profile::default();
+        p.streak = 5;
+        p.last_day = today() - 3;
+        p.streak_protections = 2;
+        p.touch_day();
+        assert_eq!(p.streak, 1);
+        assert_eq!(p.streak_protections, 2);
     }
 }

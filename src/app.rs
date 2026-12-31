@@ -64,6 +64,7 @@ pub fn set_theme(idx: u8) {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Screen {
+    Onboarding,
     Home,
     Lessons(Mode),
     Game,
@@ -186,6 +187,12 @@ struct Game {
     natural_finish: bool,
     /// Combo máximo de toda la sesión (los contadores se reinician por vuelta).
     session_max_combo: u32,
+    /// Aviso de mitad de lección ya mostrado en esta vuelta (una sola vez).
+    half_shown: bool,
+    /// Instante en que se cruzó la mitad (para el toast no bloqueante).
+    half_at: Option<Instant>,
+    /// Animación breve por evento al juzgarse (escala/destello o sacudida).
+    note_anim: Vec<Option<(Instant, Judgement)>>,
 }
 
 /// Duración de cada evento Keys en pulsos, derivada sin tocar lessons.rs
@@ -356,6 +363,9 @@ impl Game {
             burst_seed: 0x9e37_79b9,
             natural_finish: false,
             session_max_combo: 0,
+            half_shown: false,
+            half_at: None,
+            note_anim: vec![None; n],
         }
     }
 
@@ -509,6 +519,36 @@ impl Game {
     fn precision(&self) -> f32 {
         scoring::precision(self.perfect, self.early, self.late, self.miss, self.wrong)
     }
+
+    /// Pulso de mitad de la sección en curso (bucle o lección entera).
+    fn half_beat(&self) -> f32 {
+        let start = self.start_beat();
+        let end = self
+            .loop_range
+            .map(|l| l.end_beat())
+            .unwrap_or_else(|| self.lesson.total_beats());
+        start + (end - start) / 2.0
+    }
+
+    /// Marca el cruce de la mitad una sola vez por vuelta. Devuelve true
+    /// solo en el frame en que se cruza (para enseñar el aviso breve).
+    /// Secciones cortas (<8 pulsos) no avisan: sería ruido.
+    fn check_half(&mut self, beats: f32) -> bool {
+        if self.half_shown || self.phase != Phase::Playing {
+            return false;
+        }
+        let start = self.start_beat();
+        let end = self
+            .loop_range
+            .map(|l| l.end_beat())
+            .unwrap_or_else(|| self.lesson.total_beats());
+        if end - start < 8.0 || beats < self.half_beat() || beats >= end {
+            return false;
+        }
+        self.half_shown = true;
+        self.half_at = Some(Instant::now());
+        true
+    }
 }
 
 pub struct Results {
@@ -534,6 +574,13 @@ pub struct Results {
     unlock_msg: Option<String>,
     /// Llegó al final de la lección entera (cuenta para progreso).
     completed_run: bool,
+    /// Recompensa breve antes de los resultados (trofeo nuevo,
+    /// protección de racha o hito de racha): (icono, título, texto).
+    reward: Option<(&'static str, String, String)>,
+    /// Racha tras la partida (insignia Constante).
+    streak: u32,
+    /// Notas juzgadas / esperadas (insignia Constante).
+    judged: u32,
 }
 
 enum UpdateState {
@@ -854,6 +901,15 @@ pub struct RitmiaApp {
     /// Guardado de perfil diferido (sliders no escriben a disco por frame).
     profile_dirty: bool,
     last_profile_save: Instant,
+    /// Cuándo se entró en resultados (animación de estrellas/puntuación).
+    results_at: Instant,
+    /// La pantalla breve de recompensa ya se vio/cerró.
+    reward_dismissed: bool,
+    // --- onboarding de primera vez ---
+    onboarding_step: u8,
+    onboarding_level: Option<&'static str>,
+    onboarding_interests: HashSet<&'static str>,
+    onboarding_touched: HashSet<u8>,
 }
 
 fn demo_review() -> Vec<ReviewNote> {
@@ -935,6 +991,12 @@ impl RitmiaApp {
             was_focused: false,
             profile_dirty: false,
             last_profile_save: Instant::now() - Duration::from_secs(10),
+            results_at: Instant::now() - Duration::from_secs(10),
+            reward_dismissed: true,
+            onboarding_step: 0,
+            onboarding_level: None,
+            onboarding_interests: HashSet::new(),
+            onboarding_touched: HashSet::new(),
         };
         {
             let rank = logic::rank_index(logic::consistency_points(
@@ -971,6 +1033,10 @@ impl RitmiaApp {
         if demo {
             app.seed_demo_profile();
             app.apply_demo(&demo_env);
+        } else if app.profile.needs_onboarding() {
+            // Primera vez de verdad: bienvenida saltable. Un perfil con
+            // progreso nunca pasa por aquí (needs_onboarding lo protege).
+            app.screen = Screen::Onboarding;
         }
         app
     }
@@ -1111,10 +1177,30 @@ impl RitmiaApp {
                     g.origin = Instant::now();
                     for (i, e) in g.lesson.events.iter().enumerate() {
                         if e.beat < target_beat - 0.4 {
-                            g.states[i] = EventState::Hit(Judgement::Perfect);
-                            g.perfect += 1;
+                            // Juicios variados: se ve el recolor por tipo
+                            // (verde/naranja/morado/rojo) y el minimapa.
+                            match i % 7 {
+                                3 => {
+                                    g.states[i] = EventState::Hit(Judgement::Early);
+                                    g.early += 1;
+                                    g.score += 100;
+                                }
+                                5 => {
+                                    g.states[i] = EventState::Hit(Judgement::Late);
+                                    g.late += 1;
+                                    g.score += 100;
+                                }
+                                6 => {
+                                    g.states[i] = EventState::Missed;
+                                    g.miss += 1;
+                                }
+                                _ => {
+                                    g.states[i] = EventState::Hit(Judgement::Perfect);
+                                    g.perfect += 1;
+                                    g.score += 300;
+                                }
+                            }
                             g.combo += 1;
-                            g.score += 300;
                         }
                     }
                     g.max_combo = g.combo;
@@ -1152,7 +1238,13 @@ impl RitmiaApp {
                     step: 4,
                     unlock_msg: None,
                     completed_run: true,
+                    reward: None,
+                    streak: 4,
+                    judged: 32,
                 });
+                // Captura con la animación ya asentada (estrellas encendidas).
+                self.results_at = Instant::now() - Duration::from_millis(2400);
+                self.reward_dismissed = true;
                 self.screen = Screen::Results;
             }
             "revision" => {
@@ -1314,6 +1406,36 @@ impl RitmiaApp {
             "settings" | "ajustes" => self.screen = Screen::Settings,
             "logros" | "trofeos" => self.screen = Screen::Achievements,
             "resultados" => self.apply_demo("results"),
+            "cuenta-atras" | "countdown" => {
+                if let Some(lesson) = self.lessons.iter().find(|l| l.id == "pads-09").cloned() {
+                    let mut g = Game::new(lesson, false, PlayMode::Tocar, 4, None);
+                    // Congelado en el 3 de la cuenta atrás: todo quieto.
+                    g.frozen_demo = true;
+                    g.frozen_beats = -2.35;
+                    g.offset_beats = -2.35;
+                    self.game = Some(g);
+                    self.screen = Screen::Game;
+                }
+            }
+            "onboarding" => {
+                self.onboarding_step = 0;
+                self.onboarding_level = Some("principiante");
+                self.onboarding_interests = ["funk", "hip-hop"].into_iter().collect();
+                self.onboarding_touched = [12u8, 13, 14].into_iter().collect();
+                self.screen = Screen::Onboarding;
+            }
+            "recompensa" => {
+                self.apply_demo("results");
+                if let Some(r) = &mut self.results {
+                    r.reward = Some((
+                        "flame",
+                        "¡Protección de racha!".into(),
+                        "Reto semanal cumplido: guardas 1 protección para un día sin tocar.".into(),
+                    ));
+                }
+                self.results_at = Instant::now();
+                self.reward_dismissed = false;
+            }
             "inicio" | "home" => self.screen = Screen::Home,
             _ => self.screen = Screen::Home,
         }
@@ -1475,6 +1597,7 @@ impl RitmiaApp {
                 match hit_idx {
                     Some(i) => {
                         g.states[i] = EventState::Hit(Judgement::Perfect);
+                        g.note_anim[i] = Some((Instant::now(), Judgement::Perfect));
                         g.deltas[i] = Some(0.0);
                         g.perfect += 1;
                         g.combo += 1;
@@ -1531,6 +1654,7 @@ impl RitmiaApp {
                     // delta_ms ya viene corregido con el offset de la fuente.
                     let j = scoring::judge_with_offset(delta_ms + offset_ms, offset_ms);
                     g.states[i] = EventState::Hit(j);
+                    g.note_anim[i] = Some((Instant::now(), j));
                     g.deltas[i] = Some(delta_ms);
                     g.combo += 1;
                     g.max_combo = g.max_combo.max(g.combo);
@@ -2323,6 +2447,7 @@ impl RitmiaApp {
                     for (i, e) in g.lesson.events.iter().enumerate() {
                         if g.states[i] == EventState::Pending && beats > e.beat + window_beats {
                             g.states[i] = EventState::Missed;
+                            g.note_anim[i] = Some((Instant::now(), Judgement::Miss));
                             g.miss += 1;
                             g.combo = 0;
                             missed_targets.push(e.target);
@@ -2333,6 +2458,9 @@ impl RitmiaApp {
                         g.push_popup("Fallo".into(), RED, target, false);
                     }
                 }
+                // Mitad de la lección: aviso breve no bloqueante, una
+                // sola vez por vuelta, sin parar la música ni el tiempo.
+                g.check_half(beats);
                 // Nota larga cuya tecla ya no está agarrada (soltada en
                 // pausa): fallo de mantenimiento al reanudar, no bonus.
                 let tolerance = (120.0 / g.ms_per_beat()).max(0.15);
@@ -2418,6 +2546,9 @@ impl RitmiaApp {
                         g.miss = 0;
                         g.wrong = 0;
                         g.hold_failures = 0;
+                        g.half_shown = false;
+                        g.half_at = None;
+                        g.note_anim = vec![None; g.lesson.events.len()];
                         g.hold_failed = vec![false; g.lesson.events.len()];
                         g.active_holds.clear();
                         g.reset_section();
@@ -2551,6 +2682,8 @@ impl RitmiaApp {
         let advice = logic::advice(&review, g.lesson.mode, g.wrong);
         let mut new_achievements = Vec::new();
         let mut unlock_msg = None;
+        let mut reward: Option<(&'static str, String, String)> = None;
+        let streak_before = self.profile.current_streak();
         if !self.demo {
             let rank_before = logic::rank_index(logic::consistency_points(
                 self.profile.total_practice_min(),
@@ -2616,6 +2749,44 @@ impl RitmiaApp {
                     }
                 }
             }
+            // Reto semanal cumplido: una protección de racha por semana
+            // (cubre un día sin tocar; máx. 3 guardadas).
+            let week = logic::week_start(today);
+            let protection_earned = logic::weekly_goal_met(&p.practice_secs, today, goal)
+                && p.protection_week != week
+                && p.streak_protections < 3;
+            if protection_earned {
+                p.streak_protections += 1;
+                p.protection_week = week;
+            }
+            // Pantalla breve de recompensa: lo más importante primero.
+            reward = if protection_earned {
+                Some((
+                    "flame",
+                    "¡Protección de racha!".into(),
+                    format!(
+                        "Reto semanal cumplido: guardas {} protección{} para un día sin tocar.",
+                        p.streak_protections,
+                        if p.streak_protections == 1 { "" } else { "es" }
+                    ),
+                ))
+            } else if let Some(first) = new_achievements.first() {
+                Some((
+                    "trophy",
+                    "¡Trofeo nuevo!".into(),
+                    format!("Has desbloqueado «{first}»."),
+                ))
+            } else if p.current_streak() > streak_before
+                && matches!(p.current_streak(), 3 | 7 | 14 | 30)
+            {
+                Some((
+                    "flame",
+                    format!("¡Racha de {} días!", p.current_streak()),
+                    "Constancia de la buena: sigue mañana y la mantienes.".into(),
+                ))
+            } else {
+                None
+            };
             self.save_profile();
         }
         self.results = Some(Results {
@@ -2640,7 +2811,12 @@ impl RitmiaApp {
             step: g.step,
             unlock_msg,
             completed_run,
+            reward,
+            streak: self.profile.current_streak(),
+            judged,
         });
+        self.results_at = Instant::now();
+        self.reward_dismissed = self.results.as_ref().map(|r| r.reward.is_none()).unwrap_or(true);
         self.screen = Screen::Results;
         self.nav_at = Instant::now();
     }
@@ -2654,6 +2830,224 @@ impl RitmiaApp {
             self.save_profile();
         }
     }
+}
+
+
+// ---------- reproductor v3.1: carriles por sonido, minimapa, insignias ----------
+
+/// Dorado de estrellas/insignias y amarillo del playhead (identidad Ritmia).
+pub const GOLD: Color32 = Color32::from_rgb(250, 204, 21);
+pub const PLAYHEAD: Color32 = Color32::from_rgb(250, 224, 130);
+pub const KICK_BLUE: Color32 = Color32::from_rgb(96, 165, 250);
+
+/// Color de cada sonido de pad en pendiente: kick azul, snare amarillo,
+/// hat turquesa, clap morado. Al juzgarse manda el color del juicio.
+fn sound_color(sound: u8) -> Color32 {
+    [KICK_BLUE, GOLD, TEAL, PURPLE][(sound % 4) as usize]
+}
+
+/// Carriles del reproductor Pads: UNO POR SONIDO presente (kick/snare/
+/// hat/clap), no uno por pad. Orden de arriba abajo: clap, hat, snare,
+/// kick (el snare queda encima del kick, como en la referencia).
+fn pad_lanes_from_targets(targets: &[u8]) -> Vec<u8> {
+    let mut present = [false; 4];
+    for t in targets {
+        present[lessons::pad_sound(*t) as usize] = true;
+    }
+    [3u8, 2, 1, 0]
+        .into_iter()
+        .filter(|sound| present[*sound as usize])
+        .collect()
+}
+
+/// Ventana visible del minimapa en pulsos (detrás/adelante del playhead),
+/// recortada a la lección. Devuelve (inicio, fin).
+fn minimap_window(beats: f32, total: f32, behind: f32, ahead: f32) -> (f32, f32) {
+    let total = total.max(1.0);
+    let start = (beats - behind).clamp(0.0, total);
+    let end = (beats + ahead).clamp(start, total);
+    (start, end.max(start))
+}
+
+/// Estado de la cuenta atrás: (número a enseñar, progreso 0..1 dentro
+/// de ese pulso). None cuando ya empezó el tiempo (t>=inicio): todo
+/// quieto hasta ese instante, el número solo baja con el reloj.
+fn countdown_state(beats: f32, start_beat: f32) -> Option<(i32, f32)> {
+    let remaining = start_beat - beats;
+    if remaining <= 0.0 {
+        return None;
+    }
+    let n = remaining.ceil() as i32;
+    let progress = (n as f32 - remaining).clamp(0.0, 1.0);
+    Some((n.max(1), progress))
+}
+
+fn ease_out(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// Insignia de resultados derivada de métricas reales de la partida.
+struct ResultBadge {
+    name: &'static str,
+    desc: String,
+    icon: &'static str,
+    color: Color32,
+    earned: bool,
+    /// Progreso 0..1 hacia ganarla (para la mini-barra).
+    progress: f32,
+}
+
+fn result_badges(
+    precision: f32,
+    perfect: u32,
+    judged: u32,
+    max_combo: u32,
+    streak: u32,
+) -> Vec<ResultBadge> {
+    let perfect_ratio = if judged > 0 {
+        perfect as f32 / judged as f32
+    } else {
+        0.0
+    };
+    vec![
+        ResultBadge {
+            name: "Preciso",
+            desc: format!("{precision:.0}% de precisión (meta 90%)"),
+            icon: "target",
+            color: GREEN,
+            earned: precision >= 90.0 && judged > 0,
+            progress: (precision / 90.0).clamp(0.0, 1.0),
+        },
+        ResultBadge {
+            name: "Constante",
+            desc: format!("Racha de {streak} días (meta 3)"),
+            icon: "flame",
+            color: ORANGE,
+            earned: streak >= 3,
+            progress: (streak as f32 / 3.0).clamp(0.0, 1.0),
+        },
+        ResultBadge {
+            name: "Combo",
+            desc: format!("Combo máximo x{max_combo} (meta x20)"),
+            icon: "bolt",
+            color: PURPLE,
+            earned: max_combo >= 20,
+            progress: (max_combo as f32 / 20.0).clamp(0.0, 1.0),
+        },
+        ResultBadge {
+            name: "Ritmo",
+            desc: format!("{:.0}% de notas perfectas (meta 80%)", perfect_ratio * 100.0),
+            icon: "note",
+            color: TEAL,
+            earned: judged >= 8 && perfect_ratio >= 0.8,
+            progress: (perfect_ratio / 0.8).clamp(0.0, 1.0),
+        },
+    ]
+}
+
+/// Precisión por compás desde la revisión: (compás, precisión 0..100, notas).
+fn bar_precisions(review: &[ReviewNote]) -> Vec<(u32, f32, u32)> {
+    let mut by_bar: std::collections::BTreeMap<u32, (f32, u32)> = std::collections::BTreeMap::new();
+    for n in review {
+        let e = by_bar.entry(n.bar).or_insert((0.0, 0));
+        e.1 += 1;
+        e.0 += match n.judgement {
+            Judgement::Perfect => 1.0,
+            Judgement::Early | Judgement::Late => 0.5,
+            Judgement::Miss => 0.0,
+        };
+    }
+    by_bar
+        .into_iter()
+        .map(|(bar, (good, total))| (bar, good / total.max(1) as f32 * 100.0, total))
+        .collect()
+}
+
+fn draw_hexagon(painter: &egui::Painter, center: Pos2, r: f32, fill: Color32, stroke: Stroke) {
+    let pts: Vec<Pos2> = (0..6)
+        .map(|i| {
+            let a = std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::TAU / 6.0;
+            Pos2::new(center.x + r * a.cos(), center.y - r * a.sin())
+        })
+        .collect();
+    painter.add(egui::Shape::convex_polygon(pts, fill, stroke));
+}
+
+/// Minimapa superior: todas las notas de la lección como puntos coloreados
+/// por estado (pendiente = color de su sonido/tecla, acierto verde,
+/// adelantada naranja, tarde morada, fallo rojo) y la ventana visible
+/// del reproductor marcada, con el playhead amarillo.
+fn draw_minimap(painter: &egui::Painter, rect: Rect, g: &Game, beats: f32, behind: f32, ahead: f32) {
+    painter.rect_filled(rect, 9.0, alpha(Color32::from_rgb(16, 20, 27), 235));
+    painter.rect_stroke(rect, 9.0, Stroke::new(1.0_f32, LINE));
+    let total = g.lesson.total_beats().max(1.0);
+    let inner = rect.shrink2(Vec2::new(10.0, 5.0));
+    let x_of = |beat: f32| inner.left() + (beat / total).clamp(0.0, 1.0) * inner.width();
+    // Ventana visible.
+    let (win_start, win_end) = minimap_window(beats, total, behind, ahead);
+    let win = Rect::from_min_max(
+        Pos2::new(x_of(win_start), rect.top() + 2.0),
+        Pos2::new(x_of(win_end).max(x_of(win_start) + 6.0), rect.bottom() - 2.0),
+    );
+    painter.rect_filled(win, 7.0, alpha(PLAYHEAD, 26));
+    painter.rect_stroke(win, 7.0, Stroke::new(1.4_f32, alpha(PLAYHEAD, 190)));
+    // Líneas de compás tenues.
+    let bars = (total / 4.0).ceil() as u32;
+    for bar in 1..bars {
+        let x = x_of(bar as f32 * 4.0);
+        painter.line_segment(
+            [Pos2::new(x, inner.top()), Pos2::new(x, inner.bottom())],
+            Stroke::new(1.0_f32, alpha(TEXT, 26)),
+        );
+    }
+    let lanes = if g.lesson.mode == Mode::Pads {
+        pad_lanes_from_targets(&used_targets(g))
+    } else {
+        Vec::new()
+    };
+    let y_of = |target: u8| -> f32 {
+        match g.lesson.mode {
+            Mode::Pads => {
+                let sound = lessons::pad_sound(target);
+                let idx = lanes.iter().position(|s| *s == sound).unwrap_or(0);
+                let n = lanes.len().max(1) as f32;
+                inner.top() + (idx as f32 + 0.5) / n * inner.height()
+            }
+            Mode::Keys => {
+                let t = (target.saturating_sub(lessons::KEYS_LOW)) as f32
+                    / (lessons::KEYS_HIGH - lessons::KEYS_LOW).max(1) as f32;
+                inner.bottom() - t.clamp(0.0, 1.0) * inner.height()
+            }
+        }
+    };
+    for (i, e) in g.lesson.events.iter().enumerate() {
+        let (color, r) = match g.states[i] {
+            EventState::Pending => (
+                match g.lesson.mode {
+                    Mode::Pads => sound_color(lessons::pad_sound(e.target)),
+                    Mode::Keys => {
+                        if lessons::is_black(e.target) {
+                            ORANGE
+                        } else {
+                            accent()
+                        }
+                    }
+                },
+                2.6,
+            ),
+            EventState::Hit(j) => (judgement_color(j), 3.1),
+            EventState::Missed => (RED, 3.1),
+            EventState::Previewed => (alpha(GREEN, 170), 2.6),
+        };
+        painter.circle_filled(Pos2::new(x_of(e.beat), y_of(e.target)), r, color);
+    }
+    // Playhead del minimapa.
+    let px = x_of(beats.max(0.0));
+    painter.line_segment(
+        [Pos2::new(px, rect.top() + 2.0), Pos2::new(px, rect.bottom() - 2.0)],
+        Stroke::new(2.2_f32, PLAYHEAD),
+    );
 }
 
 // ---------- helpers de UI v2 ----------
@@ -3027,7 +3421,15 @@ fn draw_star(painter: &egui::Painter, center: Pos2, r: f32, color: Color32) {
         let rad = if i % 2 == 0 { r } else { r * 0.45 };
         pts.push(Pos2::new(center.x + a.cos() * rad, center.y + a.sin() * rad));
     }
-    painter.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
+    // Abanico de triángulos desde el centro: convex_polygon deformaba
+    // la estrella cóncava en un rombo a tamaños grandes.
+    for i in 0..10 {
+        painter.add(egui::Shape::convex_polygon(
+            vec![center, pts[i], pts[(i + 1) % 10]],
+            color,
+            Stroke::NONE,
+        ));
+    }
 }
 
 fn stars_text(n: u8) -> String {
@@ -3355,6 +3757,31 @@ impl RitmiaApp {
                 }
             }
         }
+        // Recién llegado del onboarding: primera lección de un género
+        // que dijo que le gusta (nivel principiante = dificultad baja).
+        if self.profile.completed_lessons.is_empty()
+            && !self.profile.onboarding_interests.is_empty()
+        {
+            let max_diff = if self.profile.onboarding_level.as_deref() == Some("toco") {
+                3
+            } else {
+                2
+            };
+            if let Some(l) = self
+                .lessons
+                .iter()
+                .filter(|l| {
+                    self.profile
+                        .onboarding_interests
+                        .iter()
+                        .any(|g| g == l.genre)
+                        && l.difficulty <= max_diff
+                })
+                .min_by_key(|l| l.difficulty)
+            {
+                return Some((l.clone(), "De tu género favorito".into()));
+            }
+        }
         // Primera sin completar alternando Keys y Pads.
         let keys: Vec<&Lesson> = self.lessons.iter().filter(|l| l.mode == Mode::Keys).collect();
         let pads: Vec<&Lesson> = self.lessons.iter().filter(|l| l.mode == Mode::Pads).collect();
@@ -3569,6 +3996,7 @@ impl RitmiaApp {
             Screen::Achievements => ("Trofeos", "Rango Estrella Ritmia y desbloqueos"),
             Screen::Settings => ("Ajustes", "Instrumento, sonido y recompensas"),
             Screen::Songs => ("Mis canciones", "Importa MIDI, audio o enlaces y tócalos"),
+            Screen::Onboarding => ("Bienvenido a Ritmia", "Un minuto para conocerte"),
         };
         let today = profile::today();
         let goal = self.profile.settings.daily_goal_min;
@@ -3765,6 +4193,376 @@ impl RitmiaApp {
 
     // ---------- Inicio ----------
 
+    // ---------- onboarding de primera vez ----------
+
+    fn finish_onboarding(&mut self) {
+        self.profile.onboarding_done = true;
+        if let Some(level) = self.onboarding_level {
+            self.profile.onboarding_level = Some(level.to_string());
+        }
+        if !self.onboarding_interests.is_empty() {
+            let mut interests: Vec<String> = self
+                .onboarding_interests
+                .iter()
+                .map(|g| g.to_string())
+                .collect();
+            interests.sort();
+            self.profile.onboarding_interests = interests;
+        }
+        self.save_profile();
+        self.go(Screen::Home);
+    }
+
+    /// Bienvenida de primera vez (saltable): toca la rejilla, nivel,
+    /// intereses y cierre. Fondo oscuro con cuadraditos tenues, tarjetas
+    /// de respuesta y botón Continuar. Identidad Ritmia propia.
+    fn onboarding_screen(&mut self, ui: &mut egui::Ui) {
+        // Fondo: cuadraditos tenues sobre oscuro.
+        let full = ui.max_rect().expand(20.0);
+        let painter = ui.painter_at(full);
+        let cell = 46.0;
+        let mut y = full.top() + 10.0;
+        while y < full.bottom() {
+            let mut x = full.left() + 10.0;
+            while x < full.right() {
+                painter.rect_stroke(
+                    Rect::from_min_size(Pos2::new(x, y), Vec2::splat(cell - 10.0)),
+                    7.0,
+                    Stroke::new(1.0_f32, alpha(TEXT, 9)),
+                );
+                x += cell;
+            }
+            y += cell;
+        }
+        let avail = ui.available_width();
+        let w = avail.min(780.0);
+        let mut action: Option<&str> = None;
+        ui.horizontal(|ui| {
+            ui.add_space(((avail - w) / 2.0).max(0.0));
+            ui.vertical(|ui| {
+                ui.set_width(w);
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("RITMIA").size(21.0).strong().color(TEXT));
+                    ui.label(egui::RichText::new("Keys · Pads").size(13.0).color(MUTED));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if small_button(ui, "Saltar", false).clicked() {
+                            action = Some("skip");
+                        }
+                    });
+                });
+                ui.add_space(10.0);
+                // Progreso de pasos.
+                ui.horizontal(|ui| {
+                    for i in 0..4u8 {
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(52.0, 7.0), Sense::hover());
+                        ui.painter_at(rect).rect_filled(
+                            rect,
+                            3.5,
+                            if i <= self.onboarding_step {
+                                accent()
+                            } else {
+                                Color32::from_rgb(42, 50, 62)
+                            },
+                        );
+                        ui.add_space(6.0);
+                    }
+                    ui.label(
+                        egui::RichText::new(format!("Paso {} de 4", self.onboarding_step + 1))
+                            .size(12.5)
+                            .color(MUTED),
+                    );
+                });
+                ui.add_space(26.0);
+                match self.onboarding_step {
+                    0 => {
+                        ui.vertical_centered(|ui| {
+                            ui.label(
+                                egui::RichText::new("Toca unas notas")
+                                    .size(34.0)
+                                    .strong()
+                                    .color(TEXT),
+                            );
+                            ui.add_space(6.0);
+                            ui.label(
+                                egui::RichText::new(
+                                    "Esta es tu rejilla 4×4: kick, snare, hat y clap. Tócala con el ratón, el teclado o tu controlador MIDI.",
+                                )
+                                .size(15.0)
+                                .color(MUTED),
+                            );
+                            ui.add_space(22.0);
+                            // Rejilla 4×4 gris central que se enciende al tocar.
+                            let side = 84.0f32;
+                            let gap = 8.0f32;
+                            let total = side * 4.0 + gap * 3.0;
+                            let (grid, _) =
+                                ui.allocate_exact_size(Vec2::splat(total), Sense::hover());
+                            let painter = ui.painter_at(grid.expand(8.0));
+                            let mut tapped: Option<u8> = None;
+                            for pad in 0..16u8 {
+                                let (col, row) = pad_display_pos(pad, false);
+                                let pr = Rect::from_min_size(
+                                    Pos2::new(
+                                        grid.left() + col as f32 * (side + gap),
+                                        grid.top() + row as f32 * (side + gap),
+                                    ),
+                                    Vec2::splat(side),
+                                );
+                                let touched = self.onboarding_touched.contains(&pad);
+                                let color = pad_color(pad);
+                                painter.rect_filled(
+                                    pr,
+                                    12.0,
+                                    if touched {
+                                        color
+                                    } else {
+                                        Color32::from_rgb(52, 59, 70)
+                                    },
+                                );
+                                painter.text(
+                                    Pos2::new(pr.left() + 9.0, pr.top() + 15.0),
+                                    Align2::LEFT_CENTER,
+                                    lessons::pad_sound_name(pad).to_uppercase(),
+                                    FontId::proportional(12.0),
+                                    if touched {
+                                        Color32::from_rgb(9, 13, 15)
+                                    } else {
+                                        alpha(TEXT, 190)
+                                    },
+                                );
+                                painter.text(
+                                    Pos2::new(pr.right() - 9.0, pr.bottom() - 14.0),
+                                    Align2::RIGHT_CENTER,
+                                    PAD_KEYS[pad as usize].1,
+                                    FontId::proportional(12.0),
+                                    if touched {
+                                        alpha(Color32::from_rgb(9, 13, 15), 210)
+                                    } else {
+                                        alpha(MUTED, 190)
+                                    },
+                                );
+                                if pointer_just_pressed_in(ui, pr).is_some() {
+                                    tapped = Some(pad);
+                                }
+                            }
+                            if let Some(pad) = tapped {
+                                self.onboarding_touched.insert(pad);
+                                self.audio.drum(pad, 112);
+                            }
+                            ui.add_space(16.0);
+                            ui.label(
+                                egui::RichText::new(if self.onboarding_touched.is_empty() {
+                                    "Toca cualquier pad para escucharlo".to_string()
+                                } else {
+                                    format!("{} pads tocados. Suena bien, ¿eh?", self.onboarding_touched.len())
+                                })
+                                .size(13.5)
+                                .color(MUTED),
+                            );
+                        });
+                    }
+                    1 => {
+                        ui.label(
+                            egui::RichText::new("¿Cuánto has tocado antes?")
+                                .size(32.0)
+                                .strong()
+                                .color(TEXT),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new("Para proponerte la primera lección a tu nivel. Puedes cambiar de idea cuando quieras.")
+                                .size(15.0)
+                                .color(MUTED),
+                        );
+                        ui.add_space(20.0);
+                        for (id, title, desc, icon) in [
+                            ("principiante", "Empiezo de cero", "Nunca he tocado piano ni pads. Paso 1 y sin prisa.", "note"),
+                            ("algo", "He tocado un poco", "Sé seguir un pulso y quiero ritmo de verdad.", "bolt"),
+                            ("toco", "Toco un instrumento", "Vengo a por grooves y velocidad desde el principio.", "flame"),
+                        ] {
+                            let selected = self.onboarding_level == Some(id);
+                            let (rect, resp) =
+                                ui.allocate_exact_size(Vec2::new(w, 86.0), Sense::click());
+                            let painter = ui.painter_at(rect);
+                            painter.rect_filled(
+                                rect,
+                                16.0,
+                                if selected { PANEL2 } else { PANEL },
+                            );
+                            painter.rect_stroke(
+                                rect,
+                                16.0,
+                                Stroke::new(
+                                    if selected { 2.0_f32 } else { 1.0_f32 },
+                                    if selected { accent() } else { LINE },
+                                ),
+                            );
+                            let icon_rect = Rect::from_min_size(
+                                Pos2::new(rect.left() + 20.0, rect.center().y - 17.0),
+                                Vec2::splat(34.0),
+                            );
+                            painter.circle_filled(
+                                icon_rect.center(),
+                                24.0,
+                                alpha(accent(), if selected { 52 } else { 26 }),
+                            );
+                            draw_icon(&painter, icon_rect, icon, accent());
+                            painter.text(
+                                Pos2::new(rect.left() + 74.0, rect.center().y - 13.0),
+                                Align2::LEFT_CENTER,
+                                title,
+                                FontId::proportional(19.0),
+                                TEXT,
+                            );
+                            painter.text(
+                                Pos2::new(rect.left() + 74.0, rect.center().y + 15.0),
+                                Align2::LEFT_CENTER,
+                                desc,
+                                FontId::proportional(14.0),
+                                MUTED,
+                            );
+                            if selected {
+                                draw_icon(
+                                    &painter,
+                                    Rect::from_min_size(
+                                        Pos2::new(rect.right() - 48.0, rect.center().y - 13.0),
+                                        Vec2::splat(26.0),
+                                    ),
+                                    "check",
+                                    accent(),
+                                );
+                            }
+                            if resp.clicked() {
+                                self.onboarding_level = Some(id);
+                            }
+                            ui.add_space(12.0);
+                        }
+                    }
+                    2 => {
+                        ui.label(
+                            egui::RichText::new("¿Qué te gusta escuchar?")
+                                .size(32.0)
+                                .strong()
+                                .color(TEXT),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new("Elige los géneros que quieras: tu sesión de hoy tirará de ahí.")
+                                .size(15.0)
+                                .color(MUTED),
+                        );
+                        ui.add_space(22.0);
+                        ui.horizontal_wrapped(|ui| {
+                            for genre in [
+                                "pop", "funk", "hip-hop", "electrónica", "rock", "house",
+                                "latin", "ambient", "techno", "R&B", "afrobeats", "breakbeat",
+                            ] {
+                                let selected = self.onboarding_interests.contains(genre);
+                                if chip(ui, genre, selected, genre_color(genre)).clicked() {
+                                    if selected {
+                                        self.onboarding_interests.remove(genre);
+                                    } else {
+                                        self.onboarding_interests.insert(genre);
+                                    }
+                                }
+                            }
+                        });
+                        ui.add_space(18.0);
+                        ui.label(
+                            egui::RichText::new(if self.onboarding_interests.is_empty() {
+                                "Sin elegir también vale: empezamos por lo básico.".to_string()
+                            } else {
+                                format!("{} género{} elegido{}", self.onboarding_interests.len(),
+                                    if self.onboarding_interests.len() == 1 { "" } else { "s" },
+                                    if self.onboarding_interests.len() == 1 { "" } else { "s" })
+                            })
+                            .size(13.5)
+                            .color(MUTED),
+                        );
+                    }
+                    _ => {
+                        ui.vertical_centered(|ui| {
+                            ui.add_space(10.0);
+                            let (rect, _) = ui.allocate_exact_size(Vec2::splat(132.0), Sense::hover());
+                            let painter = ui.painter_at(rect.expand(10.0));
+                            painter.circle_filled(rect.center(), 62.0, alpha(GOLD, 34));
+                            draw_hexagon(
+                                &painter,
+                                rect.center(),
+                                52.0,
+                                alpha(GOLD, 46),
+                                Stroke::new(2.2_f32, GOLD),
+                            );
+                            draw_icon(
+                                &painter,
+                                Rect::from_center_size(rect.center(), Vec2::splat(52.0)),
+                                "star",
+                                GOLD,
+                            );
+                            ui.add_space(18.0);
+                            ui.label(
+                                egui::RichText::new("¡Buen gusto!")
+                                    .size(36.0)
+                                    .strong()
+                                    .color(TEXT),
+                            );
+                            ui.add_space(8.0);
+                            let level = match self.onboarding_level {
+                                Some("algo") => "ya has tocado un poco",
+                                Some("toco") => "ya tocas un instrumento",
+                                _ => "empiezas de cero, perfecto",
+                            };
+                            let tastes = if self.onboarding_interests.is_empty() {
+                                "exploraremos géneros sobre la marcha".to_string()
+                            } else {
+                                let mut list: Vec<&str> =
+                                    self.onboarding_interests.iter().copied().collect();
+                                list.sort();
+                                format!("te va el {}", list.join(", "))
+                            };
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Como {level} y {tastes}, te he preparado la sesión de hoy."
+                                ))
+                                .size(16.0)
+                                .color(MUTED),
+                            );
+                            ui.add_space(10.0);
+                            ui.label(
+                                egui::RichText::new("5 minutos al día y la racha hace el resto.")
+                                    .size(14.0)
+                                    .color(accent()),
+                            );
+                        });
+                    }
+                }
+                ui.add_space(30.0);
+                ui.horizontal(|ui| {
+                    if self.onboarding_step > 0 && ghost_button(ui, "Atrás", 120.0).clicked() {
+                        self.onboarding_step -= 1;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let label = if self.onboarding_step >= 3 {
+                            "Empezar a tocar"
+                        } else {
+                            "Continuar"
+                        };
+                        if primary_button(ui, label, accent(), 230.0).clicked() {
+                            action = Some(if self.onboarding_step >= 3 { "finish" } else { "next" });
+                        }
+                    });
+                });
+                ui.add_space(20.0);
+            });
+        });
+        match action {
+            Some("skip") | Some("finish") => self.finish_onboarding(),
+            Some("next") => self.onboarding_step = (self.onboarding_step + 1).min(3),
+            _ => {}
+        }
+    }
+
     fn home_screen(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical()
             .id_salt("home-scroll")
@@ -3784,8 +4582,8 @@ impl RitmiaApp {
 
     fn home_content(&mut self, ui: &mut egui::Ui, w: f32) {
         ui.add_space(6.0);
-        self.hero(ui, w);
-        ui.add_space(18.0);
+        self.today_session(ui, w);
+        ui.add_space(24.0);
         // Tarjetas Keys / Pads.
         if w >= 720.0 {
             ui.horizontal(|ui| {
@@ -3806,6 +4604,8 @@ impl RitmiaApp {
         section_title(ui, "Explora por género", Some("Toca un género para ver sus lecciones en la biblioteca."));
         self.genres_row(ui);
         ui.add_space(24.0);
+        self.new_row(ui, w);
+        ui.add_space(10.0);
         if w >= 720.0 {
             ui.horizontal(|ui| {
                 let cw = (w - 32.0) / 2.0;
@@ -3838,6 +4638,399 @@ impl RitmiaApp {
         ui.add_space(22.0);
     }
 
+    /// Lección floja para «Dominar»: completada con pocas estrellas o
+    /// con un paso a medias. Si no hay, la de menos estrellas.
+    fn weak_lesson(&self) -> Option<Lesson> {
+        let mut candidates: Vec<&Lesson> = self
+            .lessons
+            .iter()
+            .filter(|l| {
+                let stars = self.profile.stars.get(l.id).copied().unwrap_or(0);
+                (1..=2).contains(&stars)
+                    || self.step_stars_for(l.id).iter().any(|s| (1..=2).contains(s))
+            })
+            .collect();
+        candidates.sort_by_key(|l| {
+            (
+                self.profile.stars.get(l.id).copied().unwrap_or(0),
+                l.difficulty,
+            )
+        });
+        candidates
+            .first()
+            .map(|l| (*l).clone())
+            .or_else(|| {
+                self.lessons
+                    .iter()
+                    .min_by_key(|l| self.profile.stars.get(l.id).copied().unwrap_or(0))
+                    .cloned()
+            })
+    }
+
+    /// Siguiente lección del curso en curso (o del primero) para «Aprender».
+    fn course_next_lesson_excluding(&self, exclude: Option<&str>) -> Option<(Lesson, String)> {
+        let courses: Vec<&logic::Course> = self
+            .profile
+            .current_course
+            .as_ref()
+            .and_then(|id| logic::COURSES.iter().find(|c| &c.id == id))
+            .into_iter()
+            .chain(logic::COURSES.iter())
+            .collect();
+        for course in courses {
+            // Primera sin completar del curso que no sea la excluida
+            // (Aprender no debe repetir la tarjeta de Tocar).
+            for id in course.lesson_ids {
+                if Some(*id) == exclude {
+                    continue;
+                }
+                let done = self.profile.completed_lessons.iter().any(|c| c == id)
+                    || self.profile.stars.get(*id).copied().unwrap_or(0) > 0;
+                if !done {
+                    if let Some(l) = self.lessons.iter().find(|l| l.id == *id) {
+                        return Some((l.clone(), course.title.to_string()));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Tarjeta de la sesión de hoy. Devuelve true si se pulsa tocar.
+    fn session_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        kind: &str,
+        kind_color: Color32,
+        lesson: &Lesson,
+        note: &str,
+        button: &str,
+        w: f32,
+    ) -> bool {
+        let color = genre_color(lesson.genre);
+        let stars = self.profile.stars.get(lesson.id).copied().unwrap_or(0);
+        let step = self.step_for(lesson.id);
+        let mut clicked = false;
+        egui::Frame::none()
+            .fill(PANEL)
+            .stroke(Stroke::new(1.0_f32, LINE))
+            .rounding(16.0)
+            .inner_margin(0.0)
+            .show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(w);
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 92.0), Sense::click());
+                    let painter = ui.painter_at(rect.expand(4.0));
+                    genre_art(
+                        &painter,
+                        Rect::from_min_max(
+                            Pos2::new(rect.left() + 1.0, rect.top() + 1.0),
+                            Pos2::new(rect.right() - 1.0, rect.bottom()),
+                        ),
+                        color,
+                        lesson.id,
+                        0.0,
+                    );
+                    // Etiqueta del tipo de sesión.
+                    let pill = Rect::from_min_size(
+                        Pos2::new(rect.left() + 12.0, rect.top() + 12.0),
+                        Vec2::new(96.0, 26.0),
+                    );
+                    painter.rect_filled(pill, 13.0, kind_color);
+                    painter.text(
+                        pill.center(),
+                        Align2::CENTER_CENTER,
+                        kind,
+                        FontId::proportional(13.0),
+                        Color32::from_rgb(9, 13, 15),
+                    );
+                    painter.rect_filled(
+                        Rect::from_min_max(
+                            Pos2::new(rect.right() - 76.0, rect.top() + 10.0),
+                            Pos2::new(rect.right() - 12.0, rect.top() + 38.0),
+                        ),
+                        9.0,
+                        alpha(BG, 150),
+                    );
+                    draw_stars(&painter, Pos2::new(rect.right() - 70.0, rect.top() + 24.0), stars, 16.0);
+                    if resp.clicked() {
+                        clicked = true;
+                    }
+                    egui::Frame::none().inner_margin(15.0).show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(w - 30.0);
+                            ui.label(
+                                egui::RichText::new(lesson.title)
+                                    .size(18.0)
+                                    .strong()
+                                    .color(TEXT),
+                            );
+                            ui.add_space(3.0);
+                            ui.label(egui::RichText::new(note).size(13.0).color(MUTED));
+                            ui.add_space(8.0);
+                            ui.horizontal_wrapped(|ui| {
+                                tag(ui, lesson.mode.label(), accent());
+                                tag(ui, lesson.genre, color);
+                                tag(ui, &format!("{:.0} BPM", lesson.bpm), MUTED);
+                                tag(ui, &duration_text(lesson), MUTED);
+                            });
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new("Paso").size(12.5).color(MUTED));
+                                for s in 1..=4u8 {
+                                    if chip(ui, &s.to_string(), step == s, accent()).clicked() {
+                                        self.manual_steps.insert(lesson.id.to_string(), s);
+                                    }
+                                }
+                            });
+                            ui.add_space(12.0);
+                            if primary_button(ui, button, kind_color, w - 30.0).clicked() {
+                                clicked = true;
+                            }
+                        });
+                    });
+                });
+            });
+        clicked
+    }
+
+    /// Saludo + sesión de hoy (tocar/dominar/aprender) + reto semanal.
+    fn today_session(&mut self, ui: &mut egui::Ui, w: f32) {
+        let today = profile::today();
+        let goal = self.profile.settings.daily_goal_min;
+        let mins = logic::minutes_on(&self.profile.practice_secs, today);
+        let streak = self
+            .profile
+            .current_streak()
+            .max(logic::streak_from(&self.profile.practice_secs, today));
+        ui.label(
+            egui::RichText::new(if streak > 0 {
+                format!("Hola, racha de {streak} días")
+            } else {
+                "Hola, a tocar".to_string()
+            })
+            .size(34.0)
+            .strong()
+            .color(TEXT),
+        );
+        ui.add_space(4.0);
+        ui.label(
+            egui::RichText::new(format!(
+                "Sesión de hoy: tres paradas cortas. Objetivo {mins:.0}/{goal:.0} min{}",
+                if mins >= goal { " · cumplido" } else { "" }
+            ))
+            .size(15.0)
+            .color(MUTED),
+        );
+        ui.add_space(16.0);
+        let tocar = self.recommended_lesson();
+        let dominar = self.weak_lesson();
+        let aprender =
+            self.course_next_lesson_excluding(tocar.as_ref().map(|(l, _)| l.id));
+        let mut start: Option<(Lesson, PlayMode)> = None;
+        let cols = if w >= 760.0 { 3 } else { 1 };
+        let card_w = if cols == 3 { (w - 32.0) / 3.0 } else { w };
+        let mut cards: Vec<(&str, Color32, Lesson, String, &str, PlayMode)> = Vec::new();
+        if let Some((lesson, reason)) = tocar {
+            cards.push(("TOCAR", accent(), lesson, reason, "Tocar ahora", PlayMode::Tocar));
+        }
+        if let Some(lesson) = dominar {
+            let stars = self.profile.stars.get(lesson.id).copied().unwrap_or(0);
+            cards.push((
+                "DOMINAR",
+                ORANGE,
+                lesson,
+                if stars > 0 {
+                    format!("Tu paso flojo: {stars}/3 estrellas, a por la siguiente")
+                } else {
+                    "Refuerza lo básico en Práctica, sin presión".into()
+                },
+                "Practicar",
+                PlayMode::Practica,
+            ));
+        }
+        if let Some((lesson, course)) = aprender {
+            cards.push((
+                "APRENDER",
+                PURPLE,
+                lesson,
+                format!("Siguiente en {course}"),
+                "Aprender",
+                PlayMode::Tocar,
+            ));
+        }
+        if cols == 3 {
+            ui.horizontal(|ui| {
+                for (i, (kind, color, lesson, note, button, mode)) in cards.iter().enumerate() {
+                    if i > 0 {
+                        ui.add_space(16.0);
+                    }
+                    if self.session_card(ui, kind, *color, lesson, note, button, card_w) {
+                        start = Some((lesson.clone(), *mode));
+                    }
+                }
+            });
+        } else {
+            for (kind, color, lesson, note, button, mode) in &cards {
+                if self.session_card(ui, kind, *color, lesson, note, button, card_w) {
+                    start = Some((lesson.clone(), *mode));
+                }
+                ui.add_space(14.0);
+            }
+        }
+        if let Some((lesson, mode)) = start {
+            let step = self.step_for(lesson.id);
+            self.start_lesson(lesson, false, mode, step, None);
+            return;
+        }
+        // Reto semanal con progreso y protecciones guardadas.
+        ui.add_space(18.0);
+        let week_days = logic::week_goal_days(&self.profile.practice_secs, today, goal);
+        let week_start = logic::week_start(today);
+        let week_mins: f32 = (0..7)
+            .map(|i| logic::minutes_on(&self.profile.practice_secs, week_start + i))
+            .sum();
+        card_frame().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.set_width(w - 36.0);
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::hover());
+                let painter = ui.painter_at(rect);
+                painter.circle_filled(rect.center(), 22.0, alpha(ORANGE, 36));
+                draw_icon(
+                    &painter,
+                    Rect::from_center_size(rect.center(), Vec2::splat(28.0)),
+                    "flame",
+                    ORANGE,
+                );
+                ui.add_space(10.0);
+                ui.vertical(|ui| {
+                    ui.set_width((w - 330.0).max(220.0));
+                    ui.label(
+                        egui::RichText::new("Reto semanal")
+                            .size(18.0)
+                            .strong()
+                            .color(TEXT),
+                    );
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Objetivo diario en 3 días · llevas {week_days}/3 · {week_mins:.0} min esta semana{}",
+                            if self.profile.streak_protections > 0 {
+                                format!(
+                                    " · {} protección{} de racha guardada{}",
+                                    self.profile.streak_protections,
+                                    if self.profile.streak_protections == 1 { "" } else { "es" },
+                                    if self.profile.streak_protections == 1 { "" } else { "s" }
+                                )
+                            } else {
+                                " · al cumplirlo ganas una protección de racha".into()
+                            }
+                        ))
+                        .size(13.5)
+                        .color(MUTED),
+                    );
+                    ui.add_space(8.0);
+                    progress_bar(
+                        ui,
+                        week_days as f32 / 3.0,
+                        (w - 360.0).max(180.0),
+                        if week_days >= 3 { GREEN } else { ORANGE },
+                        10.0,
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ghost_button(ui, "Ver progreso", 150.0).clicked() {
+                        self.nav_to(Screen::Calendar);
+                    }
+                });
+            });
+        });
+    }
+
+    /// Fila de novedades: lecciones avanzadas con arte y estrellas.
+    fn new_row(&mut self, ui: &mut egui::Ui, w: f32) {
+        section_title(
+            ui,
+            "Novedades para ti",
+            Some("Las lecciones con más chicha del catálogo, por si hoy te sobra energía."),
+        );
+        let mut picks: Vec<Lesson> = self.lessons.clone();
+        picks.sort_by_key(|l| (std::cmp::Reverse(l.difficulty), std::cmp::Reverse(l.bpm as i32)));
+        picks.truncate(4);
+        let cols = if w >= 760.0 { 4 } else { 2 };
+        let card_w = (w - (cols - 1) as f32 * 14.0) / cols as f32;
+        let mut start: Option<Lesson> = None;
+        for row in picks.chunks(cols) {
+            ui.horizontal(|ui| {
+                for (i, lesson) in row.iter().enumerate() {
+                    if i > 0 {
+                        ui.add_space(14.0);
+                    }
+                    let color = genre_color(lesson.genre);
+                    let stars = self.profile.stars.get(lesson.id).copied().unwrap_or(0);
+                    egui::Frame::none()
+                        .fill(PANEL)
+                        .stroke(Stroke::new(1.0_f32, LINE))
+                        .rounding(14.0)
+                        .inner_margin(0.0)
+                        .show(ui, |ui| {
+                            ui.vertical(|ui| {
+                                ui.set_width(card_w);
+                                let (rect, resp) =
+                                    ui.allocate_exact_size(Vec2::new(card_w, 76.0), Sense::click());
+                                let painter = ui.painter_at(rect.expand(4.0));
+                                genre_art(
+                                    &painter,
+                                    Rect::from_min_max(
+                                        Pos2::new(rect.left() + 1.0, rect.top() + 1.0),
+                                        Pos2::new(rect.right() - 1.0, rect.bottom()),
+                                    ),
+                                    color,
+                                    lesson.id,
+                                    0.0,
+                                );
+                                draw_stars(
+                                    &painter,
+                                    Pos2::new(rect.left() + 12.0, rect.bottom() - 16.0),
+                                    stars,
+                                    15.0,
+                                );
+                                if resp.clicked() {
+                                    start = Some(lesson.clone());
+                                }
+                                egui::Frame::none().inner_margin(12.0).show(ui, |ui| {
+                                    ui.vertical(|ui| {
+                                        ui.set_width(card_w - 24.0);
+                                        ui.label(
+                                            egui::RichText::new(truncate(lesson.title, 24))
+                                                .size(15.0)
+                                                .strong()
+                                                .color(TEXT),
+                                        );
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "{} · {:.0} BPM · {}",
+                                                lesson.mode.label(),
+                                                lesson.bpm,
+                                                duration_text(lesson)
+                                            ))
+                                            .size(12.5)
+                                            .color(MUTED),
+                                        );
+                                    });
+                                });
+                            });
+                        });
+                }
+            });
+            ui.add_space(14.0);
+        }
+        if let Some(lesson) = start {
+            let step = self.step_for(lesson.id);
+            self.start_lesson(lesson, false, PlayMode::Tocar, step, None);
+        }
+    }
+
+    #[allow(dead_code)]
     fn hero(&mut self, ui: &mut egui::Ui, w: f32) {
         let Some((lesson, reason)) = self.recommended_lesson() else { return };
         let color = genre_color(lesson.genre);
@@ -4637,7 +5830,7 @@ impl RitmiaApp {
                     });
                 });
             } else {
-                let cols = (((w + 16.0) / 392.0).floor() as usize).clamp(1, 3);
+                let cols = (((w + 16.0) / 305.0).floor() as usize).clamp(1, 4);
                 let card_w = (w - (cols - 1) as f32 * 16.0 - (2 * cols - 2) as f32 * 8.0) / cols as f32;
                 let mut start: Option<(Lesson, bool, PlayMode)> = None;
                 for row in filtered.chunks(cols) {
@@ -4686,7 +5879,7 @@ impl RitmiaApp {
                 ui.vertical(|ui| {
                     ui.set_width(w);
                     // Arte por género con distintivos.
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 104.0), Sense::click());
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 82.0), Sense::click());
                     let t = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.16);
                     let painter = ui.painter_at(rect.expand(4.0));
                     let art = Rect::from_min_max(
@@ -4826,13 +6019,14 @@ impl RitmiaApp {
                             }
                             ui.add_space(12.0);
                             ui.horizontal(|ui| {
-                                if ghost_button(ui, "Vista previa", 118.0).clicked() {
+                                let bw = ((w - 32.0 - 16.0) / 3.0).max(76.0);
+                                if ghost_button(ui, "Previa", bw).clicked() {
                                     action = Some((lesson.clone(), true, PlayMode::Tocar));
                                 }
-                                if ghost_button(ui, "Práctica", 104.0).clicked() {
+                                if ghost_button(ui, "Práctica", bw).clicked() {
                                     action = Some((lesson.clone(), false, PlayMode::Practica));
                                 }
-                                if primary_button(ui, "Tocar", accent(), 118.0).clicked() {
+                                if primary_button(ui, "Tocar", accent(), bw).clicked() {
                                     action = Some((lesson.clone(), false, PlayMode::Tocar));
                                 }
                             });
@@ -5072,15 +6266,46 @@ impl RitmiaApp {
                 let stars = app.profile.stars.get(*id).copied().unwrap_or(0);
                 let lcolor = genre_color(lesson.genre);
                 ui.horizontal(|ui| {
-                    // Nodo de la línea de tiempo.
-                    let (node, _) = ui.allocate_exact_size(Vec2::new(46.0, 96.0), Sense::hover());
-                    let painter = ui.painter_at(node);
-                    let cx = node.center().x;
+                    // Nodo de la ruta serpenteante sobre degradado del
+                    // color del curso: el camino se curva de lado a lado.
+                    let (node, _) = ui.allocate_exact_size(Vec2::new(116.0, 96.0), Sense::hover());
+                    let painter = ui.painter_at(node.expand2(Vec2::new(0.0, 7.0)));
+                    let total_nodes = course.lesson_ids.len().max(1) as f32;
+                    let grad_t = i as f32 / total_nodes;
+                    painter.rect_filled(
+                        Rect::from_min_max(
+                            Pos2::new(node.left() + 6.0, node.top() - 7.0),
+                            Pos2::new(node.right() - 6.0, node.bottom() + 7.0),
+                        ),
+                        18.0,
+                        alpha(lerp_color(color, PURPLE, grad_t), 17),
+                    );
+                    let offset = |idx: usize| (idx as f32 * 1.15).sin() * 34.0;
+                    let cx = node.center().x + offset(i);
                     if i + 1 < course.lesson_ids.len() {
-                        painter.line_segment(
-                            [Pos2::new(cx, node.top() + 40.0), Pos2::new(cx, node.bottom() + 14.0)],
-                            Stroke::new(2.5_f32, if done { alpha(GREEN, 170) } else { LINE }),
+                        // Tramo curvo (segmentos) hasta el siguiente nodo.
+                        let from = Pos2::new(cx, node.top() + 26.0);
+                        let to = Pos2::new(
+                            node.center().x + offset(i + 1),
+                            node.bottom() + 14.0 + 26.0,
                         );
+                        let mut prev = from;
+                        for seg in 1..=10 {
+                            let t = seg as f32 / 10.0;
+                            let bend = (t * std::f32::consts::PI).sin() * 10.0;
+                            let pt = Pos2::new(
+                                from.x + (to.x - from.x) * t + bend * if to.x >= from.x { 1.0 } else { -1.0 },
+                                from.y + (to.y - from.y) * t,
+                            );
+                            painter.line_segment(
+                                [prev, pt],
+                                Stroke::new(
+                                    3.0_f32,
+                                    if done { alpha(GREEN, 190) } else { alpha(color, 150) },
+                                ),
+                            );
+                            prev = pt;
+                        }
                     }
                     let c = Pos2::new(cx, node.top() + 26.0);
                     if is_next {
@@ -5102,7 +6327,7 @@ impl RitmiaApp {
                         );
                     }
                     // Tarjeta de la lección.
-                    let card_w = w - 54.0;
+                    let card_w = w - 124.0;
                     egui::Frame::none()
                         .fill(if is_next { PANEL2 } else { PANEL })
                         .stroke(Stroke::new(if is_next { 1.6_f32 } else { 1.0_f32 }, if is_next { color } else { LINE }))
@@ -5537,6 +6762,10 @@ impl RitmiaApp {
             let new_ach = r.new_achievements.clone();
             let unlock = r.unlock_msg.clone();
             let review = r.review.clone();
+            let badges = result_badges(precision, r.perfect, r.judged, r.max_combo, r.streak);
+            let bar_prec = bar_precisions(&review);
+            let reward = r.reward.clone();
+            let results_age = app.results_at.elapsed().as_secs_f32();
             let (grade, grade_color) = grade_of(precision);
             // Compás a practicar: el inconsistente o el de más fallos.
             let practice_bar = logic::inconsistent_bars(&review).first().copied().unwrap_or_else(|| {
@@ -5575,43 +6804,146 @@ impl RitmiaApp {
             let left_w = if two_cols { 380.0 } else { w };
             let right_w = if two_cols { w - left_w - 32.0 } else { w };
             let left = |app: &mut Self, ui: &mut egui::Ui| {
-                let _ = app;
+                let age = app.results_at.elapsed().as_secs_f32();
+                if age < 2.8 {
+                    ui.ctx().request_repaint();
+                }
                 card_frame().show(ui, |ui| {
                     ui.vertical_centered(|ui| {
                         ui.set_width(left_w - 36.0);
-                        // Anillo de precisión con la nota S/A/B/C.
-                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(190.0), Sense::hover());
-                        let painter = ui.painter_at(rect.expand(8.0));
-                        let anim = ui.ctx().animate_value_with_time(
-                            egui::Id::new(("results-ring", lesson_id.clone())),
-                            precision / 100.0,
-                            0.9,
+                        // 3 estrellas grandes que se encienden en secuencia
+                        // (blancas/grises → doradas) con pop de escala.
+                        let (srect, _) =
+                            ui.allocate_exact_size(Vec2::new(252.0, 92.0), Sense::hover());
+                        let painter = ui.painter_at(srect.expand(10.0));
+                        for i in 0..3u8 {
+                            let cx = srect.left() + 42.0 + i as f32 * 84.0;
+                            let cy = srect.center().y - if i == 1 { 10.0 } else { 0.0 };
+                            let base_r = if i == 1 { 40.0 } else { 33.0 };
+                            let lit_at = 0.3 + i as f32 * 0.38;
+                            let t = ((age - lit_at) / 0.35).clamp(0.0, 1.0);
+                            let earned = i < stars;
+                            // Fondo blanco tenue: la estrella «apagada».
+                            draw_star(
+                                &painter,
+                                Pos2::new(cx, cy),
+                                base_r,
+                                alpha(TEXT, 52),
+                            );
+                            if earned && t > 0.0 {
+                                let pop = 1.0 + 0.45 * (1.0 - t).powi(2);
+                                painter.circle_filled(
+                                    Pos2::new(cx, cy),
+                                    base_r * pop + 8.0,
+                                    alpha(GOLD, (14.0 * t) as u8),
+                                );
+                                draw_star(
+                                    &painter,
+                                    Pos2::new(cx, cy),
+                                    base_r * pop,
+                                    alpha(GOLD, (255.0 * t) as u8),
+                                );
+                            }
+                        }
+                        ui.add_space(6.0);
+                        // Puntuación grande contando hacia arriba.
+                        let shown_score =
+                            (score as f32 * ease_out(age / 1.15)).round() as u32;
+                        ui.label(
+                            egui::RichText::new(format!("{shown_score}"))
+                                .size(46.0)
+                                .strong()
+                                .color(TEXT),
                         );
-                        painter.circle_filled(rect.center(), 84.0, alpha(grade_color, 18));
-                        draw_ring(&painter, rect.center(), 78.0, anim, grade_color, 13.0);
-                        painter.text(
-                            Pos2::new(rect.center().x, rect.center().y - 16.0),
-                            Align2::CENTER_CENTER,
-                            grade,
-                            FontId::proportional(64.0),
-                            grade_color,
-                        );
-                        painter.text(
-                            Pos2::new(rect.center().x, rect.center().y + 34.0),
-                            Align2::CENTER_CENTER,
-                            format!("{:.0}% precisión", anim * 100.0),
-                            FontId::proportional(15.0),
-                            MUTED,
+                        ui.label(
+                            egui::RichText::new("puntos")
+                                .size(13.0)
+                                .color(MUTED),
                         );
                         ui.add_space(10.0);
-                        let (srect, _) = ui.allocate_exact_size(Vec2::new(118.0, 34.0), Sense::hover());
-                        draw_stars(&ui.painter_at(srect), Pos2::new(srect.left(), srect.center().y), stars, 32.0);
-                        ui.add_space(12.0);
+                        // Barra de precisión animada + nota.
+                        let anim = ease_out(age / 1.0);
                         ui.horizontal(|ui| {
-                            tag(ui, &format!("{score} puntos"), accent());
+                            ui.label(
+                                egui::RichText::new(grade)
+                                    .size(22.0)
+                                    .strong()
+                                    .color(grade_color),
+                            );
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{:.0}% precisión",
+                                    precision * anim
+                                ))
+                                .size(14.5)
+                                .color(MUTED),
+                            );
+                        });
+                        ui.add_space(6.0);
+                        progress_bar(
+                            ui,
+                            precision / 100.0 * anim,
+                            left_w - 72.0,
+                            grade_color,
+                            12.0,
+                        );
+                        ui.add_space(14.0);
+                        ui.horizontal(|ui| {
                             tag(ui, &format!("+{xp} XP"), ORANGE);
                             tag(ui, &format!("Combo máx. x{max_combo}"), PURPLE);
+                            if completed_run {
+                                tag(ui, "Completada", GREEN);
+                            }
                         });
+                        ui.add_space(16.0);
+                        if bar_prec.len() > 1 {
+                            ui.add_space(14.0);
+                            ui.label(
+                                egui::RichText::new("Precisión por compás")
+                                    .size(15.0)
+                                    .strong()
+                                    .color(TEXT),
+                            );
+                            ui.add_space(8.0);
+                            for (bar, prec, notes) in bar_prec.iter().take(12) {
+                                ui.horizontal(|ui| {
+                                    ui.allocate_ui_with_layout(
+                                        Vec2::new(86.0, 20.0),
+                                        egui::Layout::left_to_right(egui::Align::Center),
+                                        |ui| {
+                                            ui.label(
+                                                egui::RichText::new(format!("Compás {}", bar + 1))
+                                                    .size(13.0)
+                                                    .color(MUTED),
+                                            );
+                                        },
+                                    );
+                                    let c = if *prec >= 90.0 {
+                                        GREEN
+                                    } else if *prec >= 70.0 {
+                                        accent()
+                                    } else if *prec >= 45.0 {
+                                        ORANGE
+                                    } else {
+                                        RED
+                                    };
+                                    progress_bar(
+                                        ui,
+                                        prec / 100.0 * ease_out(age / 0.9),
+                                        (left_w - 210.0).max(80.0),
+                                        c,
+                                        9.0,
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(format!("{prec:.0}% · {notes}"))
+                                            .size(12.5)
+                                            .color(c),
+                                    );
+                                });
+                                ui.add_space(5.0);
+                            }
+                        }
+
                     });
                 });
             };
@@ -5633,7 +6965,13 @@ impl RitmiaApp {
                                         ui.label(egui::RichText::new(label).size(14.0).color(MUTED));
                                     },
                                 );
-                                progress_bar(ui, value as f32 / max_count as f32, (right_w - 300.0).max(90.0), color, 10.0);
+                                progress_bar(
+                                    ui,
+                                    value as f32 / max_count as f32 * ease_out(results_age / 0.9),
+                                    (right_w - 300.0).max(90.0),
+                                    color,
+                                    10.0,
+                                );
                                 ui.label(egui::RichText::new(value.to_string()).size(16.0).strong().color(color));
                             });
                             ui.add_space(7.0);
@@ -5690,6 +7028,85 @@ impl RitmiaApp {
                 ui.add_space(14.0);
                 right(ui);
             }
+
+            // Insignias propias según métricas reales de la partida.
+            ui.add_space(18.0);
+            card_frame().show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(w - 36.0);
+                    ui.label(
+                        egui::RichText::new("Insignias de esta actuación")
+                            .size(16.0)
+                            .strong()
+                            .color(TEXT),
+                    );
+                    ui.add_space(12.0);
+                    let badge_w = ((w - 36.0) / 4.0).max(120.0);
+                    ui.horizontal(|ui| {
+                        for badge in &badges {
+                          ui.allocate_ui_with_layout(
+                            Vec2::new(badge_w - 8.0, 168.0),
+                            egui::Layout::top_down(egui::Align::Center),
+                            |ui| {
+                                let (rect, _) =
+                                    ui.allocate_exact_size(Vec2::splat(76.0), Sense::hover());
+                                let painter = ui.painter_at(rect.expand(6.0));
+                                let pop = ease_out((results_age - 0.8) / 0.6);
+                                let r = 34.0 * (0.7 + 0.3 * pop);
+                                draw_hexagon(
+                                    &painter,
+                                    rect.center(),
+                                    r,
+                                    if badge.earned {
+                                        alpha(badge.color, 52)
+                                    } else {
+                                        Color32::from_rgb(34, 41, 52)
+                                    },
+                                    Stroke::new(
+                                        2.0_f32,
+                                        if badge.earned {
+                                            badge.color
+                                        } else {
+                                            alpha(MUTED, 110)
+                                        },
+                                    ),
+                                );
+                                draw_icon(
+                                    &painter,
+                                    Rect::from_center_size(rect.center(), Vec2::splat(34.0)),
+                                    badge.icon,
+                                    if badge.earned {
+                                        badge.color
+                                    } else {
+                                        alpha(MUTED, 150)
+                                    },
+                                );
+                                ui.add_space(6.0);
+                                ui.label(
+                                    egui::RichText::new(badge.name)
+                                        .size(15.0)
+                                        .strong()
+                                        .color(if badge.earned { TEXT } else { MUTED }),
+                                );
+                                ui.label(
+                                    egui::RichText::new(&badge.desc)
+                                        .size(12.0)
+                                        .color(MUTED),
+                                );
+                                ui.add_space(6.0);
+                                progress_bar(
+                                    ui,
+                                    badge.progress * ease_out(results_age / 1.0),
+                                    (badge_w - 36.0).max(70.0),
+                                    badge.color,
+                                    7.0,
+                                );
+                            },
+                          );
+                        }
+                    });
+                });
+            });
 
             ui.add_space(20.0);
             ui.horizontal_wrapped(|ui| {
@@ -5785,6 +7202,97 @@ impl RitmiaApp {
                 }
                 Some("home") => app.nav_to(Screen::Home),
                 _ => {}
+            }
+            // Recompensa breve (trofeo/protección/racha): icono grande,
+            // se cierra con el botón o sola a los pocos segundos.
+            if let Some((icon, title, text)) = &reward {
+                if !app.reward_dismissed {
+                    if results_age > 9.0 {
+                        app.reward_dismissed = true;
+                    } else {
+                        ui.ctx().request_repaint();
+                        let screen = ui.ctx().screen_rect();
+                        let painter = ui.ctx().layer_painter(egui::LayerId::new(
+                            egui::Order::Middle,
+                            egui::Id::new("reward-overlay"),
+                        ));
+                        painter.rect_filled(screen, 0.0, alpha(BG, 205));
+                        let card_w = 460.0f32.min(screen.width() - 40.0);
+                        let mut dismiss = false;
+                        egui::Area::new(egui::Id::new("reward-card"))
+                            .order(egui::Order::Foreground)
+                            .fixed_pos(Pos2::new(
+                                screen.center().x - card_w / 2.0,
+                                screen.center().y - 190.0,
+                            ))
+                            .show(ui.ctx(), |ui| {
+                                egui::Frame::none()
+                                    .fill(PANEL)
+                                    .stroke(Stroke::new(1.6_f32, alpha(GOLD, 170)))
+                                    .rounding(22.0)
+                                    .inner_margin(30.0)
+                                    .show(ui, |ui| {
+                                        ui.vertical_centered(|ui| {
+                                            ui.set_width(card_w - 60.0);
+                                            let (rect, _) = ui.allocate_exact_size(
+                                                Vec2::splat(128.0),
+                                                Sense::hover(),
+                                            );
+                                            let painter = ui.painter_at(rect.expand(12.0));
+                                            let pop = ease_out(results_age / 0.55);
+                                            painter.circle_filled(
+                                                rect.center(),
+                                                60.0 * pop,
+                                                alpha(GOLD, 36),
+                                            );
+                                            draw_hexagon(
+                                                &painter,
+                                                rect.center(),
+                                                52.0 * (0.6 + 0.4 * pop),
+                                                alpha(GOLD, 50),
+                                                Stroke::new(2.4_f32, GOLD),
+                                            );
+                                            draw_icon(
+                                                &painter,
+                                                Rect::from_center_size(
+                                                    rect.center(),
+                                                    Vec2::splat(54.0),
+                                                ),
+                                                icon,
+                                                GOLD,
+                                            );
+                                            ui.add_space(16.0);
+                                            ui.label(
+                                                egui::RichText::new(title)
+                                                    .size(28.0)
+                                                    .strong()
+                                                    .color(TEXT),
+                                            );
+                                            ui.add_space(8.0);
+                                            ui.label(
+                                                egui::RichText::new(text)
+                                                    .size(15.0)
+                                                    .color(MUTED),
+                                            );
+                                            ui.add_space(20.0);
+                                            if primary_button(
+                                                ui,
+                                                "Ver resultados",
+                                                accent(),
+                                                230.0,
+                                            )
+                                            .clicked()
+                                            {
+                                                dismiss = true;
+                                            }
+                                        });
+                                    });
+                            });
+                        if dismiss {
+                            app.reward_dismissed = true;
+                        }
+                    }
+                }
             }
         });
     }
@@ -8309,7 +9817,7 @@ const PAD_KEYS: [(Key, &str); 16] = [
 ];
 
 fn pad_color(pad: u8) -> Color32 {
-    [TEAL, ORANGE, Color32::from_rgb(96, 165, 250), PURPLE][lessons::pad_sound(pad) as usize]
+    sound_color(lessons::pad_sound(pad))
 }
 
 /// ¿Se acaba de pulsar el ratón dentro de este rectángulo? (respuesta inmediata,
@@ -8945,7 +10453,7 @@ impl RitmiaApp {
                 ui.vertical(|ui| {
                     ui.label(
                         egui::RichText::new(truncate(&g.display_title, 44))
-                            .size(22.0)
+                            .size(20.0)
                             .strong()
                             .color(TEXT),
                     );
@@ -8964,18 +10472,7 @@ impl RitmiaApp {
                         );
                     });
                 });
-                {
-                    let counts = format!(
-                        "Perfectas {} · Adelantadas {} · Tardes {} · Fallos {} · {:.0} FPS",
-                        g.perfect,
-                        g.early,
-                        g.late,
-                        g.miss + g.wrong,
-                        self.fps_ema
-                    );
-                    let block_w = text_width(ui, &counts, 12.0, false) + 10.0;
-                    ui.add_space((ui.available_width() - block_w).max(0.0));
-                }
+                ui.add_space((ui.available_width() - 350.0).max(0.0));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.vertical(|ui| {
                         // Combo que crece al acertar.
@@ -9012,12 +10509,9 @@ impl RitmiaApp {
                         });
                         ui.label(
                             egui::RichText::new(format!(
-                                "Perfectas {} · Adelantadas {} · Tardes {} · Fallos {} · {:.0} FPS",
+                                "Perfectas {} · Fallos {} · Esc: salir",
                                 g.perfect,
-                                g.early,
-                                g.late,
-                                g.miss + g.wrong,
-                                self.fps_ema
+                                g.miss + g.wrong
                             ))
                             .size(12.0)
                             .color(MUTED),
@@ -9073,30 +10567,7 @@ impl RitmiaApp {
                     ui.label(egui::RichText::new("Metrónomo").size(12.5).color(MUTED));
                 });
             });
-            ui.add_space(6.0);
-            {
-                let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 14.0), Sense::hover());
-                let painter = ui.painter_at(rect);
-                let seg_w = (rect.width() - (total_bars - 1) as f32 * 4.0) / total_bars as f32;
-                for bar in 0..total_bars {
-                    let x = rect.left() + bar as f32 * (seg_w + 4.0);
-                    let seg = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(seg_w, 10.0));
-                    let in_loop = g.loop_range.map(|lr| bar >= lr.start_bar && bar < lr.end_bar).unwrap_or(false);
-                    painter.rect_filled(seg, 5.0, if in_loop { alpha(accent(), 40) } else { Color32::from_rgb(38, 46, 58) });
-                    let bar_frac = ((beats - bar as f32 * 4.0) / 4.0).clamp(0.0, 1.0);
-                    if bar_frac > 0.0 {
-                        painter.rect_filled(
-                            Rect::from_min_size(seg.min, Vec2::new((seg_w * bar_frac).max(10.0), 10.0)),
-                            5.0,
-                            if bar == current_bar && beats >= 0.0 { color } else { shade(color, 0.75) },
-                        );
-                    }
-                    if in_loop {
-                        painter.rect_stroke(seg, 5.0, Stroke::new(1.2_f32, alpha(accent(), 150)));
-                    }
-                }
-            }
-            ui.add_space(10.0);
+            ui.add_space(4.0);
 
             // Controles principales.
             ui.horizontal_wrapped(|ui| {
@@ -9255,16 +10726,6 @@ impl RitmiaApp {
                             }
                         });
                     });
-            } else if !short_window {
-                ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new(format!(
-                        "Tempo objetivo {:.0} BPM · En Práctica puedes bajar el BPM, usar Auto BPM, Set Loop y Wait Mode.",
-                        g.lesson.bpm
-                    ))
-                    .size(12.5)
-                    .color(alpha(MUTED, 200)),
-                );
             }
 
             // Estado + feedback breve (se omite en ventana baja: ya lo dicen los juicios flotantes).
@@ -9446,7 +10907,7 @@ impl RitmiaApp {
 
         // Lienzo inmersivo a la altura disponible.
         let mode = self.game.as_ref().unwrap().lesson.mode;
-        let canvas_h = (ui.available_height() - 34.0).clamp(230.0, 660.0);
+        let canvas_h = (ui.available_height() - 30.0).clamp(240.0, 780.0);
         let canvas_rect = match mode {
             Mode::Keys => self.keys_canvas(ui, canvas_h),
             Mode::Pads => self.pads_canvas(ui, canvas_h),
@@ -9512,18 +10973,30 @@ impl RitmiaApp {
         let beats = g.beats_now();
         let painter = ui.painter_at(canvas);
         if matches!(g.phase, Phase::Playing | Phase::Preview) && beats < g.start_beat() {
-            // Cuenta atrás con anillo de pulso (también en secciones que
-            // empiezan en un compás posterior y en vista previa).
-            painter.rect_filled(canvas, 16.0, alpha(BG, 120));
-            let n = (g.start_beat() - beats).ceil() as i32;
-            let frac = 1.0 - beats.fract().abs();
-            let c = Pos2::new(canvas.center().x, canvas.center().y - 26.0);
-            painter.circle_filled(c, 92.0, alpha(BG, 190));
-            draw_ring(&painter, c, 82.0, frac, accent(), 8.0);
-            let scale = 1.0 + frac * 0.12;
-            painter.text(c, Align2::CENTER_CENTER, n.to_string(), FontId::proportional(96.0 * scale), TEXT);
+            // Cuenta atrás circular 4-3-2-1 central con anillo de
+            // progreso del pulso. Todo lo demás sigue quieto hasta t=0
+            // (display_beats congelado): solo baja el número.
+            painter.rect_filled(canvas, 16.0, alpha(BG, 110));
+            let (n, progress) = countdown_state(beats, g.start_beat()).unwrap_or((1, 0.0));
+            let c = Pos2::new(canvas.center().x, canvas.center().y - 30.0);
+            painter.circle_filled(c, 96.0, alpha(BG, 205));
+            painter.circle_stroke(c, 96.0, Stroke::new(1.2_f32, alpha(TEXT, 60)));
+            draw_ring(&painter, c, 84.0, progress, PLAYHEAD, 9.0);
+            // Pop al entrar cada número, asentándose durante el pulso.
+            let scale = 1.0 + 0.22 * (1.0 - progress).powi(2);
+            painter.text(c, Align2::CENTER_CENTER, n.to_string(), FontId::proportional(98.0 * scale), TEXT);
+            // Puntos 1-2-3-4: se encienden según avanza la cuenta.
+            for i in 0..4i32 {
+                let dc = Pos2::new(c.x + (i as f32 - 1.5) * 30.0, c.y + 122.0);
+                let lit = i >= 4 - n;
+                painter.circle_filled(
+                    dc,
+                    if lit { 8.0 } else { 6.0 },
+                    if lit { PLAYHEAD } else { Color32::from_rgb(52, 60, 72) },
+                );
+            }
             painter.text(
-                Pos2::new(canvas.center().x, c.y + 122.0),
+                Pos2::new(canvas.center().x, c.y + 152.0),
                 Align2::CENTER_CENTER,
                 "Prepárate… manos en posición",
                 FontId::proportional(19.0),
@@ -9571,6 +11044,56 @@ impl RitmiaApp {
             painter.rect_stroke(badge, 21.0, Stroke::new(1.6_f32, alpha(accent(), (140.0 + 90.0 * pulse) as u8)));
             painter.text(badge.center(), Align2::CENTER_CENTER, text, FontId::proportional(16.0), TEXT);
             return None;
+        }
+        // Aviso de mitad de lección: toast breve con gráfico circular,
+        // sin parar la música ni bloquear la entrada.
+        if g.phase == Phase::Playing {
+            if let Some(at) = g.half_at {
+                let age = at.elapsed().as_secs_f32();
+                if age < 2.4 {
+                    let fade = if age < 0.25 {
+                        age / 0.25
+                    } else if age > 1.9 {
+                        (2.4 - age) / 0.5
+                    } else {
+                        1.0
+                    }
+                    .clamp(0.0, 1.0);
+                    let badge = Rect::from_center_size(
+                        Pos2::new(canvas.center().x, canvas.top() + 86.0),
+                        Vec2::new(330.0, 62.0),
+                    );
+                    painter.rect_filled(badge, 31.0, alpha(BG, (215.0 * fade) as u8));
+                    painter.rect_stroke(
+                        badge,
+                        31.0,
+                        Stroke::new(1.6_f32, alpha(GREEN, (200.0 * fade) as u8)),
+                    );
+                    let ring_c = Pos2::new(badge.left() + 38.0, badge.center().y);
+                    draw_ring(&painter, ring_c, 19.0, 0.5, alpha(GREEN, (255.0 * fade) as u8), 6.0);
+                    painter.text(
+                        ring_c,
+                        Align2::CENTER_CENTER,
+                        "½",
+                        FontId::proportional(16.0),
+                        alpha(TEXT, (255.0 * fade) as u8),
+                    );
+                    painter.text(
+                        Pos2::new(badge.left() + 70.0, badge.center().y - 11.0),
+                        Align2::LEFT_CENTER,
+                        "¡Ya pasaste la mitad!",
+                        FontId::proportional(17.0),
+                        alpha(TEXT, (255.0 * fade) as u8),
+                    );
+                    painter.text(
+                        Pos2::new(badge.left() + 70.0, badge.center().y + 13.0),
+                        Align2::LEFT_CENTER,
+                        format!("Precisión {:.0}% · sigue así", g.precision()),
+                        FontId::proportional(13.0),
+                        alpha(MUTED, (255.0 * fade) as u8),
+                    );
+                }
+            }
         }
         if g.phase == Phase::Paused || g.phase == Phase::PreviewDone {
             painter.rect_filled(canvas, 16.0, alpha(BG, 168));
@@ -9833,9 +11356,10 @@ fn draw_bursts(painter: &egui::Painter, g: &Game, pos_for: impl Fn(u8) -> Pos2) 
 /// solo quedaban mini-rejillas de ~20 px junto a los carriles).
 /// Devuelve (timeline, rejilla, lado de celda).
 fn pads_layout(rect: Rect) -> (Rect, Rect, f32) {
-    let top_h = 36.0;
-    let rail_w = 56.0;
-    let label_w = 96.0;
+    // 48: hueco del minimapa sin encoger la rejilla 4×4 protagonista.
+    let top_h = 48.0;
+    let rail_w = 50.0;
+    let label_w = 124.0;
     let grid_w = (rect.width() * 0.37).clamp(248.0, 430.0);
     let grid = Rect::from_min_max(
         Pos2::new(rect.right() - grid_w - 8.0, rect.top() + top_h),
@@ -9857,8 +11381,16 @@ impl RitmiaApp {
         let Some(g) = &self.game else { return rect };
         let genre_c = genre_color(g.lesson.genre);
         canvas_background(&painter, rect, genre_c);
-        let fall_h = height * 0.64;
-        let hit_y = rect.top() + fall_h;
+        // Minimapa superior (mismo lenguaje que Pads): todas las notas
+        // como puntos por estado y ventana visible marcada.
+        let minimap = Rect::from_min_max(
+            Pos2::new(rect.left() + 12.0, rect.top() + 8.0),
+            Pos2::new(rect.right() - 12.0, rect.top() + 42.0),
+        );
+        draw_minimap(&painter, minimap, g, g.display_beats(), 0.7, 4.0);
+        let fall_top = rect.top() + 50.0;
+        let hit_y = rect.top() + height * 0.64;
+        let fall_h = hit_y - fall_top;
         let piano_rect = Rect::from_min_max(
             Pos2::new(rect.left() + 14.0, hit_y + 6.0),
             Pos2::new(rect.right() - 14.0, rect.bottom() - 12.0),
@@ -9909,8 +11441,8 @@ impl RitmiaApp {
             let strips = 7;
             for i in 0..strips {
                 let t = i as f32 / (strips - 1) as f32;
-                let y0 = rect.top() + 8.0 + (hit_y - rect.top() - 8.0) * i as f32 / strips as f32;
-                let y1 = rect.top() + 8.0 + (hit_y - rect.top() - 8.0) * (i + 1) as f32 / strips as f32;
+                let y0 = fall_top + (hit_y - fall_top) * i as f32 / strips as f32;
+                let y1 = fall_top + (hit_y - fall_top) * (i + 1) as f32 / strips as f32;
                 let lane_rect =
                     Rect::from_min_max(Pos2::new(x, y0), Pos2::new(x + w, y1 + 1.0));
                 if intensity > 0.02 {
@@ -9923,7 +11455,7 @@ impl RitmiaApp {
             // Líneas laterales nítidas del carril.
             for lx in [x, x + w] {
                 painter.line_segment(
-                    [Pos2::new(lx, rect.top() + 8.0), Pos2::new(lx, hit_y)],
+                    [Pos2::new(lx, fall_top), Pos2::new(lx, hit_y)],
                     Stroke::new(
                         if intensity > 0.4 { 1.8_f32 } else { 1.0_f32 },
                         if intensity > 0.4 {
@@ -9943,7 +11475,7 @@ impl RitmiaApp {
                 // Nombre de la nota que viene, arriba del carril.
                 let label = lessons::note_name(*note);
                 let pill = Rect::from_center_size(
-                    Pos2::new(x + white_w / 2.0, rect.top() + 22.0),
+                    Pos2::new(x + white_w / 2.0, fall_top + 16.0),
                     Vec2::new((white_w - 4.0).max(30.0), 20.0),
                 );
                 painter.rect_filled(pill, 10.0, alpha(accent(), 235));
@@ -9965,7 +11497,7 @@ impl RitmiaApp {
             let intensity = lane_intensity(note);
             if intensity <= 0.02 {
                 let lane = Rect::from_min_max(
-                    Pos2::new(x, rect.top() + 8.0),
+                    Pos2::new(x, fall_top),
                     Pos2::new(x + w, hit_y),
                 );
                 painter.rect_filled(lane, 0.0, alpha(Color32::BLACK, 46));
@@ -9973,7 +11505,7 @@ impl RitmiaApp {
             draw_lane(x, w, ORANGE, intensity, false);
             if intensity > 0.45 {
                 let pill = Rect::from_center_size(
-                    Pos2::new(x + w / 2.0, rect.top() + 22.0),
+                    Pos2::new(x + w / 2.0, fall_top + 16.0),
                     Vec2::new(38.0, 20.0),
                 );
                 painter.rect_filled(pill, 10.0, alpha(ORANGE, 240));
@@ -9986,7 +11518,13 @@ impl RitmiaApp {
                 );
             }
         }
-        beat_lines(&painter, rect, hit_y, fall_h, beats);
+        beat_lines(
+            &painter,
+            Rect::from_min_max(Pos2::new(rect.left(), fall_top), Pos2::new(rect.right(), hit_y)),
+            hit_y,
+            fall_h,
+            beats,
+        );
 
         // Notas-línea cayendo: su longitud es su duración. La cabeza
         // (abajo) marca el ataque y la cola (arriba) el final: hay que
@@ -10019,7 +11557,7 @@ impl RitmiaApp {
                     }
                 }
                 EventState::Missed => {
-                    (Color32::from_rgb(120, 70, 70), (0.85 + dt + duration).clamp(0.15, 0.85))
+                    (RED, (0.9 + dt + duration).clamp(0.2, 0.9))
                 }
                 EventState::Previewed => (GREEN, 0.95),
             };
@@ -10045,6 +11583,17 @@ impl RitmiaApp {
             // Resplandor y cuerpo de la línea.
             painter.rect_filled(note_rect.expand(4.0), 9.0, alpha(color, a(46)));
             painter.rect_filled(note_rect, 6.0, alpha(color, a(255)));
+            // Destello breve al acertar (escala visual sin mover la nota).
+            if let Some((at, j)) = g.note_anim[i] {
+                if j != Judgement::Miss && at.elapsed() < Duration::from_millis(300) {
+                    let t = at.elapsed().as_secs_f32() / 0.3;
+                    painter.rect_filled(
+                        note_rect.expand2(Vec2::new(5.0 * (1.0 - t), 2.0)),
+                        8.0,
+                        alpha(Color32::WHITE, (170.0 * (1.0 - t)) as u8),
+                    );
+                }
+            }
             painter.rect_filled(
                 Rect::from_min_size(
                     note_rect.min,
@@ -10263,29 +11812,29 @@ impl RitmiaApp {
         let beats = g.display_beats();
         let flip = self.profile.settings.pad_flip;
 
-        // Carriles: pads usados en el paso, ordenados por sonido
-        // (clap/hat arriba, kick abajo) y luego por fila.
-        let mut lanes = used_targets(g);
-        lanes.sort_by_key(|pad| {
-            let sound_rank = [3u8, 2, 1, 0][lessons::pad_sound(*pad) as usize];
-            (sound_rank, pad / 4, pad % 4)
-        });
+        // Carriles: UNO POR SONIDO presente (clap/hat/snare/kick de
+        // arriba abajo), agrupando los pads del mismo sonido. Antes
+        // había un carril por pad (16 en «Toda la rejilla»): regresión.
+        let used_pads = used_targets(g);
+        let mut lanes = pad_lanes_from_targets(&used_pads);
         if lanes.is_empty() {
-            lanes = vec![12];
+            lanes = vec![0];
         }
 
-        // Zonas: pestañas+progreso arriba, rail de botones a la izquierda,
-        // etiquetas + timeline, y rejilla 4×4 grande a la derecha.
-        let rail_w = 56.0;
+        // Zonas: pestañas+minimapa arriba, rail de botones a la izquierda,
+        // etiquetas + timeline, y rejilla 4×4 GRANDE a la derecha.
+        let rail_w = 50.0;
         let (timeline, grid_rect, grid_cell) = pads_layout(rect);
-        let playhead_x = timeline.left() + timeline.width() * 0.34;
-        // Se ven ~6 pulsos por delante y ~3 por detrás del playhead.
-        let px_per_beat = (timeline.width() * 0.66 / 6.0).max(36.0);
-        let lane_h = (timeline.height() / lanes.len() as f32).min(150.0);
+        // Playhead amarillo fijo al ~28% del timeline.
+        let playhead_x = timeline.left() + timeline.width() * 0.28;
+        // Se ven ~6 pulsos por delante del playhead.
+        let px_per_beat = (timeline.width() * 0.72 / 6.0).max(36.0);
+        let lane_h = (timeline.height() / lanes.len() as f32).min(170.0);
         let lanes_h = lane_h * lanes.len() as f32;
         let lanes_top = timeline.top() + (timeline.height() - lanes_h) / 2.0;
         let lane_y = |pad: u8| -> f32 {
-            let idx = lanes.iter().position(|p| *p == pad).unwrap_or(0);
+            let sound = lessons::pad_sound(pad);
+            let idx = lanes.iter().position(|s| *s == sound).unwrap_or(0);
             lanes_top + (idx as f32 + 0.5) * lane_h
         };
         let next_targets: Vec<u8> = g
@@ -10327,31 +11876,20 @@ impl RitmiaApp {
                 tab_action = Some(*mode);
             }
         }
-        // Barra de progreso de la lección.
-        let prog = Rect::from_min_max(
-            Pos2::new(rect.left() + 262.0, tab_y + 9.0),
-            Pos2::new((grid_rect.left() - 14.0).max(rect.left() + 280.0), tab_y + 15.0),
+        // Minimapa superior: todas las notas como puntos por estado y
+        // la ventana visible del timeline marcada.
+        let minimap = Rect::from_min_max(
+            Pos2::new(rect.left() + 256.0, tab_y - 2.0),
+            Pos2::new(rect.right() - 12.0, tab_y + 36.0),
         );
-        painter.text(
-            Pos2::new(grid_rect.center().x, tab_y + 13.0),
-            Align2::CENTER_CENTER,
-            "Rejilla 4×4",
-            FontId::proportional(13.5),
-            MUTED,
-        );
-        painter.rect_filled(prog, 3.0, Color32::from_rgb(52, 60, 72));
-        let total = g.lesson.total_beats().max(1.0);
-        let frac = (beats.max(0.0) / total).clamp(0.0, 1.0);
-        if frac > 0.0 {
-            painter.rect_filled(
-                Rect::from_min_size(prog.min, Vec2::new((prog.width() * frac).max(6.0), 6.0)),
-                3.0,
-                accent(),
-            );
+        if minimap.width() > 120.0 {
+            let behind = (playhead_x - timeline.left()) / px_per_beat;
+            let ahead = (timeline.right() - playhead_x) / px_per_beat;
+            draw_minimap(&painter, minimap, g, beats, behind, ahead);
         }
 
         // --- Fondo de carriles + líneas verticales de beat/compás ---
-        for (idx, pad) in lanes.iter().enumerate() {
+        for (idx, sound) in lanes.iter().enumerate() {
             let y0 = lanes_top + idx as f32 * lane_h;
             let lane_rect = Rect::from_min_max(
                 Pos2::new(timeline.left(), y0),
@@ -10360,8 +11898,8 @@ impl RitmiaApp {
             if idx % 2 == 0 {
                 painter.rect_filled(lane_rect, 0.0, alpha(TEXT, 5));
             }
-            if next_targets.contains(pad) {
-                painter.rect_filled(lane_rect, 0.0, alpha(pad_color(*pad), 16));
+            if next_targets.iter().any(|t| lessons::pad_sound(*t) == *sound) {
+                painter.rect_filled(lane_rect, 0.0, alpha(sound_color(*sound), 11));
             }
             // Línea horizontal del carril.
             painter.line_segment(
@@ -10413,15 +11951,29 @@ impl RitmiaApp {
                 continue;
             }
             let y = lane_y(e.target);
-            let size = (lane_h * 0.42).clamp(18.0, 34.0);
-            let note_rect = Rect::from_center_size(Pos2::new(x, y), Vec2::splat(size));
+            // Animación breve al juzgarse: acierto crece con destello,
+            // fallo se sacude y encoge.
+            let (anim_scale, shake, flash_a) = match g.note_anim[i] {
+                Some((at, j)) if at.elapsed() < Duration::from_millis(300) => {
+                    let t = at.elapsed().as_secs_f32() / 0.3;
+                    if j == Judgement::Miss {
+                        (1.0 - 0.25 * t, (t * 22.0).sin() * 4.0 * (1.0 - t), 0.0)
+                    } else {
+                        (1.0 + 0.5 * (1.0 - t), 0.0, 190.0 * (1.0 - t))
+                    }
+                }
+                _ => (1.0, 0.0, 0.0),
+            };
+            let size = (lane_h * 0.32).clamp(20.0, 30.0) * anim_scale;
+            let note_rect =
+                Rect::from_center_size(Pos2::new(x + shake, y), Vec2::splat(size));
             let (color, dim) = match g.states[i] {
                 EventState::Pending => (pad_color(e.target), 1.0),
                 EventState::Hit(j) => {
                     (judgement_color(j), (1.0 + (e.beat - beats) * 1.2).clamp(0.0, 1.0))
                 }
                 EventState::Missed => {
-                    (Color32::from_rgb(130, 76, 76), (0.85 + (e.beat - beats)).clamp(0.15, 0.85))
+                    (RED, (0.9 + (e.beat - beats)).clamp(0.2, 0.9))
                 }
                 EventState::Previewed => (GREEN, 0.95),
             };
@@ -10438,11 +11990,18 @@ impl RitmiaApp {
             }
             painter.rect_filled(note_rect, 4.0, alpha(color, (255.0 * dim) as u8));
             painter.rect_filled(
-                Rect::from_min_size(note_rect.min, Vec2::new(size, size * 0.4)),
+                Rect::from_min_size(note_rect.min, Vec2::new(size, size * 0.3)),
                 4.0,
-                alpha(Color32::WHITE, (60.0 * dim) as u8),
+                alpha(Color32::WHITE, (36.0 * dim) as u8),
             );
-            if size >= 24.0 {
+            if flash_a > 1.0 {
+                painter.rect_filled(
+                    note_rect.expand(3.0),
+                    6.0,
+                    alpha(Color32::WHITE, flash_a as u8),
+                );
+            }
+            if size >= 21.0 {
                 painter.text(
                     note_rect.center(),
                     Align2::CENTER_CENTER,
@@ -10456,7 +12015,7 @@ impl RitmiaApp {
         // --- Playhead vertical fijo con triángulo, pulsa con el beat ---
         let phase = beats.fract().abs();
         let pulse = (1.0 - phase).powf(2.0);
-        let mut head_color = Color32::from_rgb(250, 224, 130);
+        let mut head_color = PLAYHEAD;
         if let Some((_, j, at)) = g.flash {
             if at.elapsed() < Duration::from_millis(260) {
                 head_color = judgement_color(j);
@@ -10482,55 +12041,84 @@ impl RitmiaApp {
             Stroke::NONE,
         ));
 
-        // --- Etiquetas de carril (la rejilla grande va a la derecha) ---
+        // --- Etiquetas de carril: sonido + mini-rejilla + pads usados ---
+        // (la rejilla 4×4 GRANDE y clicable va a la derecha, sin encoger)
         let mut clicked_pad: Option<u8> = None;
-        for (idx, pad) in lanes.iter().enumerate() {
+        for (idx, sound_id) in lanes.iter().enumerate() {
             let y = lanes_top + (idx as f32 + 0.5) * lane_h;
-            let color = pad_color(*pad);
-            let sound = lessons::pad_sound_name(*pad).to_uppercase();
+            let color = sound_color(*sound_id);
+            let sound = ["KICK", "SNARE", "HAT", "CLAP"][*sound_id as usize];
+            let pads_of_sound: Vec<u8> = used_pads
+                .iter()
+                .copied()
+                .filter(|pad| lessons::pad_sound(*pad) == *sound_id)
+                .collect();
+            let is_next_lane = next_targets
+                .iter()
+                .any(|t| lessons::pad_sound(*t) == *sound_id);
             let label_x = rect.left() + rail_w + 8.0;
-            if lane_h >= 40.0 {
-                painter.text(
-                    Pos2::new(label_x, y - 9.0),
-                    Align2::LEFT_CENTER,
-                    &sound,
-                    FontId::proportional(13.5),
-                    if next_targets.contains(pad) { color } else { TEXT },
+            painter.text(
+                Pos2::new(label_x, y - lane_h * 0.22),
+                Align2::LEFT_CENTER,
+                sound,
+                FontId::proportional(14.0),
+                if is_next_lane { color } else { TEXT },
+            );
+            // Mini-rejilla 4×4: qué pads de este sonido se usan.
+            let mini = 8.5f32;
+            let mini_gap = 2.0f32;
+            let mini_origin = Pos2::new(label_x, y - lane_h * 0.22 + 12.0);
+            for pad in 0..16u8 {
+                let (col, row) = pad_display_pos(pad, flip);
+                let cell = Rect::from_min_size(
+                    Pos2::new(
+                        mini_origin.x + col as f32 * (mini + mini_gap),
+                        mini_origin.y + row as f32 * (mini + mini_gap),
+                    ),
+                    Vec2::splat(mini),
                 );
-                painter.text(
-                    Pos2::new(label_x, y + 10.0),
-                    Align2::LEFT_CENTER,
-                    format!("pad {} · {}", pad + 1, PAD_KEYS[*pad as usize].1),
-                    FontId::proportional(10.5),
-                    alpha(MUTED, 190),
-                );
-            } else {
-                let sound_w = painter
-                    .layout_no_wrap(sound.clone(), FontId::proportional(11.5), TEXT)
-                    .size()
-                    .x;
-                painter.text(
-                    Pos2::new(label_x, y),
-                    Align2::LEFT_CENTER,
-                    &sound,
-                    FontId::proportional(11.5),
-                    if next_targets.contains(pad) { color } else { TEXT },
-                );
-                painter.text(
-                    Pos2::new(label_x + sound_w + 4.0, y + 1.0),
-                    Align2::LEFT_CENTER,
-                    format!("{}", pad + 1),
-                    FontId::proportional(9.0),
-                    alpha(MUTED, 170),
-                );
+                if pads_of_sound.contains(&pad) {
+                    painter.rect_filled(cell, 2.0, color);
+                } else {
+                    painter.rect_filled(cell, 2.0, alpha(TEXT, 34));
+                }
             }
-            // Ratón: clic en el carril golpea ese pad.
+            let pads_text = pads_of_sound
+                .iter()
+                .map(|pad| format!("{}", pad + 1))
+                .collect::<Vec<_>>()
+                .join("·");
+            painter.text(
+                Pos2::new(label_x + 4.0 * (mini + mini_gap) + 6.0, mini_origin.y + 16.0),
+                Align2::LEFT_CENTER,
+                pads_text,
+                FontId::proportional(11.0),
+                alpha(MUTED, 200),
+            );
+            // Ratón: clic en el carril golpea el pad pendiente más
+            // cercano de ese sonido (o el primero usado si no hay).
             let lane_click = Rect::from_min_max(
                 Pos2::new(rect.left() + rail_w, y - lane_h / 2.0),
                 Pos2::new(timeline.right(), y + lane_h / 2.0),
             );
             if pointer_just_pressed_in(ui, lane_click).is_some() {
-                clicked_pad = Some(*pad);
+                let nearest = g
+                    .lesson
+                    .events
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, e)| {
+                        g.states[*i] == EventState::Pending
+                            && lessons::pad_sound(e.target) == *sound_id
+                    })
+                    .min_by(|(_, a), (_, b)| {
+                        (a.beat - beats)
+                            .abs()
+                            .partial_cmp(&(b.beat - beats).abs())
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .map(|(_, e)| e.target);
+                clicked_pad = nearest.or_else(|| pads_of_sound.first().copied());
             }
         }
 
@@ -10600,9 +12188,9 @@ impl RitmiaApp {
                 };
                 painter.rect_filled(pr, 10.0, fill);
                 painter.rect_filled(
-                    Rect::from_min_size(pr.min, Vec2::new(pr.width(), pr.height() * 0.36)),
+                    Rect::from_min_size(pr.min, Vec2::new(pr.width(), pr.height() * 0.22)),
                     10.0,
-                    alpha(Color32::WHITE, if is_used { 42 } else { 16 }),
+                    alpha(Color32::WHITE, if is_used { 30 } else { 14 }),
                 );
                 if is_next || held {
                     painter.rect_stroke(
@@ -12763,7 +14351,12 @@ impl eframe::App for RitmiaApp {
         let screen_w = ctx.screen_rect().width();
         let compact_sidebar = screen_w < 1040.0;
         let compact_header = screen_w < 1120.0;
+        // Reproductor inmersivo (y onboarding): sin sidebar ni cabecera,
+        // la pantalla es para tocar. Salida clara con Esc o el botón
+        // circular de atrás / «Salir» del propio reproductor.
+        let immersive = matches!(self.screen, Screen::Game | Screen::Onboarding);
 
+        if !immersive {
         egui::SidePanel::left("sidebar")
             .exact_width(if compact_sidebar { 74.0 } else { 216.0 })
             .resizable(false)
@@ -12784,9 +14377,14 @@ impl eframe::App for RitmiaApp {
             .show(ctx, |ui| {
                 self.header(ui, compact_header);
             });
+        }
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(BG).inner_margin(egui::Margin::symmetric(22.0, 8.0)))
+            .frame(egui::Frame::none().fill(BG).inner_margin(if immersive {
+                egui::Margin::symmetric(14.0, 8.0)
+            } else {
+                egui::Margin::symmetric(22.0, 8.0)
+            }))
             .show(ctx, |ui| {
                 // Fondo: gradiente suave + resplandores de marca (barato).
                 let bg_rect = ui.max_rect().expand(22.0);
@@ -12816,6 +14414,7 @@ impl eframe::App for RitmiaApp {
                 }
 
                 match self.screen {
+                    Screen::Onboarding => self.onboarding_screen(ui),
                     Screen::Home => self.home_screen(ui),
                     Screen::Lessons(mode) => self.lessons_screen(ui, mode),
                     Screen::Game => self.game_screen(ui, ctx),
@@ -12864,6 +14463,32 @@ impl eframe::App for RitmiaApp {
                 TEXT,
             );
             ctx.request_repaint();
+        }
+
+        // Solo demo de captura: RITMIA_DEMO_SHOT=ruta.ppm guarda el
+        // fotograma (PPM, sin dependencias) y cierra. Nunca en uso normal.
+        if self.demo {
+            if let Ok(shot) = std::env::var("RITMIA_DEMO_SHOT") {
+                if self.frame_count == 24 {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot);
+                }
+                let image = ctx.input(|i| {
+                    i.events.iter().find_map(|e| match e {
+                        egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                        _ => None,
+                    })
+                });
+                if let Some(image) = image {
+                    let mut ppm = format!("P6\n{} {}\n255\n", image.width(), image.height())
+                        .into_bytes();
+                    for px in &image.pixels {
+                        ppm.extend_from_slice(&[px.r(), px.g(), px.b()]);
+                    }
+                    let _ = std::fs::write(&shot, ppm);
+                    std::process::exit(0);
+                }
+                ctx.request_repaint();
+            }
         }
 
         // Modales por encima de todo.
@@ -12987,5 +14612,79 @@ mod tests {
         assert!(keys.iter().all(|(_, hand, _)| *hand == 1));
         assert_eq!(pad_display_pos(12, false), (0, 3));
         assert_eq!(pad_display_pos(12, true), (3, 3));
+    }
+
+    #[test]
+    fn carriles_pads_uno_por_sonido_no_por_pad() {
+        // Toda la rejilla: 4 carriles, no 16. Snare encima del kick.
+        let all: Vec<u8> = (0..16).collect();
+        assert_eq!(pad_lanes_from_targets(&all), vec![3, 2, 1, 0]);
+        // Kick+snare en varias filas: sigue habiendo 2 carriles.
+        assert_eq!(pad_lanes_from_targets(&[12, 13, 8, 9, 4, 5]), vec![1, 0]);
+        // Mismo sonido, cuatro pads: un solo carril.
+        assert_eq!(pad_lanes_from_targets(&[12, 8, 4, 0]), vec![0]);
+        assert_eq!(pad_lanes_from_targets(&[15, 14]), vec![3, 2]);
+        assert!(pad_lanes_from_targets(&[]).is_empty());
+        // Colores en pendiente: kick azul, snare amarillo.
+        assert_eq!(sound_color(0), KICK_BLUE);
+        assert_eq!(sound_color(1), GOLD);
+    }
+
+    #[test]
+    fn minimapa_ventana_recortada_a_la_leccion() {
+        assert_eq!(minimap_window(0.0, 32.0, 3.0, 6.0), (0.0, 6.0));
+        assert_eq!(minimap_window(16.0, 32.0, 3.0, 6.0), (13.0, 22.0));
+        assert_eq!(minimap_window(31.0, 32.0, 3.0, 6.0), (28.0, 32.0));
+        // Cuenta atrás: ventana desde el inicio, sin negativos.
+        assert_eq!(minimap_window(-2.0, 32.0, 3.0, 6.0), (0.0, 4.0));
+    }
+
+    #[test]
+    fn cuenta_atras_numeros_y_quieto_hasta_t0() {
+        assert_eq!(countdown_state(-4.0, 0.0), Some((4, 0.0)));
+        let (n, p) = countdown_state(-3.2, 0.0).unwrap();
+        assert_eq!(n, 4);
+        assert!((p - 0.8).abs() < 0.001);
+        assert_eq!(countdown_state(-1.0, 0.0), Some((1, 0.0)));
+        assert_eq!(countdown_state(0.0, 0.0), None, "en t=0 ya se toca");
+        assert_eq!(countdown_state(2.0, 0.0), None);
+        // Sección que empieza en el compás 3 (pulso 8).
+        assert_eq!(countdown_state(6.5, 8.0), Some((2, 0.5)));
+    }
+
+    #[test]
+    fn aviso_de_mitad_una_sola_vez() {
+        let l = lesson(Mode::Pads, vec![(0.0, 12), (14.0, 13)]);
+        let mut g = Game::new(l, false, PlayMode::Tocar, 4, None);
+        assert!(!g.check_half(7.9));
+        assert!(g.check_half(8.0), "cruza la mitad (total 16)");
+        assert!(!g.check_half(9.0), "no se repite");
+        assert!(!g.check_half(15.0));
+        // Lección corta: sin aviso.
+        let l = lesson(Mode::Pads, vec![(0.0, 12), (2.0, 13)]);
+        let mut g = Game::new(l, false, PlayMode::Tocar, 4, None);
+        assert!(!g.check_half(2.0));
+    }
+
+    #[test]
+    fn insignias_segun_metricas_reales() {
+        let badges = result_badges(93.0, 28, 32, 24, 4);
+        assert_eq!(badges.len(), 4);
+        assert!(badges.iter().all(|b| b.earned), "todo ganado: {:?}", badges.iter().map(|b| b.name).collect::<Vec<_>>());
+        let flojas = result_badges(55.0, 4, 20, 6, 1);
+        assert!(flojas.iter().all(|b| !b.earned));
+        assert!(flojas.iter().all(|b| (0.0..=1.0).contains(&b.progress)));
+        // Sin notas juzgadas no hay Preciso ni Ritmo regalados.
+        let vacias = result_badges(0.0, 0, 0, 0, 0);
+        assert!(vacias.iter().all(|b| !b.earned && b.progress == 0.0));
+    }
+
+    #[test]
+    fn precision_por_compas_desde_revision() {
+        let review = demo_review();
+        let bars = bar_precisions(&review);
+        assert!(!bars.is_empty());
+        assert!(bars.iter().all(|(_, p, _)| (0.0..=100.0).contains(p)));
+        assert_eq!(bars.iter().map(|(_, _, n)| n).sum::<u32>(), review.len() as u32);
     }
 }

@@ -784,6 +784,7 @@
       perfectNotes: Math.round(num(stats.perfectNotes, 0, 10000000, 0)),
       maxCombo: Math.round(num(stats.maxCombo, 0, 1000000, 0)),
       bestAccuracy: Math.round(num(stats.bestAccuracy, 0, 100, 0)) };
+    out.onboarding = normalizeOnboarding(saved.onboarding);
     return out;
   }
 
@@ -1786,6 +1787,266 @@
     return 4;
   }
 
+  /* ============ Reproductor/resultados/inicio (nivel de referencia) ============
+     Identidad Ritmia propia: mismos datos reales, presentación nueva.
+     Todo esto es puro y testeable sin DOM. */
+
+  /* Sonido de cada pad 0..15 (mismo orden que la rejilla de la web/app).
+     El timeline Pads lleva UN carril por sonido: Kick y Kick 2 comparten
+     carril «Kick» y la mini-rejilla del carril marca qué pads lo tocan. */
+  var PAD_SOUND_BY_INDEX = ["shaker","perc","tom","clap","tom","tom","openhat","perc",
+    "kick","snare","hat","clap","kick","snare","hat","clap"];
+  var PAD_SOUND_LABELS = {kick:"Kick", snare:"Caja", hat:"Hat", openhat:"Hat abierto",
+    clap:"Clap", tom:"Toms", shaker:"Shaker", perc:"Percusión"};
+  var PAD_SOUND_ORDER = ["openhat","hat","shaker","perc","clap","snare","tom","kick"];
+  function padLanesFor(values) {
+    var bySound = {};
+    (values || []).forEach(function (v) {
+      var pad = Math.round(Number(v));
+      if (!(pad >= 0 && pad <= 15)) return;
+      var sound = PAD_SOUND_BY_INDEX[pad];
+      if (!bySound[sound]) bySound[sound] = [];
+      if (bySound[sound].indexOf(pad) === -1) bySound[sound].push(pad);
+    });
+    var lanes = PAD_SOUND_ORDER.filter(function (s) { return bySound[s]; })
+      .map(function (s) {
+        return { sound: s, label: PAD_SOUND_LABELS[s],
+                 pads: bySound[s].slice().sort(function (a, b) { return a - b; }) };
+      });
+    if (!lanes.length) {
+      return ["hat","clap","snare","kick"].map(function (s) {
+        return { sound: s, label: PAD_SOUND_LABELS[s],
+                 pads: [PAD_SOUND_BY_INDEX.lastIndexOf(s)] };
+      });
+    }
+    return lanes;
+  }
+  function laneIndexForPad(lanes, pad) {
+    var sound = PAD_SOUND_BY_INDEX[pad];
+    for (var i = 0; i < lanes.length; i++) if (lanes[i].sound === sound) return i;
+    return lanes.length - 1;
+  }
+
+  /* Minimapa superior: un punto por nota con su estado y la ventana de
+     lo que se ve en el timeline ahora mismo (fracciones 0..1). */
+  function minimapDots(notes, totalBeats) {
+    var total = Number(totalBeats) > 0 ? Number(totalBeats) : 16;
+    return (notes || []).map(function (n) {
+      var beat = n.beat != null ? n.beat : (n.originalBeat != null ? n.originalBeat : 0);
+      var state = n.judged && n.result && n.result !== "preview" ? n.result : "pending";
+      if (["perfect","early","late","miss","pending"].indexOf(state) === -1) state = "pending";
+      return { x: Math.max(0, Math.min(1, beat / total)), state: state };
+    });
+  }
+  function minimapWindow(posBeats, totalBeats, visibleBeats) {
+    var total = Number(totalBeats) > 0 ? Number(totalBeats) : 16;
+    var visible = Number(visibleBeats) > 0 ? Number(visibleBeats) : 8;
+    var pos = Math.max(0, Number(posBeats) || 0);
+    /* La ventana empieza un poco antes del playhead (lo ya tocado se ve). */
+    var start = Math.max(0, Math.min(total - visible, pos - visible * 0.28));
+    if (total <= visible) start = 0;
+    return { start: start / total, end: Math.min(1, (start + visible) / total) };
+  }
+
+  /* Aviso de mitad: una sola vez por pasada, sin bloquear el juego. */
+  function createHalfwayTracker(totalBeats) {
+    var total = Number(totalBeats) || 0, shown = false;
+    return {
+      update: function (posBeats) {
+        if (shown || total <= 0) return false;
+        if (Number(posBeats) >= total / 2) { shown = true; return true; }
+        return false;
+      },
+      reset: function (newTotal) {
+        shown = false;
+        if (newTotal != null) total = Number(newTotal) || 0;
+      },
+      get shown() { return shown; }
+    };
+  }
+
+  function starsForAccuracy(accuracyPct) {
+    var a = isFinite(accuracyPct) ? accuracyPct : 0;
+    return a >= 90 ? 3 : a >= 70 ? 2 : a >= 45 ? 1 : 0;
+  }
+
+  /* Insignias de resultados por métricas reales de ESTA pasada.
+     earned solo si el dato lo sostiene; el texto enseña el dato. */
+  function resultBadges(metrics) {
+    var m = metrics || {};
+    var total = Math.max(0, Math.round(m.total || 0));
+    var perfect = Math.max(0, Math.round(m.perfect || 0));
+    var early = Math.max(0, Math.round(m.early || 0));
+    var late = Math.max(0, Math.round(m.late || 0));
+    var miss = Math.max(0, Math.round(m.miss || 0));
+    var maxCombo = Math.max(0, Math.round(m.maxCombo || 0));
+    var accuracy = isFinite(m.accuracy) ? m.accuracy : 0;
+    var perfectPct = total ? Math.round(perfect / total * 100) : 0;
+    return [
+      { id: "preciso", name: "Preciso",
+        earned: total > 0 && (accuracy >= 85 || perfectPct >= 60),
+        detail: perfectPct + " % a tiempo" },
+      { id: "constante", name: "Constante",
+        earned: total >= 8 && miss === 0,
+        detail: miss === 0 ? "sin fallos" : miss + (miss === 1 ? " fallo" : " fallos") },
+      { id: "combo", name: "Combo",
+        earned: maxCombo >= 16 || (total > 0 && maxCombo >= Math.ceil(total / 2) && maxCombo >= 8),
+        detail: "combo máx. ×" + maxCombo },
+      { id: "ritmo", name: "Ritmo",
+        earned: total > 0 && accuracy >= 70 && Math.abs(early - late) <= 2,
+        detail: early + " adelantadas · " + late + " tardes" }
+    ];
+  }
+  function resultsBreakdown(counts) {
+    var c = counts || {};
+    var rows = [
+      { id: "perfect", label: "A tiempo", value: Math.max(0, Math.round(c.perfect || 0)) },
+      { id: "early", label: "Adelantado", value: Math.max(0, Math.round(c.early || 0)) },
+      { id: "late", label: "Tarde", value: Math.max(0, Math.round(c.late || 0)) },
+      { id: "miss", label: "Fallos", value: Math.max(0, Math.round(c.miss || 0)) }
+    ];
+    var total = rows.reduce(function (s, r) { return s + r.value; }, 0);
+    rows.forEach(function (r) { r.pct = total ? Math.round(r.value / total * 100) : 0; });
+    return { rows: rows, total: total };
+  }
+
+  function lessonDurationSec(lesson) {
+    if (!lesson || !(lesson.bpm > 0)) return 0;
+    return Math.round((lesson.totalBeats || 16) * 60 / lesson.bpm);
+  }
+
+  /* Onboarding de primera vez: nivel + intereses, saltable, y nunca
+     bloquea a quien ya tiene progreso (perfil existente = no se enseña). */
+  var ONBOARDING_LEVELS = ["principiante", "algo", "avanzado"];
+  function normalizeOnboarding(saved) {
+    var out = { done: false, skipped: false, level: "", instrument: "", genres: [] };
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) return out;
+    out.done = !!saved.done;
+    out.skipped = !!saved.skipped;
+    out.level = ONBOARDING_LEVELS.indexOf(saved.level) !== -1 ? saved.level : "";
+    out.instrument = ["keys", "pads", "ambos"].indexOf(saved.instrument) !== -1
+      ? saved.instrument : "";
+    out.genres = Array.isArray(saved.genres)
+      ? saved.genres.filter(function (g) { return GENRES.indexOf(g) !== -1; }).slice(0, 4)
+      : [];
+    return out;
+  }
+  function hasExistingProfile(progress) {
+    if (!progress || typeof progress !== "object") return false;
+    if ((Number(progress.xp) || 0) > 0) return true;
+    var lessons = progress.lessons || {};
+    var played = Object.keys(lessons).some(function (id) {
+      var lp = lessons[id] || {};
+      return (lp.plays || 0) > 0 || lessonStars(lp) > 0;
+    });
+    if (played) return true;
+    return Object.keys(cleanDays(progress.days)).length > 0;
+  }
+  function shouldShowOnboarding(progress) {
+    if (!progress || typeof progress !== "object") return true;
+    if (normalizeOnboarding(progress.onboarding).done) return false;
+    return !hasExistingProfile(progress);
+  }
+  function onboardingRecommendation(answers, lessons) {
+    var a = normalizeOnboarding(Object.assign({ done: true }, answers || {}));
+    var list = (lessons || ALL_LESSONS).slice();
+    var maxDiff = a.level === "avanzado" ? 4 : a.level === "algo" ? 3 : 2;
+    var scored = list.map(function (l) {
+      var score = 0;
+      if (a.instrument && a.instrument !== "ambos" && l.mode === a.instrument) score += 4;
+      if (a.genres.indexOf(l.genre) !== -1) score += 3;
+      if (l.diff <= maxDiff) score += 2 - Math.abs(maxDiff - l.diff) * 0.4;
+      else score -= (l.diff - maxDiff) * 2;
+      return { lesson: l, score: score };
+    }).sort(function (x, y) { return y.score - x.score; });
+    return scored.length ? scored[0].lesson.id : null;
+  }
+
+  /* Sesión de hoy: 3 tarjetas con papel distinto y datos reales.
+     1) Seguir donde ibas (en curso sin dominar) o primera pendiente.
+     2) De tus intereses (género/instrumento del onboarding) sin repetir.
+     3) Reto: una de nivel alto aún sin 3 estrellas. */
+  function todaySession(lessons, lessonsProgress, opts) {
+    var list = (lessons || ALL_LESSONS).slice();
+    var prog = lessonsProgress || {};
+    var o = opts || {};
+    var interests = Array.isArray(o.genres) ? o.genres : [];
+    var picked = [], used = {};
+    function take(lesson, role, reason) {
+      if (!lesson || used[lesson.id]) return false;
+      used[lesson.id] = true;
+      picked.push({ lessonId: lesson.id, role: role, reason: reason });
+      return true;
+    }
+    var inProgress = list.filter(function (l) {
+      var lp = prog[l.id] || {};
+      return (lp.plays || 0) > 0 && lessonStars(lp) < 3;
+    }).sort(function (a, b) { return a.diff - b.diff; });
+    var pending = list.filter(function (l) { return lessonStars(prog[l.id]) < 1; });
+    take(inProgress[0] || pending[0] || list[0], "seguir",
+      inProgress[0] ? "Sigue donde ibas" : "Tu siguiente lección");
+    var interestPick = list.filter(function (l) {
+      return !used[l.id] && lessonStars(prog[l.id]) < 3 &&
+        (interests.indexOf(l.genre) !== -1 ||
+         (o.instrument && o.instrument !== "ambos" && l.mode === o.instrument));
+    }).sort(function (a, b) { return a.diff - b.diff; })[0];
+    take(interestPick || pending.filter(function (l) { return !used[l.id]; })[0],
+      "interes", interestPick ? "De tus intereses" : "Para descubrir");
+    var challenge = list.filter(function (l) {
+      return !used[l.id] && l.diff >= 4 && lessonStars(prog[l.id]) < 3;
+    }).sort(function (a, b) { return b.diff - a.diff || b.bpm - a.bpm; })[0];
+    take(challenge || list.filter(function (l) { return !used[l.id]; })
+      .sort(function (a, b) { return b.diff - a.diff; })[0],
+      "reto", "Reto del día");
+    return picked.slice(0, 3);
+  }
+  function weeklyChallenge(days, goalMin, todayKey) {
+    var week = weekStatus(days, goalMin, todayKey);
+    var minutes = week.days.reduce(function (s, d) { return s + d.minutes; }, 0);
+    return {
+      metDays: week.metDays, needed: week.needed, achieved: week.achieved,
+      minutes: Math.round(minutes * 10) / 10,
+      pct: Math.min(100, Math.round(week.metDays / week.needed * 100)),
+      label: week.achieved
+        ? "Reto semanal cumplido: " + week.metDays + " días con objetivo."
+        : "Cumple tu objetivo " + week.needed + " días esta semana (" +
+          week.metDays + " de " + week.needed + ")."
+    };
+  }
+
+  /* Ruta de curso: nodos en serpiente con estado real por lección. */
+  function coursePath(course, lessonsProgress) {
+    var prog = lessonsProgress || {};
+    var nextId = nextRecommendedLesson(course, prog);
+    return course.lessonIds.map(function (id, i) {
+      var lp = prog[id] || {};
+      var stars = lessonStars(lp);
+      return {
+        lessonId: id, index: i, stars: stars,
+        state: stars >= 1 ? "done" : id === nextId ? "next" :
+          (lp.plays || 0) > 0 ? "in-progress" : "pending",
+        side: i % 2 === 0 ? "left" : "right"
+      };
+    });
+  }
+  /* Desglose de estrellas del catálogo para Estadísticas (barras). */
+  function starBreakdown(lessons, lessonsProgress) {
+    var prog = lessonsProgress || {};
+    var counts = { 0: 0, 1: 0, 2: 0, 3: 0 }, totalStars = 0;
+    (lessons || ALL_LESSONS).forEach(function (l) {
+      var s = lessonStars(prog[l.id]);
+      counts[s]++; totalStars += s;
+    });
+    var total = (lessons || ALL_LESSONS).length;
+    return {
+      rows: [3, 2, 1, 0].map(function (s) {
+        return { stars: s, lessons: counts[s],
+                 pct: total ? Math.round(counts[s] / total * 100) : 0 };
+      }),
+      totalStars: totalStars, maxStars: total * 3, totalLessons: total
+    };
+  }
+
   var api = {
     PERFECT_MS: PERFECT_MS, HIT_MS: HIT_MS,
     classifyTiming: classifyTiming, pointsFor: pointsFor,
@@ -1795,6 +2056,17 @@
     nextAutoBpm: nextAutoBpm, clampLoop: clampLoop, loopNotes: loopNotes,
     createWaitMode: createWaitMode,
     stepNotes: stepNotes, STEP_NAMES: STEP_NAMES, nextStepForStars: nextStepForStars,
+    PAD_SOUND_BY_INDEX: PAD_SOUND_BY_INDEX, PAD_SOUND_LABELS: PAD_SOUND_LABELS,
+    padLanesFor: padLanesFor, laneIndexForPad: laneIndexForPad,
+    minimapDots: minimapDots, minimapWindow: minimapWindow,
+    createHalfwayTracker: createHalfwayTracker, starsForAccuracy: starsForAccuracy,
+    resultBadges: resultBadges, resultsBreakdown: resultsBreakdown,
+    lessonDurationSec: lessonDurationSec,
+    normalizeOnboarding: normalizeOnboarding, hasExistingProfile: hasExistingProfile,
+    shouldShowOnboarding: shouldShowOnboarding,
+    onboardingRecommendation: onboardingRecommendation,
+    todaySession: todaySession, weeklyChallenge: weeklyChallenge,
+    coursePath: coursePath, starBreakdown: starBreakdown,
     dateKey: dateKey, addPracticeTime: addPracticeTime, goalMet: goalMet,
     streak: streak, weekStatus: weekStatus, calendarMonth: calendarMonth,
     lessonDone: lessonDone, courseProgress: courseProgress,

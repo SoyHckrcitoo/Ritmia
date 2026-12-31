@@ -1,6 +1,6 @@
-# Ritmia — web jugable (v3.0.2)
+# Ritmia — web jugable (v3.1.0)
 
-Web estática de Ritmia 3.0.2, todo gratis, sin suscripción y sin cuentas, pensada
+Web estática de Ritmia 3.1.0, todo gratis, sin suscripción y sin cuentas, pensada
 para GitHub Pages desde el repo `SoyHckrcitoo/Ritmia`. Sin CDN ni fuentes externas
 (salvo los reproductores oficiales incrustados de YouTube/Spotify cuando el usuario
 pega un link): el audio se sintetiza con WebAudio, el arte es SVG original y el
@@ -16,12 +16,12 @@ Mis canciones (archivos y charts) se guardan en IndexedDB, solo en el navegador.
   dispositivos MIDI y asistente de 4 toques, parseo de links Spotify/YouTube,
   parser MIDI (.mid) propio, análisis local de audio (onsets/tempo/croma),
   chart desde análisis o tap recording y duraciones de notas largas Keys.
-- `tests.mjs` — tests con Node: `node tests.mjs` (32 tests).
+- `tests.mjs` — tests con Node: `node tests.mjs` (40 tests).
 
-## Qué incluye la v3.0.2
+## Qué incluye la v3.1.0
 
 - Pantalla previa «Escucha y posición» antes de cada paso: rejilla 4×4 gris con
-  solo los pads del paso encendidos en su color (kick cian, clap amarillo…) o
+  solo los pads del paso encendidos en su color (kick azul, caja amarilla…) o
   piano con solo las teclas usadas, manos/dedos guía con número y color,
   «Escuchar el paso», editar distribución y girar distribución (guardado).
 - Keys vertical: carriles por tecla, notas-línea cuya longitud es la duración;
@@ -67,12 +67,32 @@ Mis canciones (archivos y charts) se guardan en IndexedDB, solo en el navegador.
   completo), sincronizada con tempo/compases, sin samples, con volumen
   separado de instrumento y metrónomo en reproductor y Ajustes, y opción de
   apagarla. En Keys va suave y bajo tu registro; en Pads sin kick/caja/clap.
+- Reproductor inmersivo a ventana completa al tocar (salida clara, pausa,
+  reiniciar y pantalla completa), minimapa superior con un punto por nota
+  según su estado y ventana de progreso, playhead amarillo al 28 % en Pads,
+  carriles uno por sonido (Kick y Kick 2 comparten carril), notas cuadradas
+  color por sonido en pendiente (kick azul, caja amarilla) y recolor por
+  juicio (verde a tiempo, naranja adelantado, morado tarde, rojo fallo),
+  cuenta atrás circular 1-2-3-4 con todo quieto hasta t=0 y aviso de mitad
+  no bloqueante una sola vez con gráfico circular. Keys con el mismo
+  lenguaje y notas-línea.
+- Resultados con estrellas en secuencia a dorado, barra de precisión,
+  puntuación contando, insignias hexagonales propias (Preciso, Constante,
+  Combo, Ritmo) solo cuando las métricas reales las sostienen, desglose con
+  barras, repetir/siguiente y recompensa de racha si aplica.
+- Inicio con saludo, sesión de hoy de 3 tarjetas (seguir, intereses, reto),
+  reto semanal y destacadas; biblioteca densa con arte, estrellas, duración
+  y BPM; curso como ruta vertical serpenteante de nodos sobre degradado con
+  resumen de estadísticas; desglose de estrellas con barras en Progreso.
+- Onboarding de primera vez (nivel, instrumento, géneros) en localStorage,
+  saltable y sin bloquear perfiles existentes: con progreso previo no se
+  enseña nunca.
 - 48 lecciones, 8 cursos, Práctica (BPM, Auto BPM, loop, Wait Mode, metrónomo),
   revisión nota a nota, objetivo diario/racha/trofeos. Con audio de fondo o
   reproductor oficial el tempo lo manda la canción: loop/Wait/cambio de BPM
   no aplican y la UI lo dice.
 
-## Descargas de la app (v3.0.2)
+## Descargas de la app (v3.1.0)
 
 Solo dos: **Windows x64** (zip portable) y **Mac Apple Silicon (M1/M2/M3/M4)**
 (dmg), desde la última release de GitHub. Sin firmar (SmartScreen/Gatekeeper
