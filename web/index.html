@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ritmia — Aprende piano y finger drumming tocando</title>
-<meta name="description" content="Ritmia 3.1.0 es una plataforma original y todo gratis, sin suscripción y sin cuentas, para aprender Keys (piano MIDI) y Pads (finger drumming) tocando de verdad: notas que caen, feedback al instante, 48 lecciones y 8 cursos jugables en el navegador.">
+<meta name="description" content="Ritmia 3.2.0 es una plataforma original y todo gratis, sin suscripción y sin cuentas, para aprender Keys (piano MIDI) y Pads (finger drumming) tocando de verdad: notas que caen, feedback al instante, 48 lecciones y 8 cursos jugables en el navegador.">
 <meta name="theme-color" content="#101214">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23101214'/%3E%3Crect x='10' y='34' width='9' height='20' rx='2' fill='%2335d0a5'/%3E%3Crect x='23' y='22' width='9' height='32' rx='2' fill='%23f2f4f3'/%3E%3Crect x='36' y='28' width='9' height='26' rx='2' fill='%23ff9f43'/%3E%3Crect x='49' y='14' width='9' height='40' rx='2' fill='%23a78bfa'/%3E%3C/svg%3E">
 <style>
@@ -752,6 +752,257 @@ body.immersive .immersive-bar{display:flex}
 .lesson-list{gap:.45rem}
 .lesson-btn{padding:.45rem .6rem}
 .lesson-art{flex-basis:48px;width:48px;height:48px}
+
+/* ===== v3.2 visual: negro casi puro, densidad de app, naranja/azul =====
+   Identidad Ritmia propia; solo flujo/proporciones/sensación de referencia. */
+:root{--bg:#121212;--bg2:#161616;--panel:#1d1d1d;--panel2:#232323;--panel3:#2c2c2c;
+  --line:#383838;--line-soft:#2a2a2a;--text:#f5f5f5;--muted:#c9c9c9;--faint:#9a9a9a;
+  --accent:#ff8a00;--accent-dark:#4a2a00;--accent-ink:#1a0e00;--blue:#2e9be6;
+  --orange:#ff8a00;--gold:#ffc400;--radius:8px;--radius-s:6px;--shadow:0 10px 28px rgba(0,0,0,.5)}
+body{background:#121212;font-size:15px;line-height:1.45}
+.wrap{max-width:1340px;padding:0 .9rem}
+section{padding:1.55rem 0}
+section h2{font-size:clamp(1.25rem,2.4vw,1.7rem);font-style:italic;font-weight:900;text-transform:uppercase;letter-spacing:.01em}
+.section-lead{margin-bottom:.9rem;font-size:.94rem}
+.kicker{color:var(--gold);font-size:.72rem;font-style:italic}
+.btn{background:var(--accent);border-color:var(--accent);border-radius:5px;padding:.55rem 1.05rem;font-size:.94rem;box-shadow:0 3px 0 #9a5200}
+.btn:hover{background:#ffa02e}
+.btn:active{transform:translateY(2px);box-shadow:0 1px 0 #9a5200}
+.btn.secondary{background:#2c2c2c;color:#eee;border-color:#444;box-shadow:0 3px 0 #111}
+.btn.small{padding:.38rem .75rem;font-size:.86rem;border-radius:5px}
+header{background:rgba(16,16,16,.96);border-bottom:1px solid #262626}
+.nav{gap:.9rem;padding:.42rem .9rem}
+.logo{font-size:1.08rem;font-style:italic;font-weight:900}
+.logo .ver{background:var(--blue);color:#fff}
+.nav nav{gap:.85rem}.nav nav a{font-size:.88rem}
+.xp-pill{background:#222;border-color:#333;font-size:.8rem;padding:.24rem .7rem}
+.hero{padding:1.7rem .9rem 1.2rem;gap:1.6rem}
+.hero h1{font-size:clamp(1.9rem,4vw,2.9rem);font-style:italic;font-weight:900;text-transform:uppercase}
+.hero h1 .hl{color:var(--gold)}
+.hero p.lead{font-size:1rem;margin-bottom:1rem}
+.free-badge{background:var(--blue);color:#fff;border-radius:5px;padding:.26rem .8rem;font-size:.86rem;margin-bottom:.8rem}
+.hero-note{font-size:.84rem}.hero-stats{margin-top:1.1rem;padding-top:.9rem;gap:1.2rem}
+.hero-stats .n{font-size:1.25rem;font-style:italic}
+.app-mock{border-radius:8px;background:#1a1a1a;border-color:#333}
+.mock-body{min-height:280px}.mock-lanes{background:#2b2b2b;background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.07) 0 1px,transparent 1px 12.5%)}
+.mock-note{width:26px;height:26px;border-radius:4px;font-size:0;animation-duration:4.2s}
+.mock-note::before{display:none}
+.mock-hitline{background:var(--gold);box-shadow:0 0 10px rgba(255,196,0,.7)}
+.mock-side .ms-item.on{background:#3a2703;color:#ffd27a}
+.today-grid{gap:.65rem}
+.today-card{border-radius:7px;background:#1d1d1d;border-color:#2e2e2e}
+.today-card:hover{border-color:var(--accent);transform:translateY(-2px)}
+.today-card .tc-art{height:88px}
+.today-card .tc-role{background:var(--accent);color:#1a0e00;border:0;font-size:.66rem;padding:.14rem .55rem;border-radius:4px}
+.today-card .tc-body{padding:.65rem .8rem .75rem;gap:.18rem}
+.today-card .tc-title{font-size:.99rem}
+.today-card .tc-meta{font-size:.79rem}.today-card .tc-reason{font-size:.84rem;color:#bdbdbd}
+.weekly-card{margin-top:.65rem;background:#1d1d1d;border-color:#333;border-radius:7px;padding:.8rem 1rem}
+.weekly-card .progress-track{height:9px}
+.progress-fill{background:linear-gradient(90deg,var(--blue),#57c7ff)}
+.weekly-days span{width:1.9rem;height:1.9rem;border-color:#444}
+.weekly-days span.met{background:var(--blue);border-color:var(--blue);color:#fff}
+.genre-strip{grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:.5rem}
+.genre-card{border-radius:6px;min-height:82px;border-color:#2e2e2e}
+.genre-card:hover{border-color:var(--accent)}
+.genre-card .gc-txt{padding:.6rem .7rem}.genre-card .gc-name{font-size:.92rem}
+.genre-card .gc-meta{font-size:.76rem}
+.cards{gap:.65rem}.card{background:#1d1d1d;border-radius:7px;padding:.95rem 1.05rem}
+.card h3{font-size:1.05rem}.tag{color:var(--gold);border-color:#5a4300;background:#2a2003;border-radius:4px}
+.instrument-art{height:112px}
+.feature-list li::before{background:var(--accent);border-radius:2px}
+.course-grid{grid-template-columns:repeat(auto-fill,minmax(min(228px,100%),1fr));gap:.6rem}
+.course-card{background:#1d1d1d;border-radius:7px}
+.course-art{height:72px}.course-body{padding:.75rem .85rem .85rem;gap:.35rem}
+.course-card h3{font-size:1rem}.course-card p{font-size:.86rem}
+.course-detail{background:#1a1a1a;border-color:#444;border-radius:7px;padding:1rem}
+.course-path-wrap{max-width:760px;border-radius:8px;padding:1.6rem 1rem;
+  background:linear-gradient(160deg,#123a4d,#1d1d2e 45%,#3d1e05);border-color:#333}
+.course-node .node-card{background:rgba(18,18,18,.88);border-radius:6px;padding:.5rem .7rem}
+.course-node .node-dot{width:46px;height:46px;border-width:2px}
+.course-node.done .node-dot{background:#22c55e;border-color:#22c55e;color:#04150a}
+.course-node.next .node-dot{background:var(--gold);border-color:#fff;box-shadow:0 0 0 5px rgba(255,196,0,.25),0 0 24px rgba(255,196,0,.55)}
+.game-shell{background:#161616;border-color:#2e2e2e;border-radius:8px}
+.game-grid{grid-template-columns:302px minmax(0,1fr)}
+.sidebar{padding:.75rem;background:#191919;top:49px;max-height:calc(100vh - 49px)}
+.mode-tab{border-radius:5px;padding:.48rem .4rem;font-size:.88rem;background:#262626}
+.mode-tab[aria-selected="true"]{background:var(--blue);color:#fff;border-color:var(--blue)}
+.search-box input{background:#262626;border-color:#3a3a3a;border-radius:5px;padding:.5rem .7rem .5rem 2.1rem;font-size:.9rem}
+.filters select,.practice-panel select,.practice-panel input[type="number"]{background:#262626;border-color:#3a3a3a;border-radius:5px;padding:.38rem .45rem;font-size:.86rem}
+.view-btn{background:#262626;border-color:#3a3a3a;border-radius:5px;padding:.38rem .65rem;font-size:.85rem}
+.view-btn[aria-pressed="true"]{background:var(--accent);color:#1a0e00;border-color:var(--accent)}
+.lesson-list{gap:.35rem}
+.lesson-btn{background:#222;border-color:#2c2c2c;border-radius:6px;padding:.38rem .5rem;gap:.6rem}
+.lesson-btn:hover{border-color:var(--accent)}
+.lesson-btn[aria-current="true"]{border-color:var(--accent);background:#2b1f0d;box-shadow:inset 3px 0 0 var(--accent)}
+.lesson-art{flex-basis:44px;width:44px;height:44px;border-radius:5px}
+.lesson-txt .lt{font-size:.89rem}.lesson-txt .lm{font-size:.74rem}
+.player{padding:.8rem .9rem .9rem}
+.lesson-info{border-radius:7px;margin-bottom:.6rem;background:#202020}
+.lesson-banner{height:64px}.lesson-banner h3{font-size:1.12rem;font-style:italic}
+.lesson-info-body{padding:.6rem .85rem .7rem}
+.step-btn{background:#2a2a2a;border-radius:5px;padding:.38rem .6rem;font-size:.83rem}
+.step-btn[aria-pressed="true"]{border-color:var(--gold);background:#2e2403}
+.controls{gap:.45rem;margin-bottom:.55rem}.controls label{font-size:.85rem}
+.controls input[type="range"],.practice-panel input[type="range"]{accent-color:var(--blue)}
+.practice-panel{background:#1e1e1e;border-radius:6px;padding:.65rem .85rem;margin-bottom:.6rem}
+.hud{gap:.45rem;margin-bottom:.45rem}
+.hud div{background:#202020;border-color:#2c2c2c;border-radius:6px;padding:.32rem .55rem}
+.hud .hv{font-size:1.08rem;font-style:italic}.hud .hl{font-size:.66rem}
+.canvas-wrap{border-radius:6px;border-color:#333;background:#242424;box-shadow:none}
+.feedback-line{min-height:1.35rem;font-size:.92rem}
+.chip{background:#262626;border-radius:5px;padding:.32rem .45rem;font-size:.82rem}
+.chip:hover,.chip.active{border-color:var(--accent);background:#2b1f0d}
+.midi-box,.import-card,.settings-card,.dl-card{background:#1d1d1d;border-radius:7px;padding:.95rem 1.05rem}
+.position-panel{background:#202020;border-color:#383838;border-radius:7px;padding:.85rem .95rem}
+.position-head h3{color:var(--gold);font-style:italic;text-transform:uppercase;font-size:1rem}
+.position-grid{gap:.4rem;max-width:440px}
+.position-grid .pos-pad{background:#777d86;border-radius:4px;aspect-ratio:1}
+.position-actions .link-btn{color:var(--blue)}
+.pads-big-grid{flex-basis:clamp(272px,34%,368px);gap:.42rem;background:#1c1c1c;border-color:#333;border-radius:7px;padding:.55rem}
+.big-pad{border-radius:5px;border:1px solid #4a4a4a;font-size:.8rem;color:#141414}
+.big-pad.off{opacity:.55;color:#ddd}
+.big-pad.used{border-color:rgba(255,255,255,.8)}
+.big-pad.next{box-shadow:0 0 0 3px var(--gold),0 0 18px rgba(255,196,0,.8)}
+.big-pad.next::after{background:#111;color:var(--gold)}
+.pads-tabs button{background:#2c2c2c;padding:.42rem .85rem}
+.pads-tabs button[aria-pressed="true"]{background:var(--blue);color:#fff}
+.circle-btn{width:38px;height:38px;border-color:var(--blue);color:var(--blue);border-width:2px}
+.circle-btn.back{border-color:var(--accent);color:var(--accent)}
+body.immersive .game-shell{background:#111}
+body.immersive .player{max-width:1640px;padding:.55rem clamp(.5rem,1.6vw,1.4rem) .8rem}
+body.immersive #gameCanvas{height:min(74vh,700px)}
+body.immersive .pads-stage:has(.pads-big-grid:not([hidden])) #gameCanvas{height:min(74vh,700px)}
+.immersive-bar{margin-bottom:.45rem}.immersive-bar .ib-title{font-style:italic}
+.halfway-notice{top:12%;background:rgba(16,16,16,.94);border-color:#22d3ee;border-radius:8px;padding:.65rem .95rem .65rem .75rem}
+.halfway-notice .hn-ring .fg{stroke:#22d3ee}
+.halfway-notice strong{color:#22d3ee;text-transform:uppercase;font-style:italic;font-size:.98rem}
+/* Resultados: celebración centrada sobre patrón de estrellitas tenue */
+.results{position:relative;overflow:hidden;text-align:center;border-color:#333;border-radius:8px;
+  padding:1.6rem 1.4rem 1.3rem;background:
+  radial-gradient(circle at 12% 22%,rgba(255,255,255,.07) 0 2px,transparent 3px),
+  radial-gradient(circle at 82% 16%,rgba(255,255,255,.06) 0 2px,transparent 3px),
+  radial-gradient(circle at 68% 78%,rgba(255,255,255,.05) 0 2px,transparent 3px),
+  radial-gradient(circle at 24% 84%,rgba(255,255,255,.06) 0 2px,transparent 3px),
+  radial-gradient(circle at 46% 10%,rgba(255,255,255,.05) 0 2px,transparent 3px),#161616;
+  background-size:190px 170px,230px 210px,260px 240px,210px 190px,300px 260px,auto}
+.results-head{flex-direction:column;gap:.2rem;align-items:center}
+.grade-ring{width:74px;height:74px;flex-basis:74px}
+.grade-ring svg{width:74px;height:74px}
+.grade-ring .ring-fg{stroke:var(--gold)}
+.grade-letter .gl{font-size:1.7rem;font-style:italic}
+.results h3{font-size:1.05rem;text-transform:uppercase;font-style:italic;color:var(--gold);order:-1}
+.results .big-stars{font-size:4.6rem;letter-spacing:.12em;line-height:1.05}
+.results .big-stars .rstar{color:#3d3d3d}
+.results .big-stars .rstar:nth-child(2){transform:translateY(-16px) scale(1.28)}
+.results .big-stars .rstar.earned{color:#fff;text-shadow:0 0 30px rgba(255,196,0,.75)}
+.results .big-stars .rstar.earned:nth-child(2){color:var(--gold)}
+@keyframes starPop{0%{transform:scale(.2) rotate(-28deg)}60%{transform:scale(1.5) rotate(8deg)}100%{transform:scale(1) rotate(0)}}
+.results-accuracy-bar{height:11px;border-radius:3px;background:#2a2a2a;max-width:520px;margin:.7rem auto .3rem}
+.results-accuracy-fill{border-radius:0;background:repeating-linear-gradient(90deg,var(--gold) 0 16px,#8a6a00 16px 19px)}
+.results-score-line strong{font-size:2.4rem;font-style:italic}
+.results-grid{max-width:760px;margin:.9rem auto}
+.results-grid div{background:#202020;border-radius:6px;padding:.45rem .6rem}
+.badges-row{justify-content:center}
+.badge-hex{width:96px}
+.badge-hex .hex{width:58px;height:66px;font-size:1.3rem;background:linear-gradient(180deg,#333,#222);color:#888}
+.badge-hex.earned .hex{color:#fff;background:linear-gradient(180deg,#14b8a6,#0f766e)}
+.badge-hex:nth-child(2).earned .hex{background:linear-gradient(180deg,#ec4899,#be185d)}
+.badge-hex:nth-child(3).earned .hex{background:linear-gradient(180deg,#f59e0b,#b45309)}
+.badge-hex:nth-child(4).earned .hex{background:linear-gradient(180deg,#3b82f6,#1d4ed8)}
+.badge-hex .bname{font-size:.86rem;text-transform:uppercase;font-style:italic}
+.breakdown{max-width:680px;margin:1rem auto .2rem;text-align:left}
+.breakdown .bd-track{height:5px;background:#333;border-radius:2px}
+.breakdown .bd-fill{border-radius:2px}
+.streak-reward{max-width:680px;margin:1rem auto .2rem;text-align:left;background:#1d1d1d;border-color:#5a4300;border-radius:7px;
+  background-image:radial-gradient(circle at 90% 20%,rgba(255,255,255,.08) 0 2px,transparent 3px);background-size:120px 100px}
+.advice,.review,.results .mapping-help{max-width:680px;margin-left:auto;margin-right:auto;text-align:left}
+.results .controls{justify-content:center}
+#nextBtn{background:#22c55e;border-color:#22c55e;color:#04150a;box-shadow:0 3px 0 #14532d;border-radius:99px;padding:.6rem 1.5rem}
+#repeatBtn{border-radius:99px;border-color:var(--blue);color:#7cc7ff}
+/* Onboarding: negro con cuadraditos de colores tenues dispersos */
+.onboarding-backdrop{background-color:#181818;background-image:
+  linear-gradient(rgba(140,190,60,.16),rgba(140,190,60,.16)),
+  linear-gradient(rgba(46,155,230,.15),rgba(46,155,230,.15)),
+  linear-gradient(rgba(255,196,0,.13),rgba(255,196,0,.13)),
+  linear-gradient(rgba(140,190,60,.11),rgba(140,190,60,.11)),
+  linear-gradient(rgba(46,155,230,.12),rgba(46,155,230,.12)),
+  linear-gradient(rgba(255,138,0,.10),rgba(255,138,0,.10)),
+  linear-gradient(rgba(255,255,255,.05),rgba(255,255,255,.05));
+  background-size:44px 44px,44px 44px,44px 44px,38px 38px,38px 38px,40px 40px,36px 36px;
+  background-position:6% 14%,88% 18%,76% 72%,14% 78%,93% 58%,34% 92%,58% 6%;
+  background-repeat:no-repeat;backdrop-filter:none}
+.onboarding-card{background:transparent;border:0;box-shadow:none;max-width:620px;text-align:center;padding-top:4vh}
+.onboarding-card .kicker{color:var(--gold);font-size:.86rem;text-transform:none;letter-spacing:.02em;font-style:normal}
+.onboarding-card h3{font-size:1.05rem;font-weight:700;color:var(--gold)}
+.onboarding-card p{color:#ddd}
+.ob-grid{max-width:168px;gap:.3rem;margin:1.2rem auto}
+.ob-grid span{background:#7a7f87;border-radius:3px}
+.ob-grid span.on{background:#35d0a5}.ob-grid span.gold{background:var(--gold)}.ob-grid span.violet{background:#8b7cf0}
+.step-indicator{justify-content:center}
+.step-indicator span{flex:0 1 auto;min-width:0;border:0;background:transparent;color:#777;font-size:.72rem;padding:.25rem .4rem}
+.step-indicator span.on{background:transparent;color:var(--gold)}
+.step-indicator span.done{background:transparent;color:#8fd14f}
+.ob-options{grid-template-columns:1fr 1fr;gap:.55rem;max-width:520px;margin:1.1rem auto;text-align:left}
+.ob-option{background:#262626;border:1px solid #333;border-radius:6px;padding:.85rem .95rem;color:var(--gold);font-size:.95rem}
+.ob-option small{color:#ddd}
+.ob-option:hover{border-color:#555}
+.ob-option[aria-pressed="true"]{border-color:var(--gold);background:#2e2a1c}
+.ob-chips{justify-content:center}
+.ob-chip{background:#262626;border-color:#3a3a3a;border-radius:6px;color:#eee;padding:.55rem .95rem}
+.ob-chip[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+.onboarding-card .controls{justify-content:center}
+#onboardingNextBtn{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 3px 0 #155a86;min-width:128px;justify-content:center}
+#onboardingSkipBtn{background:transparent;border:0;box-shadow:none;color:#7cc7ff;font-size:.86rem}
+.ob-celebrate .big-star{font-size:5rem;color:var(--gold)}
+.ob-celebrate h3,.onboarding-card .ob-celebrate strong{font-size:2rem;font-style:italic;text-transform:uppercase;color:#fff}
+/* Estadísticas / progreso: paneles oscuros, barras azules, calendario de puntos */
+.progress-grid{gap:.65rem}
+.calendar .day{border-radius:5px;min-height:38px;background:#202020}
+.calendar .day.met{background:#12324a;border-color:var(--blue)}
+.calendar .day.today{outline-color:var(--gold)}
+.week-dots span{border-radius:5px;background:#202020}
+.week-dots span.met{background:#12324a;border-color:var(--blue)}
+.star-breakdown .sb-track{height:9px;background:#2c2c2c;border-radius:2px}
+.star-breakdown .sb-fill{background:var(--blue);border-radius:2px}
+.star-breakdown .sb-fill.dim{background:#444}
+.trophy-grid{grid-template-columns:repeat(auto-fill,minmax(184px,1fr));gap:.55rem}
+.trophy{background:#202020;border-radius:6px;padding:.65rem .8rem}
+.modal-card{background:#1d1d1d;border-color:#383838;border-radius:8px}
+.tap-area{background:#202020;border-color:#555;border-radius:8px}
+.tap-area.flash{border-color:var(--gold);background:#2e2403}
+.preview-pads button{background:#6f747c;border-radius:4px;color:#141414}
+.preview-pads button.lit{background:var(--gold)}
+.song-item{background:#1d1d1d;border-radius:7px;padding:.7rem .9rem}
+.source-badge{color:#7cc7ff;background:#12324a;border-color:#1d4d73;border-radius:4px}
+footer{border-top-color:#262626}
+@media (max-width:1020px){.game-grid{grid-template-columns:1fr}.sidebar{position:static;max-height:none}}
+@media (max-width:620px){
+  section{padding:1.15rem 0}.hero{padding-top:1.2rem}
+  .ob-options{grid-template-columns:1fr 1fr}
+  .results{padding:1.2rem .8rem}.results .big-stars{font-size:3.4rem}
+  .badge-hex{width:calc(50% - .5rem)}
+  .today-card .tc-art{height:76px}
+  body.immersive #gameCanvas{height:42vh;min-height:300px}
+  body.immersive .pads-stage:has(.pads-big-grid:not([hidden])) #gameCanvas{height:34vh;min-height:270px}
+}
+
+/* v3.2 segunda pasada tras comparar capturas */
+.hero>*{min-width:0}.app-mock{max-width:100%}
+body.immersive .controls{display:none}
+body.immersive .hud{max-width:560px;margin:0 auto .4rem}
+body.immersive .hud div{padding:.22rem .5rem;background:transparent;border-color:transparent}
+body.immersive .hud .hv{display:inline;font-size:1rem;margin-right:.4rem}
+body.immersive .hud .hl{display:inline}
+body.immersive .progress-track{height:5px;max-width:560px;margin:0 auto .45rem}
+.results .big-stars{font-size:6.2rem}
+.grade-ring{position:absolute;top:1rem;right:1.1rem;width:64px;height:64px;flex-basis:64px;opacity:.92}
+.grade-ring svg{width:64px;height:64px}
+.onboarding-card h3{font-size:1.28rem}
+@media (max-width:620px){.results .big-stars{font-size:4.4rem}.grade-ring{width:52px;height:52px}.grade-ring svg{width:52px;height:52px}}
+
+.big-pad{aspect-ratio:1}
+.pads-big-grid{align-content:start}
 </style>
 </head>
 <body>
@@ -760,7 +1011,7 @@ body.immersive .immersive-bar{display:flex}
   <div class="wrap nav">
     <a class="logo" href="#inicio" aria-label="Ritmia, inicio">
       <svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="#171a1e"/><rect x="10" y="34" width="9" height="20" rx="2" fill="#35d0a5"/><rect x="23" y="22" width="9" height="32" rx="2" fill="#f2f4f3"/><rect x="36" y="28" width="9" height="26" rx="2" fill="#ff9f43"/><rect x="49" y="14" width="9" height="40" rx="2" fill="#a78bfa"/></svg>
-      Ritmia <span class="ver">3.1.0</span>
+      Ritmia <span class="ver">3.2.0</span>
     </a>
     <nav aria-label="Secciones">
       <a href="#jugar">Jugar</a>
@@ -788,8 +1039,8 @@ body.immersive .immersive-bar{display:flex}
         <a class="btn" href="#jugar">▶ Jugar ahora en el navegador</a>
         <a class="btn secondary" href="#descargar">Descargar la app</a>
       </div>
-      <p class="hero-note">Todo gratis, sin suscripción y sin cuentas: sin instalar nada para jugar aquí, y tu progreso se guarda en este navegador. En la v3.1.0 además calibras la latencia, tu instrumento se asigna solo y puedes tocar tus propias canciones (archivo MIDI/audio o link de Spotify/YouTube con su reproductor oficial).</p>
-      <div class="hero-stats" aria-label="Catálogo de Ritmia 3.1.0">
+      <p class="hero-note">Todo gratis, sin suscripción y sin cuentas: sin instalar nada para jugar aquí, y tu progreso se guarda en este navegador. En la v3.2.0 además calibras la latencia, tu instrumento se asigna solo y puedes tocar tus propias canciones (archivo MIDI/audio o link de Spotify/YouTube con su reproductor oficial).</p>
+      <div class="hero-stats" aria-label="Catálogo de Ritmia 3.2.0">
         <div><span class="n">48</span><span class="t">Lecciones</span></div>
         <div><span class="n">8</span><span class="t">Cursos</span></div>
         <div><span class="n">13</span><span class="t">Géneros</span></div>
@@ -799,7 +1050,7 @@ body.immersive .immersive-bar{display:flex}
     <div>
       <div class="app-mock" aria-hidden="true">
         <div class="mock-bar"><span class="dotw"></span><span class="dotw"></span><span class="dotw"></span>
-          <span class="mock-title">Ritmia 3.1.0 — Keys · Frase de neón · 112 BPM</span></div>
+          <span class="mock-title">Ritmia 3.2.0 — Keys · Frase de neón · 112 BPM</span></div>
         <div class="mock-body">
           <div class="mock-side">
             <div class="ms-logo">Ritmia</div>
@@ -1366,19 +1617,19 @@ body.immersive .immersive-bar{display:flex}
 
   <section id="descargar">
     <div class="wrap">
-      <p class="kicker">App de escritorio · v3.1.0</p>
+      <p class="kicker">App de escritorio · v3.2.0</p>
       <h2>Descarga la app de Ritmia</h2>
       <p class="section-lead">La web ya trae las 48 lecciones, los 8 cursos, Práctica con loop/Wait Mode/Auto BPM, revisión nota a nota y objetivo diario. La app de escritorio es la experiencia completa y <strong>se actualiza sola desde dentro</strong>: no tendrás que descargar versiones nuevas a mano, y tu progreso se conserva al actualizar.</p>
       <p class="section-lead" id="osHint">Dos descargas: Windows x64 (zip portable, sin instalar) y Mac con chip Apple Silicon (dmg). Ambas están siempre aquí; resaltamos la probable para tu equipo, pero eliges tú. La versión jugable en el navegador funciona en cualquier equipo.</p>
       <div class="downloads">
         <article class="dl-card" data-os="windows">
           <h3>Windows x64</h3>
-          <p>Zip portable para Windows de 64 bits, versión 3.1.0: sin instalar. Descomprime y abre Ritmia.exe. Sin firmar: SmartScreen te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
+          <p>Zip portable para Windows de 64 bits, versión 3.2.0: sin instalar. Descomprime y abre Ritmia.exe. Sin firmar: SmartScreen te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
           <a class="btn" href="https://github.com/SoyHckrcitoo/Ritmia/releases/latest/download/Ritmia-Windows-x64-portable.zip">Windows (zip portable, sin instalar)</a>
         </article>
         <article class="dl-card" data-os="mac-arm">
           <h3>Mac — Apple Silicon</h3>
-          <p>Para Mac con chip Apple Silicon (M1/M2/M3/M4), versión 3.1.0. Sin firmar: Gatekeeper te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
+          <p>Para Mac con chip Apple Silicon (M1/M2/M3/M4), versión 3.2.0. Sin firmar: Gatekeeper te pedirá confirmación la primera vez (abajo te decimos cómo).</p>
           <a class="btn" href="https://github.com/SoyHckrcitoo/Ritmia/releases/latest/download/Ritmia-Mac-AppleSilicon.dmg">Descargar para Mac Apple Silicon</a>
         </article>
       </div>
@@ -1511,7 +1762,7 @@ body.immersive .immersive-bar{display:flex}
 
 <footer>
   <div class="wrap">
-    <p><strong style="color:var(--muted)">Ritmia v3.1.0</strong> — plataforma original para aprender Keys y Pads tocando, todo gratis, sin suscripción y sin cuentas: 48 lecciones, 8 cursos, carriles verticales, calibración de latencia, asignación automática de tu instrumento y Mis canciones (MIDI, audio o links con reproductor oficial). Lecciones, sonidos y diseño propios, generados en tu navegador sin samples.</p>
+    <p><strong style="color:var(--muted)">Ritmia v3.2.0</strong> — plataforma original para aprender Keys y Pads tocando, todo gratis, sin suscripción y sin cuentas: 48 lecciones, 8 cursos, carriles verticales, calibración de latencia, asignación automática de tu instrumento y Mis canciones (MIDI, audio o links con reproductor oficial). Lecciones, sonidos y diseño propios, generados en tu navegador sin samples.</p>
     <p>Sin cuentas y sin rastreo en esta página: tu progreso se guarda solo en tu navegador. El MIDI se lee en local y no sale de tu equipo.</p>
   </div>
 </footer>
@@ -1519,7 +1770,7 @@ body.immersive .immersive-bar{display:flex}
 <script>
 "use strict";
 const Logic = window.RitmiaLogic;
-/* ============ Ritmia web v3.1.0 — todo en local, sin CDN salvo embeds oficiales ============ */
+/* ============ Ritmia web v3.2.0 — todo en local, sin CDN salvo embeds oficiales ============ */
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -2594,7 +2845,7 @@ function padCenter(i){
 function targetFor(value){
   if (game.mode === "keys"){
     const {hitY, whiteW} = keysLayout();
-    return {x: keyCenterX(value), y: hitY, w: isBlack(value) ? whiteW * 0.62 : whiteW * 0.86};
+    return {x: keyCenterX(value), y: hitY, w: isBlack(value) ? whiteW * 0.46 : whiteW * 0.58};
   }
   const layout = padsTimelineLayout();
   return {x: layout.playheadX, y: layout.laneY(value), w: 34};
@@ -2626,7 +2877,7 @@ function drawGame(){
   if (game.mode === "pads"){ drawPadsTimeline(c, pos, lead, accent, now, rawPos); return; }
   /* Fondo gris oscuro, misma familia visual que Pads */
   const bgGrad = c.createLinearGradient(0, 0, 0, H);
-  bgGrad.addColorStop(0, "#2e3138"); bgGrad.addColorStop(0.65, "#282b31"); bgGrad.addColorStop(1, "#23262c");
+  bgGrad.addColorStop(0, "#2b2b2b"); bgGrad.addColorStop(0.65, "#282828"); bgGrad.addColorStop(1, "#242424");
   c.fillStyle = bgGrad; c.fillRect(0, 0, W, H);
 
   const hitY = game.mode === "keys" ? keysLayout().hitY : padsLayout().gridTop;
@@ -2708,14 +2959,14 @@ function drawGame(){
   if (game.lesson && pos > -900){
     const totalBars = Math.max(1, Math.round(game.totalBeatsRun / 4));
     const curBar = clamp(Math.floor(Math.max(0, pos) / secPerBeat() / 4), 0, totalBars - 1);
-    drawMinimap(c, 16, 10, W - 32, Math.max(0, pos) / secPerBeat(), lead / secPerBeat());
+    drawMinimap(c, 10, 6, W - 20, Math.max(0, pos) / secPerBeat(), lead / secPerBeat());
     c.font = "700 11px system-ui"; c.textAlign = "left";
     const barLabel = "Compás " + (curBar + 1) + " de " + totalBars;
     const labelW = c.measureText(barLabel).width + 16;
     c.fillStyle = "rgba(8,10,13,0.72)";
-    roundRect(c, 16, 40, labelW, 17, 8); c.fill();
+    roundRect(c, 10, 27, labelW, 16, 4); c.fill();
     c.fillStyle = "rgba(214,221,230,0.95)";
-    c.fillText(barLabel, 24, 52);
+    c.fillText(barLabel, 18, 38);
   }
 
   /* Línea de golpeo nítida que pulsa con cada beat */
@@ -2770,10 +3021,8 @@ function drawGame(){
       c.shadowBlur = holding ? 22 : dt < 0.35 && !note.judged ? 16 : 7;
       c.fillStyle = fill;
       const hDraw = Math.max(10, drawBottom - yTop);
-      roundRect(c, noteX - w/2, yTop, w, hDraw, Math.min(9, w/2)); c.fill();
+      roundRect(c, noteX - w/2, yTop, w, hDraw, Math.min(4, w/2)); c.fill();
       c.shadowBlur = 0;
-      c.fillStyle = "rgba(255,255,255,0.38)";
-      roundRect(c, noteX - w/2 + 3, yTop + 3, Math.max(4, w - 6), 6, 3); c.fill();
       if (note.durBeats >= HOLD_MIN_BEATS){
         /* Marca de nota larga: franja en el extremo que hay que aguantar. */
         c.fillStyle = "rgba(16,18,20,0.55)";
@@ -2812,11 +3061,11 @@ function drawGame(){
   for (const f of game.floaters){
     const age = (now - f.at) / 800;
     const target = targetFor(f.value);
-    const pop = age < 0.18 ? 0.7 + (age / 0.18) * 0.45 : 1.15 - (age - 0.18) * 0.18;
+    const pop = age < 0.18 ? 0.7 + (age / 0.18) * 0.35 : 1.05 - (age - 0.18) * 0.15;
     c.save();
     c.globalAlpha = 1 - age * age;
     c.fillStyle = f.color;
-    c.font = "900 " + Math.round(19 * pop) + "px system-ui"; c.textAlign = "center";
+    c.font = "900 " + Math.round(14 * pop) + "px system-ui"; c.textAlign = "center";
     c.shadowColor = "rgba(0,0,0,0.7)"; c.shadowBlur = 8;
     c.fillText(f.text, clamp(target.x, 70, W - 70), Math.max(44, hitY - 30 - age * 52));
     c.restore();
@@ -2838,8 +3087,8 @@ function drawGame(){
   /* Capas de estado */
   c.textAlign = "center";
   if (game.state === "countdown"){
-    c.fillStyle = "rgba(0,0,0,0.45)"; c.fillRect(0, 0, W, hitY);
-    drawCountdown(c, W / 2, hitY / 2 - 40, rawPos, W - 24);
+    c.fillStyle = "rgba(0,0,0,0.22)"; c.fillRect(0, 0, W, hitY);
+    drawCountdown(c, W / 2, hitY / 2 - 30, rawPos, W - 24);
   } else if (game.state === "paused"){
     c.fillStyle = "rgba(0,0,0,0.55)"; c.fillRect(0, 0, W, H);
     c.fillStyle = "#f2f4f3"; c.font = "900 42px system-ui";
@@ -2937,21 +3186,21 @@ function padsLanes(){
 }
 function padsTimelineLayout(){
   const lanes = padsLanes();
-  const gutter = viewW < 560 ? 96 : 140;
-  const top = 58, bottom = viewH - 16;
+  const gutter = viewW < 560 ? 64 : 92;
+  const top = 34, bottom = viewH - 8;
   const laneH = (bottom - top) / lanes.length;
-  const playheadX = gutter + (viewW - gutter) * 0.28;
-  const pxPerBeat = (viewW - gutter) / 9;
+  const playheadX = gutter + (viewW - gutter) * 0.42;
+  const pxPerBeat = (viewW - gutter) / 10;
   return {lanes, gutter, top, bottom, laneH, playheadX, pxPerBeat,
     laneY: (value) => top + (Logic.laneIndexForPad(lanes, value) + 0.5) * laneH};
 }
 function drawMiniPadGrid(c, x, y, activePads, color){
-  const cell = 7.5, gap = 2;
+  const cell = 5, gap = 1.5;
   const active = Array.isArray(activePads) ? activePads : [activePads];
   for (let i = 0; i < 16; i++){
     const disp = padDisplayIndex(i);
     const cx = x + (disp % 4) * (cell + gap), cy = y + Math.floor(disp / 4) * (cell + gap);
-    c.fillStyle = active.includes(i) ? color : "rgba(255,255,255,0.26)";
+    c.fillStyle = active.includes(i) ? color : "rgba(255,255,255,0.30)";
     c.fillRect(cx, cy, cell, cell);
   }
 }
@@ -2959,26 +3208,25 @@ function drawMiniPadGrid(c, x, y, activePads, color){
    lo que el timeline enseña ahora. Mismo en Keys y Pads. */
 function drawMinimap(c, x, y, w, posBeats, visibleBeats){
   if (!game.lesson || !game.notes.length) return;
-  const h = 24;
+  const h = 15;
   c.save();
   c.fillStyle = "rgba(8,10,13,0.55)";
-  roundRect(c, x, y, w, h, 8); c.fill();
+  roundRect(c, x, y, w, h, 3); c.fill();
   c.strokeStyle = "rgba(255,255,255,0.14)"; c.lineWidth = 1; c.stroke();
   const win = Logic.minimapWindow(posBeats, game.totalBeatsRun, visibleBeats);
-  c.fillStyle = "rgba(250,204,21,0.13)";
-  roundRect(c, x + win.start * w, y + 2, Math.max(10, (win.end - win.start) * w), h - 4, 6);
+  c.fillStyle = "rgba(255,255,255,0.07)";
+  roundRect(c, x + win.start * w, y + 1, Math.max(10, (win.end - win.start) * w), h - 2, 2);
   c.fill();
-  c.strokeStyle = "rgba(250,204,21,0.75)"; c.stroke();
+  c.strokeStyle = "rgba(255,255,255,0.85)"; c.stroke();
   const dots = Logic.minimapDots(game.notes, game.totalBeatsRun);
   for (const d of dots){
     c.fillStyle = d.state === "pending" ? "rgba(255,255,255,0.5)" : JUDGE_COLORS[d.state];
-    c.beginPath();
-    c.arc(x + 6 + d.x * (w - 12), y + h / 2, d.state === "pending" ? 2.6 : 3.6, 0, Math.PI * 2);
-    c.fill();
+    const ds = d.state === "pending" ? 4.5 : 6;
+    c.fillRect(x + 6 + d.x * (w - 12) - ds / 2, y + h / 2 - ds / 2, ds, ds);
   }
   const px = x + 6 + clamp(posBeats / Math.max(1, game.totalBeatsRun), 0, 1) * (w - 12);
-  c.fillStyle = "#facc15";
-  c.fillRect(px - 1, y + 2, 2, h - 4);
+  c.fillStyle = "#ffc400";
+  c.fillRect(px - 1, y + 1, 2, h - 2);
   c.restore();
 }
 /* Cuenta atrás circular 1-2-3-4: todo quieto hasta t=0. */
@@ -2988,26 +3236,27 @@ function drawCountdown(c, cx, cy, rawPos, maxW){
   const n = game.countdownBeats - beatsLeft + 1;
   const frac = clamp(1 - ((-rawPos / spb) - (beatsLeft - 1)), 0, 1);
   c.save();
-  c.strokeStyle = "rgba(255,255,255,0.16)"; c.lineWidth = 8;
-  c.beginPath(); c.arc(cx, cy, 64, 0, Math.PI * 2); c.stroke();
-  c.strokeStyle = "#facc15"; c.lineCap = "round";
-  c.beginPath(); c.arc(cx, cy, 64, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); c.stroke();
-  c.fillStyle = "#f2f4f3"; c.font = "900 74px system-ui";
+  c.fillStyle = "rgba(20,20,20,0.82)"; c.beginPath(); c.arc(cx, cy, 40, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = "rgba(255,255,255,0.18)"; c.lineWidth = 4;
+  c.beginPath(); c.arc(cx, cy, 40, 0, Math.PI * 2); c.stroke();
+  c.strokeStyle = "#ffc400"; c.lineCap = "round";
+  c.beginPath(); c.arc(cx, cy, 40, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); c.stroke();
+  c.fillStyle = "#f5f5f5"; c.font = "900 44px system-ui";
   c.textAlign = "center"; c.textBaseline = "middle";
   c.fillText(String(n), cx, cy + 2);
   for (let i = 1; i <= game.countdownBeats; i++){
-    const dx = cx + (i - (game.countdownBeats + 1) / 2) * 34;
-    c.beginPath(); c.arc(dx, cy + 96, 13, 0, Math.PI * 2);
-    c.fillStyle = i === n ? "#facc15" : i < n ? "rgba(53,208,165,0.85)" : "rgba(255,255,255,0.16)";
+    const dx = cx + (i - (game.countdownBeats + 1) / 2) * 26;
+    c.beginPath(); c.arc(dx, cy + 62, 9, 0, Math.PI * 2);
+    c.fillStyle = i === n ? "#ffc400" : i < n ? "rgba(34,197,94,0.9)" : "rgba(255,255,255,0.18)";
     c.fill();
     c.fillStyle = i <= n ? "#101214" : "#b8bfc7";
-    c.font = "900 13px system-ui";
-    c.fillText(String(i), dx, cy + 97);
+    c.font = "900 10px system-ui";
+    c.fillText(String(i), dx, cy + 63);
   }
   c.textBaseline = "alphabetic";
-  c.font = "600 16px system-ui"; c.fillStyle = "#cbd5e1";
+  c.font = "600 13px system-ui"; c.fillStyle = "#e5e5e5";
   c.fillText(game.previewAfterCountdown ? "Vista previa…" :
-    "Prepárate: todo empieza en el 4", cx, cy + 132, maxW || 560);
+    "Prepárate: todo empieza en el 4", cx, cy + 92, maxW || 560);
   c.restore();
 }
 function drawPadsTimeline(c, pos, lead, accent, now, rawPos){
@@ -3015,37 +3264,37 @@ function drawPadsTimeline(c, pos, lead, accent, now, rawPos){
   const layout = padsTimelineLayout();
   const {lanes, gutter, top, laneH, playheadX, pxPerBeat} = layout;
   const bg = c.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, "#34373f"); bg.addColorStop(0.55, "#2c2f36"); bg.addColorStop(1, "#26292f");
+  bg.addColorStop(0, "#2e2e2e"); bg.addColorStop(0.55, "#2b2b2b"); bg.addColorStop(1, "#282828");
   c.fillStyle = bg; c.fillRect(0, 0, W, H);
   /* Carriles horizontales UNO POR SONIDO con etiqueta y mini-rejilla 4x4 */
   lanes.forEach((lane, i) => {
     const y = top + i * laneH, cy = y + laneH / 2;
-    if (i % 2 === 0){ c.fillStyle = "rgba(255,255,255,0.035)"; c.fillRect(gutter, y, W - gutter, laneH); }
+    if (i % 2 === 0){ c.fillStyle = "rgba(255,255,255,0.022)"; c.fillRect(gutter, y, W - gutter, laneH); }
     const color = PAD_COLORS[lane.sound];
     const active = lane.pads.map(p => activeColor(p)).find(Boolean);
     if (active){
       c.fillStyle = "rgba(255,255,255,0.07)"; c.fillRect(gutter, y, W - gutter, laneH);
     }
-    drawMiniPadGrid(c, 12, cy - 18, lane.pads, color);
+    drawMiniPadGrid(c, 8, cy - 12, lane.pads, color);
     c.fillStyle = active || "#e5e7eb";
-    c.font = "800 " + (lane.label.length > 8 || gutter < 110 ? 10 : 12) + "px system-ui";
+    c.font = "800 " + (lane.label.length > 8 || gutter < 110 ? 8.5 : 10) + "px system-ui";
     c.textAlign = "left"; c.textBaseline = "middle";
-    c.fillText(lane.label.toUpperCase(), 56, lane.pads.length > 1 ? cy - 8 : cy);
+    c.fillText(lane.label.toUpperCase(), 38, lane.pads.length > 1 ? cy - 7 : cy);
     if (lane.pads.length > 1){
       c.fillStyle = "rgba(203,213,225,0.75)";
       c.font = "600 9px system-ui";
-      c.fillText(lane.pads.map(p => PADS[p].name).join(" + "), 56, cy + 9);
+      c.fillText(lane.pads.map(p => PADS[p].name).join(" + "), 38, cy + 8);
     }
-    c.strokeStyle = "rgba(255,255,255,0.35)"; c.lineWidth = 1;
+    c.strokeStyle = "rgba(255,255,255,0.20)"; c.lineWidth = 1;
     c.beginPath(); c.moveTo(gutter, cy + 0.5); c.lineTo(W, cy + 0.5); c.stroke();
   });
   /* Minimapa con puntos por estado y ventana de progreso */
-  drawMinimap(c, gutter + 10, 10, W - gutter - 20,
+  drawMinimap(c, gutter + 6, 6, W - gutter - 12,
     Math.max(0, pos) / secPerBeat(), (W - gutter) / pxPerBeat);
   c.fillStyle = "rgba(229,231,235,0.85)"; c.font = "800 11px system-ui";
   c.textAlign = "left"; c.textBaseline = "middle";
-  c.fillText(game.lesson ? game.lesson.title.toUpperCase() : "", 12, 22);
-  c.fillStyle = "rgba(0,0,0,0.22)"; c.fillRect(0, 0, gutter, H);
+  
+  c.fillStyle = "rgba(0,0,0,0.30)"; c.fillRect(0, 0, gutter, H);
   c.strokeStyle = "rgba(255,255,255,0.14)";
   c.beginPath(); c.moveTo(gutter + 0.5, 0); c.lineTo(gutter + 0.5, H); c.stroke();
   /* Líneas verticales de compás y beat que se desplazan */
@@ -3056,13 +3305,13 @@ function drawPadsTimeline(c, pos, lead, accent, now, rawPos){
       const x = playheadX + (b - posBeats) * pxPerBeat;
       if (x < gutter || x > W) continue;
       const isBar = ((b % 4) + 4) % 4 === 0;
-      c.strokeStyle = isBar ? "rgba(255,255,255,0.75)" : "rgba(255,255,255,0.16)";
+      c.strokeStyle = isBar ? "rgba(255,255,255,0.55)" : "rgba(255,255,255,0.13)";
       c.lineWidth = isBar ? 2 : 1;
-      c.beginPath(); c.moveTo(x, 44); c.lineTo(x, H - 8); c.stroke();
+      c.beginPath(); c.moveTo(x, 26); c.lineTo(x, H - 4); c.stroke();
       if (isBar && b >= 0){
         c.fillStyle = "rgba(229,231,235,0.75)"; c.font = "700 10px system-ui";
         c.textAlign = "left"; c.textBaseline = "alphabetic";
-        c.fillText("Compás " + (Math.floor(b / 4) + 1), x + 5, 52);
+        c.fillText("Compás " + (Math.floor(b / 4) + 1), x + 4, 34);
       }
     }
     /* Notas cuadradas: color por sonido en pendiente, recolor por juicio
@@ -3071,7 +3320,7 @@ function drawPadsTimeline(c, pos, lead, accent, now, rawPos){
       let x = Logic.padsNoteX(note.time, pos, playheadX, pxPerBeat, secPerBeat());
       if (x < gutter - 30 || x > W + 30) continue;
       const y = layout.laneY(note.value);
-      let size = clamp(laneH * 0.52, 22, 38);
+      let size = clamp(laneH * 0.26, 12, 17);
       let fill = PAD_COLORS[PADS[note.value].type];
       if (note.judged && JUDGE_COLORS[note.result]) fill = JUDGE_COLORS[note.result];
       if (note.judgedAt){
@@ -3084,12 +3333,10 @@ function drawPadsTimeline(c, pos, lead, accent, now, rawPos){
       c.save();
       if (x < playheadX - size) c.globalAlpha = 0.5;
       const near = Math.abs(note.time - pos) < 0.3 && !note.judged;
-      c.shadowColor = fill; c.shadowBlur = near ? 22 : 9;
+      c.shadowColor = fill; c.shadowBlur = near ? 14 : 0;
       c.fillStyle = fill;
-      roundRect(c, x - size / 2, y - size / 2, size, size, 5); c.fill();
+      roundRect(c, x - size / 2, y - size / 2, size, size, 3); c.fill();
       c.shadowBlur = 0;
-      c.fillStyle = "rgba(255,255,255,0.4)";
-      c.fillRect(x - size / 2 + 3, y - size / 2 + 3, size - 6, 5);
       c.restore();
     }
   }
@@ -3098,12 +3345,12 @@ function drawPadsTimeline(c, pos, lead, accent, now, rawPos){
   const pulse = ["playing","preview"].includes(game.state) && pos > 0
     ? Math.pow(beatPhase, 2.2) : 0;
   c.save();
-  c.shadowColor = "#facc15"; c.shadowBlur = 6 + pulse * 16;
-  c.fillStyle = "#facc15";
-  c.fillRect(playheadX - 1, 42, 2.4 + pulse * 1.4, H - 50);
+  c.shadowColor = "#ffc400"; c.shadowBlur = 4 + pulse * 12;
+  c.fillStyle = "#ffc400";
+  c.fillRect(playheadX - 1, 24, 2 + pulse * 1.2, H - 28);
   c.beginPath();
-  c.moveTo(playheadX - 8, 34); c.lineTo(playheadX + 8, 34); c.lineTo(playheadX, 46);
-  c.closePath(); c.fillStyle = "#facc15"; c.fill();
+  c.moveTo(playheadX - 7, 18); c.lineTo(playheadX + 7, 18); c.lineTo(playheadX, 28);
+  c.closePath(); c.fillStyle = "#ffc400"; c.fill();
   c.restore();
   /* Partículas, juicios y combo */
   game.particles = game.particles.filter(pt => now - pt.at < pt.life);
@@ -3118,9 +3365,9 @@ function drawPadsTimeline(c, pos, lead, accent, now, rawPos){
   for (const f of game.floaters){
     const age = (now - f.at) / 800;
     c.save(); c.globalAlpha = 1 - age * age; c.fillStyle = f.color;
-    c.font = "900 19px system-ui"; c.textAlign = "center";
-    c.shadowColor = "rgba(0,0,0,0.7)"; c.shadowBlur = 8;
-    c.fillText(f.text, playheadX + 64, Math.max(44, layout.laneY(f.value) - 24 - age * 40));
+    c.font = "900 13px system-ui"; c.textAlign = "center";
+    c.shadowColor = "rgba(0,0,0,0.7)"; c.shadowBlur = 6;
+    c.fillText(f.text, playheadX + 52, Math.max(44, layout.laneY(f.value) - 24 - age * 40));
     c.restore();
   }
   if (game.combo >= 4 && game.state === "playing"){
@@ -3134,8 +3381,8 @@ function drawPadsTimeline(c, pos, lead, accent, now, rawPos){
   /* Capas de estado */
   c.textAlign = "center";
   if (game.state === "countdown"){
-    c.fillStyle = "rgba(0,0,0,0.45)"; c.fillRect(gutter, 0, W - gutter, H);
-    drawCountdown(c, (gutter + W) / 2, H / 2 - 40, rawPos == null ? pos : rawPos, W - gutter - 20);
+    c.fillStyle = "rgba(0,0,0,0.22)"; c.fillRect(gutter, 0, W - gutter, H);
+    drawCountdown(c, playheadX, H / 2 - 30, rawPos == null ? pos : rawPos, W - gutter - 20);
   } else if (game.state === "paused"){
     c.fillStyle = "rgba(0,0,0,0.55)"; c.fillRect(0, 0, W, H);
     c.fillStyle = "#f2f4f3"; c.font = "900 42px system-ui";
@@ -4120,7 +4367,7 @@ Object.assign(window.__ritmia, {renderCourses, renderProgressSection, continueCo
 </script>
 <script>
 "use strict";
-/* ============ Ritmia v3.1.0 web: latencia, instrumento, Mis canciones ============
+/* ============ Ritmia v3.2.0 web: latencia, instrumento, Mis canciones ============
    Solo en esta web: archivos/links se guardan en tu navegador (IndexedDB).
    Links = reproductor oficial incrustado, sin descargar ni convertir audio. */
 const escHtml = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
@@ -4678,7 +4925,7 @@ function renderPadsBigGrid(){
     btn.type = "button";
     btn.className = "big-pad" + (on ? " used" : " off");
     btn.dataset.pad = pad;
-    btn.style.background = PAD_COLORS[PADS[pad].type];
+    btn.style.background = on ? PAD_COLORS[PADS[pad].type] : "#5c6169";
     btn.setAttribute("aria-label", "Pad " + PADS[pad].name + ", tecla " + PADS[pad].key +
       (on ? ", se usa en este paso" : ", no se usa en este paso"));
     const name = document.createElement("span");
@@ -6105,5 +6352,5 @@ Object.assign(window.__ritmia, {
 </body>
 </html>
 
-<!-- Relanzamiento v3.1.0 -->
-<!-- Segundo relanzamiento v3.1.0 -->
+<!-- Relanzamiento v3.2.0 -->
+<!-- Segundo relanzamiento v3.2.0 -->

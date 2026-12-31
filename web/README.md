@@ -1,6 +1,6 @@
-# Ritmia — web jugable (v3.1.0)
+# Ritmia — web jugable (v3.2.0)
 
-Web estática de Ritmia 3.1.0, todo gratis, sin suscripción y sin cuentas, pensada
+Web estática de Ritmia 3.2.0, todo gratis, sin suscripción y sin cuentas, pensada
 para GitHub Pages desde el repo `SoyHckrcitoo/Ritmia`. Sin CDN ni fuentes externas
 (salvo los reproductores oficiales incrustados de YouTube/Spotify cuando el usuario
 pega un link): el audio se sintetiza con WebAudio, el arte es SVG original y el
@@ -18,7 +18,7 @@ Mis canciones (archivos y charts) se guardan en IndexedDB, solo en el navegador.
   chart desde análisis o tap recording y duraciones de notas largas Keys.
 - `tests.mjs` — tests con Node: `node tests.mjs` (40 tests).
 
-## Qué incluye la v3.1.0
+## Qué incluye la v3.2.0
 
 - Pantalla previa «Escucha y posición» antes de cada paso: rejilla 4×4 gris con
   solo los pads del paso encendidos en su color (kick azul, caja amarilla…) o
@@ -92,7 +92,7 @@ Mis canciones (archivos y charts) se guardan en IndexedDB, solo en el navegador.
   reproductor oficial el tempo lo manda la canción: loop/Wait/cambio de BPM
   no aplican y la UI lo dice.
 
-## Descargas de la app (v3.1.0)
+## Descargas de la app (v3.2.0)
 
 Solo dos: **Windows x64** (zip portable) y **Mac Apple Silicon (M1/M2/M3/M4)**
 (dmg), desde la última release de GitHub. Sin firmar (SmartScreen/Gatekeeper

@@ -1,6 +1,6 @@
 [package]
 name = "ritmia"
-version = "3.1.0"
+version = "3.2.0"
 edition = "2021"
 description = "Ritmia: aprende piano (Keys) y finger drumming (Pads) tocando de verdad con MIDI, teclado o ratón."
 license = "MIT"
@@ -28,4 +28,4 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
-# v3.1.0: reproductor inmersivo, minimapa, resultados animados e inicio/curso/onboarding al nivel de la referencia.
+# v3.2.0: experiencia al nivel de la referencia con identidad propia.
